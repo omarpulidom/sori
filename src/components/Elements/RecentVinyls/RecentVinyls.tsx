@@ -1,0 +1,356 @@
+import { router } from 'expo-router'
+import { useRef, useState } from 'react'
+import {
+  Image,
+  type ImageSourcePropType,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  type ScrollViewInstance,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
+import Animated, {
+  Extrapolation,
+  interpolate,
+  type SharedValue,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useDerivedValue,
+  useReducedMotion,
+  useSharedValue,
+} from 'react-native-reanimated'
+import { Colors } from '@/components/colors'
+
+const VINYL_TEXTURE = require('../../../assets/images/vinyl-record.png')
+const VINYL_SHADOW = require('../../../assets/images/vinyl-shadow.png')
+const INITIAL_INDEX = 1
+
+export type VinylAlbum = {
+  id: string
+  title: string
+  artist: string
+  artwork: ImageSourcePropType
+}
+
+type VinylItemProps = {
+  album: VinylAlbum
+  index: number
+  itemWidth: number
+  coverSize: number
+  scrollX: SharedValue<number>
+  selected: boolean
+  onPress: () => void
+}
+
+function VinylItem({
+  album,
+  index,
+  itemWidth,
+  coverSize,
+  scrollX,
+  selected,
+  onPress,
+}: VinylItemProps) {
+  const reveal = coverSize * 0.5
+  const recordSize = coverSize * 0.98
+  const labelSize = recordSize * 0.34
+
+  const distance = useDerivedValue(() => Math.abs(scrollX.value - index * itemWidth) / itemWidth)
+
+  const centered = useDerivedValue(() => {
+    return interpolate(
+      distance.value,
+      [
+        0,
+        0.16,
+        0.48,
+      ],
+      [
+        1,
+        0.85,
+        0,
+      ],
+      Extrapolation.CLAMP,
+    )
+  })
+
+  const sleeveStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: -reveal * centered.value * 0.5,
+      },
+      {
+        translateY: interpolate(
+          distance.value,
+          [
+            0,
+            1,
+          ],
+          [
+            0,
+            -4,
+          ],
+          Extrapolation.CLAMP,
+        ),
+      },
+      {
+        scale: interpolate(
+          distance.value,
+          [
+            0,
+            1,
+          ],
+          [
+            1,
+            0.82,
+          ],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
+  }))
+
+  const recordStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: reveal * centered.value,
+      },
+    ],
+  }))
+
+  const contactShadowStyle = useAnimatedStyle(() => ({
+    width: coverSize * (1.25 + centered.value * 0.58),
+  }))
+
+  return (
+    <View
+      className='justify-center'
+      style={{
+        width: itemWidth,
+        height: coverSize + 34,
+      }}
+    >
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            top: 18,
+            left: (itemWidth - coverSize) / 2,
+            width: coverSize,
+            height: coverSize,
+          },
+          sleeveStyle,
+        ]}
+      >
+        <Animated.Image
+          pointerEvents='none'
+          source={VINYL_SHADOW}
+          resizeMode='stretch'
+          style={[
+            {
+              position: 'absolute',
+              opacity: 0.95,
+              tintColor: Colors.primary,
+              top: coverSize - 28,
+              left: -coverSize * 0.14,
+              height: Math.min(coverSize * 0.28, 40),
+            },
+            contactShadowStyle,
+          ]}
+        />
+        <Animated.View
+          pointerEvents='none'
+          style={[
+            {
+              position: 'absolute',
+              width: recordSize,
+              height: recordSize,
+              top: (coverSize - recordSize) / 2,
+              left: (coverSize - recordSize) / 2,
+            },
+            recordStyle,
+          ]}
+        >
+          <View
+            className='flex-1 rounded-full bg-record items-center justify-center'
+            style={{
+              boxShadow: `0px 2px 5px ${Colors.shadowLight}`,
+            }}
+          >
+            <Image source={VINYL_TEXTURE} className='absolute w-full h-full' resizeMode='contain' />
+            <View
+              className='overflow-hidden items-center justify-center rounded-full border-hairline border-record'
+              style={{
+                width: labelSize,
+                height: labelSize,
+              }}
+            >
+              <Image source={album.artwork} className='w-full h-full' resizeMode='cover' />
+              <View className='absolute w-[4px] h-[4px] rounded-full bg-recordCenter' />
+            </View>
+          </View>
+        </Animated.View>
+        <Pressable
+          accessibilityRole='button'
+          accessibilityLabel={`${selected ? 'Abrir álbum' : 'Seleccionar álbum'} ${album.title}, ${album.artist}`}
+          accessibilityState={{
+            selected,
+          }}
+          onPress={onPress}
+          className='flex-1 rounded-[2px] bg-shelfEdge'
+          style={{
+            boxShadow: `1px 3px 7px ${Colors.shadow}`,
+          }}
+        >
+          <Image
+            source={album.artwork}
+            className='w-full h-full rounded-[2px]'
+            resizeMode='cover'
+          />
+          <View
+            pointerEvents='none'
+            className='absolute inset-0 rounded-[2px] border-hairline border-shadowLight border-l-highlight'
+          />
+        </Pressable>
+      </Animated.View>
+    </View>
+  )
+}
+
+export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
+  const { width } = useWindowDimensions()
+  const carouselWidth = width
+  const coverSize = Math.round(Math.min(carouselWidth * 0.36, 194))
+  const itemWidth = Math.round(Math.min(carouselWidth * 0.59, coverSize * 1.65))
+  const horizontalInset = (carouselWidth - itemWidth) / 2
+  const initialIndex = Math.min(INITIAL_INDEX, Math.max(0, albums.length - 1))
+  const [activeIndex, setActiveIndex] = useState(initialIndex)
+  const scrollRef = useRef<ScrollViewInstance>(null)
+  const measuredItemWidth = useRef(0)
+  const scrollX = useSharedValue(initialIndex * itemWidth)
+  const reducedMotion = useReducedMotion()
+
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollX.value = event.contentOffset.x
+    },
+  })
+
+  function selectIndex(index: number) {
+    if (index === activeIndex) {
+      router.push({
+        pathname: '/collection',
+        params: {
+          kind: 'album',
+          id: albums[index].id,
+        },
+      })
+      return
+    }
+    scrollRef.current?.scrollTo({
+      x: index * itemWidth,
+      animated: !reducedMotion,
+    })
+    setActiveIndex(index)
+  }
+
+  function syncInitialOffset() {
+    if (measuredItemWidth.current === itemWidth) return
+
+    measuredItemWidth.current = itemWidth
+    const offset = activeIndex * itemWidth
+    scrollRef.current?.scrollTo({
+      x: offset,
+      animated: false,
+    })
+    scrollX.value = offset
+  }
+
+  function settleScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    const index = Math.round(event.nativeEvent.contentOffset.x / itemWidth)
+    setActiveIndex(Math.max(0, Math.min(index, albums.length - 1)))
+  }
+
+  if (!albums[activeIndex]) return null
+
+  return (
+    <View
+      className='self-center'
+      style={{
+        width: carouselWidth,
+      }}
+    >
+      <Text
+        accessibilityRole='header'
+        className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
+      >
+        recently added
+      </Text>
+      <View
+        style={{
+          height: coverSize + 57,
+        }}
+      >
+        <View
+          pointerEvents='none'
+          className='absolute inset-x-0 h-[53px]'
+          style={{
+            top: coverSize - 11,
+          }}
+        >
+          <View
+            className='absolute inset-x-0 bottom-[19px] h-[34px] bg-shelf border-t-hairline border-shelfEdge'
+            style={{
+              backgroundImage: `linear-gradient(to bottom, ${Colors.shelfBack}, ${Colors.shelf})`,
+            }}
+          />
+          <View
+            className='absolute inset-x-0 bottom-0 h-[19px] bg-shelfFront border-y border-shelfEdge border-t-shelf'
+            style={{
+              backgroundImage: `linear-gradient(to bottom, ${Colors.elevated}, ${Colors.shelfFront})`,
+              boxShadow: `0px 10px 16px ${Colors.shadow}`,
+            }}
+          />
+        </View>
+        <Animated.ScrollView
+          ref={scrollRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          decelerationRate='fast'
+          snapToInterval={itemWidth}
+          snapToAlignment='start'
+          disableIntervalMomentum
+          bounces={false}
+          overScrollMode='never'
+          scrollEventThrottle={16}
+          contentContainerStyle={{
+            paddingHorizontal: horizontalInset,
+          }}
+          contentOffset={{
+            x: initialIndex * itemWidth,
+            y: 0,
+          }}
+          onContentSizeChange={syncInitialOffset}
+          onScroll={scrollHandler}
+          onScrollEndDrag={settleScroll}
+          onMomentumScrollEnd={settleScroll}
+        >
+          {albums.map((album, index) => (
+            <VinylItem
+              key={album.id}
+              album={album}
+              index={index}
+              itemWidth={itemWidth}
+              coverSize={coverSize}
+              scrollX={scrollX}
+              selected={index === activeIndex}
+              onPress={() => selectIndex(index)}
+            />
+          ))}
+        </Animated.ScrollView>
+      </View>
+    </View>
+  )
+}

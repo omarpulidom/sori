@@ -1,0 +1,295 @@
+import { Ionicons } from '@expo/vector-icons'
+import { useRef, useState } from 'react'
+import {
+  Image,
+  Pressable,
+  type ScrollViewInstance,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
+import Animated, {
+  Extrapolation,
+  interpolate,
+  type SharedValue,
+  useAnimatedReaction,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+} from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import { Colors } from '@/components/colors'
+import { GlossyStyles } from '@/components/glossyStyles'
+
+type TrackRowProps = {
+  track: PlayerTrack
+  index: number
+  rowHeight: number
+  wheelWidth: number
+  scrollY: SharedValue<number>
+  selected: boolean
+  playing: boolean
+  onPress: () => void
+}
+
+function TrackRow({
+  track,
+  index,
+  rowHeight,
+  wheelWidth,
+  scrollY,
+  selected,
+  playing,
+  onPress,
+}: TrackRowProps) {
+  const artworkSize = Math.round(rowHeight * 0.79)
+  const rowStyle = useAnimatedStyle(() => {
+    const distance = index - scrollY.value / rowHeight
+    const absolute = Math.abs(distance)
+    return {
+      opacity: interpolate(
+        absolute,
+        [
+          0,
+          1,
+          2,
+          3.2,
+        ],
+        [
+          1,
+          0.9,
+          0.48,
+          0.04,
+        ],
+        Extrapolation.CLAMP,
+      ),
+      zIndex: Math.round(Math.max(0, 10 - absolute * 2)),
+      transform: [
+        {
+          translateX: Math.min(absolute * absolute * wheelWidth * 0.045, wheelWidth * 0.46),
+        },
+        {
+          rotate: `${Math.max(-46, Math.min(46, -distance * 15))}deg`,
+        },
+      ],
+    }
+  })
+  const highlightStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      Math.abs(index - scrollY.value / rowHeight),
+      [
+        0,
+        0.25,
+        0.7,
+      ],
+      [
+        1,
+        0.8,
+        0,
+      ],
+      Extrapolation.CLAMP,
+    ),
+  }))
+
+  return (
+    <Animated.View
+      className='flex-row items-center'
+      style={[
+        {
+          height: rowHeight,
+          width: wheelWidth - 48,
+          marginLeft: 24,
+          transformOrigin: 'left center',
+        },
+        rowStyle,
+      ]}
+    >
+      <Animated.View
+        pointerEvents='none'
+        className='absolute rounded-full bg-elevated'
+        style={[
+          GlossyStyles.surface,
+          {
+            left: artworkSize / 2,
+            right: 0,
+            height: artworkSize * 0.8,
+          },
+          highlightStyle,
+        ]}
+      />
+      <Pressable
+        className='flex-1 flex-row items-center gap-[14px] min-w-0'
+        accessibilityRole='button'
+        accessibilityLabel={`${track.title}, ${track.artist}`}
+        accessibilityState={{
+          selected,
+        }}
+        onPress={onPress}
+      >
+        <View
+          className='rounded-full bg-elevated border-2 border-white'
+          style={{
+            width: artworkSize,
+            height: artworkSize,
+            boxShadow:
+              '0px 4px 11px rgba(41, 55, 81, 0.18), 0px -2px 8px rgba(255, 255, 255, 0.95)',
+          }}
+        >
+          <Image source={track.artwork} resizeMode='cover' className='w-full h-full rounded-full' />
+          <View
+            pointerEvents='none'
+            className='absolute inset-0 rounded-full'
+            style={{
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.42)',
+              backgroundImage:
+                'linear-gradient(145deg, rgba(255, 255, 255, 0.40) 0%, rgba(255, 255, 255, 0.10) 26%, rgba(255, 255, 255, 0) 49%)',
+            }}
+          />
+        </View>
+        <View className='flex-1 min-w-0 gap-[4px]'>
+          <Text
+            className='font-inter-bold text-[18px] tracking-[-0.5px] text-primary'
+            numberOfLines={2}
+          >
+            {track.title}
+          </Text>
+          <Text className='font-inter-light text-[13px] text-muted' numberOfLines={1}>
+            {track.artist}
+          </Text>
+        </View>
+      </Pressable>
+      <View className='w-[78px] items-center'>
+        {selected && (
+          <Pressable
+            className='w-[50px] h-[40px] rounded-full bg-surface items-center justify-center'
+            hitSlop={4}
+            style={GlossyStyles.button}
+            accessibilityRole='button'
+            accessibilityLabel={`${playing ? 'Pausar' : 'Reproducir'} ${track.title}`}
+            onPress={onPress}
+          >
+            <Ionicons name={playing ? 'pause' : 'play'} size={21} color={Colors.primary} />
+          </Pressable>
+        )}
+      </View>
+    </Animated.View>
+  )
+}
+
+export function TrackWheel({
+  tracks,
+  initialIndex,
+  playingTrackId,
+  onPlay,
+}: {
+  tracks: PlayerTrack[]
+  initialIndex: number
+  playingTrackId?: string
+  onPlay: (index: number) => void
+}) {
+  const { width } = useWindowDimensions()
+  const wheelWidth = Math.min(width, 540)
+  const rowHeight = Math.round(Math.min(156, Math.max(128, wheelWidth * 0.36)))
+  const [viewportHeight, setViewportHeight] = useState(0)
+  const fadeHeight = Math.min(rowHeight * 0.42, viewportHeight * 0.12)
+  const [startIndex] = useState(initialIndex)
+  const [selectedIndex, setSelectedIndex] = useState(startIndex)
+  const scrollRef = useRef<ScrollViewInstance>(null)
+  const initialized = useRef(false)
+  const scrollY = useSharedValue(startIndex * rowHeight)
+  const reducedMotion = useReducedMotion()
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollY.value = event.contentOffset.y
+    },
+  })
+
+  useAnimatedReaction(
+    () => Math.max(0, Math.min(tracks.length - 1, Math.round(scrollY.value / rowHeight))),
+    (index, previous) => {
+      if (index !== previous) scheduleOnRN(setSelectedIndex, index)
+    },
+  )
+
+  function selectTrack(index: number) {
+    if (index === selectedIndex) {
+      onPlay(index)
+      return
+    }
+    scrollRef.current?.scrollTo({
+      y: index * rowHeight,
+      animated: !reducedMotion,
+    })
+  }
+
+  function positionInitially() {
+    if (initialized.current) return
+    initialized.current = true
+    scrollRef.current?.scrollTo({
+      y: startIndex * rowHeight,
+      animated: false,
+    })
+  }
+
+  return (
+    <View
+      className='flex-1 self-center w-full max-w-[540px] overflow-hidden'
+      onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
+    >
+      {viewportHeight > 0 && (
+        <Animated.ScrollView
+          ref={scrollRef}
+          showsVerticalScrollIndicator={false}
+          removeClippedSubviews={false}
+          snapToInterval={rowHeight}
+          decelerationRate='fast'
+          bounces={false}
+          overScrollMode='never'
+          scrollEventThrottle={16}
+          contentOffset={{
+            x: 0,
+            y: startIndex * rowHeight,
+          }}
+          contentContainerStyle={{
+            paddingVertical: Math.max(0, (viewportHeight - rowHeight) / 2),
+          }}
+          onContentSizeChange={positionInitially}
+          onScroll={scrollHandler}
+        >
+          {tracks.map((track, index) => (
+            <TrackRow
+              key={`${track.id}-${index}`}
+              track={track}
+              index={index}
+              rowHeight={rowHeight}
+              wheelWidth={wheelWidth}
+              scrollY={scrollY}
+              selected={index === selectedIndex}
+              playing={track.id === playingTrackId}
+              onPress={() => selectTrack(index)}
+            />
+          ))}
+        </Animated.ScrollView>
+      )}
+      <View
+        pointerEvents='none'
+        className='absolute inset-x-0 top-0 z-20'
+        style={{
+          height: fadeHeight,
+          backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
+        }}
+      />
+      <View
+        pointerEvents='none'
+        className='absolute inset-x-0 bottom-0 z-20'
+        style={{
+          height: fadeHeight,
+          backgroundImage: `linear-gradient(to top, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
+        }}
+      />
+    </View>
+  )
+}

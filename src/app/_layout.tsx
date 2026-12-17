@@ -36,7 +36,16 @@ export default function RootLayout() {
             backgroundColor: Colors.background,
           },
         }}
-      />
+      >
+        <Stack.Screen name='collection' />
+        <Stack.Screen
+          name='player'
+          options={{
+            presentation: 'modal',
+            animation: 'slide_from_bottom',
+          }}
+        />
+      </Stack>
     </AppProviders>
   )
 }
