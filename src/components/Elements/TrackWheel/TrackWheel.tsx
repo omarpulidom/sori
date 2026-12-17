@@ -16,7 +16,6 @@ import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useReducedMotion,
-  useSharedValue,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
@@ -28,7 +27,7 @@ type TrackRowProps = {
   index: number
   rowHeight: number
   wheelWidth: number
-  scrollY: SharedValue<number>
+  scrollPosition: SharedValue<number>
   selected: boolean
   playing: boolean
   onPress: () => void
@@ -39,14 +38,14 @@ function TrackRow({
   index,
   rowHeight,
   wheelWidth,
-  scrollY,
+  scrollPosition,
   selected,
   playing,
   onPress,
 }: TrackRowProps) {
   const artworkSize = Math.round(rowHeight * 0.79)
   const rowStyle = useAnimatedStyle(() => {
-    const distance = index - scrollY.value / rowHeight
+    const distance = index - scrollPosition.value
     const absolute = Math.abs(distance)
     return {
       opacity: interpolate(
@@ -78,7 +77,7 @@ function TrackRow({
   })
   const highlightStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
-      Math.abs(index - scrollY.value / rowHeight),
+      Math.abs(index - scrollPosition.value),
       [
         0,
         0.25,
@@ -182,11 +181,15 @@ function TrackRow({
 export function TrackWheel({
   tracks,
   initialIndex,
+  scrollPosition,
+  leadingSpace,
   playingTrackId,
   onPlay,
 }: {
   tracks: PlayerTrack[]
   initialIndex: number
+  scrollPosition: SharedValue<number>
+  leadingSpace: SharedValue<number>
   playingTrackId?: string
   onPlay: (index: number) => void
 }) {
@@ -199,16 +202,15 @@ export function TrackWheel({
   const [selectedIndex, setSelectedIndex] = useState(startIndex)
   const scrollRef = useRef<ScrollViewInstance>(null)
   const initialized = useRef(false)
-  const scrollY = useSharedValue(startIndex * rowHeight)
   const reducedMotion = useReducedMotion()
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
-      scrollY.value = event.contentOffset.y
+      scrollPosition.value = event.contentOffset.y / rowHeight
     },
   })
 
   useAnimatedReaction(
-    () => Math.max(0, Math.min(tracks.length - 1, Math.round(scrollY.value / rowHeight))),
+    () => Math.max(0, Math.min(tracks.length - 1, Math.round(scrollPosition.value))),
     (index, previous) => {
       if (index !== previous) scheduleOnRN(setSelectedIndex, index)
     },
@@ -228,6 +230,7 @@ export function TrackWheel({
   function positionInitially() {
     if (initialized.current) return
     initialized.current = true
+    scrollPosition.value = startIndex
     scrollRef.current?.scrollTo({
       y: startIndex * rowHeight,
       animated: false,
@@ -237,7 +240,11 @@ export function TrackWheel({
   return (
     <View
       className='flex-1 self-center w-full max-w-[540px] overflow-hidden'
-      onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
+      onLayout={(event) => {
+        const height = event.nativeEvent.layout.height
+        setViewportHeight(height)
+        leadingSpace.value = Math.max(0, (height - rowHeight) / 2)
+      }}
     >
       {viewportHeight > 0 && (
         <Animated.ScrollView
@@ -266,7 +273,7 @@ export function TrackWheel({
               index={index}
               rowHeight={rowHeight}
               wheelWidth={wheelWidth}
-              scrollY={scrollY}
+              scrollPosition={scrollPosition}
               selected={index === selectedIndex}
               playing={track.id === playingTrackId}
               onPress={() => selectTrack(index)}
