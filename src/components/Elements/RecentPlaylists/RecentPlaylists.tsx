@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { getPlaylistTracks } from '@/assets/mock/playerTracks'
 import type { RecentPlaylist } from '@/assets/mock/playlists'
 import { Colors } from '@/components/colors'
@@ -7,6 +7,7 @@ import { useCollectionArtwork } from '@/components/Elements/CollectionTransition
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
+import { PlaylistCover, playlistCoverRadius } from './PlaylistCover'
 
 const RECENT_PLAYLIST_LIMIT = 3
 
@@ -14,9 +15,6 @@ export function RecentPlaylists() {
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const { width } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(Math.max(width * 0.36, 140), 166))
-  const artworkSize = Math.round(cardWidth * 0.65)
-  const rearArtworkSize = Math.round(artworkSize * 0.9)
-  const rearInset = Math.round(cardWidth * 0.13)
   const playlists = usePlaylistStore((state) => state.playlists)
   const markPlayed = usePlaylistStore((state) => state.markPlayed)
   const playQueue = usePlayerStore((state) => state.playQueue)
@@ -50,8 +48,7 @@ export function RecentPlaylists() {
       >
         {recent.map((playlist) => {
           const tracks = getPlaylistTracks(playlist.trackAlbumIds)
-          const coverTracks = tracks.slice(0, 3)
-          const frontTrack = coverTracks[0]
+          const artworks = tracks.slice(0, 3).map((track) => track.artwork)
           const collection = {
             kind: 'playlist' as const,
             id: playlist.id,
@@ -60,7 +57,7 @@ export function RecentPlaylists() {
           return (
             <View
               key={playlist.id}
-              className='gap-[6px]'
+              className='gap-[4px]'
               style={{
                 width: cardWidth,
                 flexShrink: 0,
@@ -69,88 +66,47 @@ export function RecentPlaylists() {
               <Pressable
                 accessibilityRole='button'
                 accessibilityLabel={`Abrir playlist ${playlist.title}`}
-                className='rounded-[14px] overflow-hidden bg-surface items-center justify-center'
-                style={{
-                  width: cardWidth,
-                  height: cardWidth,
-                }}
-                onPress={() => openCollection(collection, frontTrack?.artwork, 11)}
+                onPress={() =>
+                  openCollection(collection, artworks[0], playlistCoverRadius(cardWidth))
+                }
               >
-                {coverTracks.slice(1).map((track, index) => (
-                  <Image
-                    key={`${track.id}-${index}`}
-                    source={track.artwork}
-                    resizeMode='cover'
-                    style={{
-                      position: 'absolute',
-                      top: (cardWidth - rearArtworkSize) / 2 + 5,
-                      left: index === 0 ? rearInset : undefined,
-                      right: index === 1 ? rearInset : undefined,
-                      width: rearArtworkSize,
-                      height: rearArtworkSize,
-                      borderRadius: 9,
-                      transform: [
-                        {
-                          rotate: index === 0 ? '-7deg' : '7deg',
-                        },
-                      ],
-                      boxShadow: `0px 3px 7px ${Colors.shadowLight}`,
-                    }}
-                  />
-                ))}
-                {frontTrack ? (
-                  <View
-                    className='rounded-[11px] bg-elevated'
-                    style={{
-                      width: artworkSize,
-                      height: artworkSize,
-                      boxShadow: `0px 5px 12px ${Colors.shadow}`,
-                    }}
-                  >
-                    <Image
-                      ref={artworkRef(collection)}
-                      source={frontTrack.artwork}
-                      resizeMode='cover'
-                      style={{
-                        width: artworkSize,
-                        height: artworkSize,
-                        borderRadius: 11,
-                        opacity: isArtworkHidden(collection) ? 0 : 1,
-                      }}
-                    />
-                  </View>
-                ) : (
-                  <Ionicons name='musical-notes-outline' size={36} color={Colors.muted} />
-                )}
+                <PlaylistCover
+                  artworks={artworks}
+                  size={cardWidth}
+                  frontRef={artworkRef(collection)}
+                  hideFront={isArtworkHidden(collection)}
+                />
               </Pressable>
-              <View className='gap-[2px]'>
-                <Pressable
-                  onPress={() => openCollection(collection, frontTrack?.artwork, 11)}
-                  accessibilityRole='button'
-                >
-                  <Text className='font-inter-semibold text-[12px] text-primary' numberOfLines={1}>
-                    {playlist.title}
-                  </Text>
-                </Pressable>
-                <View className='flex-row items-center justify-between gap-[4px]'>
-                  <Text
-                    className='font-inter-regular text-[10px] text-muted flex-1'
-                    numberOfLines={1}
+              <View className='flex-row items-center gap-[8px]'>
+                <View className='flex-1 min-w-0 gap-[2px]'>
+                  <Pressable
+                    onPress={() =>
+                      openCollection(collection, artworks[0], playlistCoverRadius(cardWidth))
+                    }
+                    accessibilityRole='button'
                   >
+                    <Text
+                      className='font-inter-bold text-[13px] tracking-[-0.3px] text-primary'
+                      numberOfLines={1}
+                    >
+                      {playlist.title}
+                    </Text>
+                  </Pressable>
+                  <Text className='font-inter-regular text-[11px] text-muted' numberOfLines={1}>
                     {playlist.trackAlbumIds.length}{' '}
                     {playlist.trackAlbumIds.length === 1 ? 'canción' : 'canciones'}
                   </Text>
-                  <Pressable
-                    accessibilityRole='button'
-                    accessibilityLabel={`Reproducir ${playlist.title}`}
-                    hitSlop={5}
-                    className='w-[24px] h-[24px] items-center justify-center rounded-full'
-                    style={GlossyStyles.darkButton}
-                    onPress={() => playPlaylist(playlist)}
-                  >
-                    <Ionicons name='play' size={13} color={Colors.onPrimary} />
-                  </Pressable>
                 </View>
+                <Pressable
+                  accessibilityRole='button'
+                  accessibilityLabel={`Reproducir ${playlist.title}`}
+                  hitSlop={5}
+                  className='w-[24px] h-[24px] items-center justify-center rounded-full'
+                  style={GlossyStyles.darkButton}
+                  onPress={() => playPlaylist(playlist)}
+                >
+                  <Ionicons name='play' size={13} color={Colors.onPrimary} />
+                </Pressable>
               </View>
             </View>
           )
