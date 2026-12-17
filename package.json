@@ -1,0 +1,76 @@
+{
+  "name": "sori",
+  "version": "0.0.1",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "dev": "expo start --dev-client --clear",
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "build:dev:android": "bunx eas-cli@28.5.0 build -e development -p android --local --non-interactive",
+    "build:prev:android": "bunx eas-cli@28.5.0 build -e preview -p android --local --non-interactive",
+    "build:prod:android": "bunx eas-cli@28.5.0 build -e production -p android --local --non-interactive",
+    "build:dev:ios": "bunx eas-cli@28.5.0 build -e development -p ios --local --non-interactive",
+    "build:prev:ios": "bunx eas-cli@28.5.0 build -e preview -p ios --local --non-interactive",
+    "build:prod:ios": "bunx eas-cli@28.5.0 build -e production -p ios --local --non-interactive",
+    "prebuild": "expo prebuild",
+    "ts": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@expo-google-fonts/montserrat": "^0.4.2",
+    "@expo/metro-runtime": "~58.0.19",
+    "@expo/vector-icons": "^15.0.2",
+    "@gorhom/bottom-sheet": "^5.2.6",
+    "@react-native-masked-view/masked-view": "0.3.2",
+    "@tanstack/query-sync-storage-persister": "5.90.7",
+    "@tanstack/react-query": "5.90.5",
+    "@tanstack/react-query-persist-client": "5.90.7",
+    "clsx": "2.1.1",
+    "date-fns": "4.1.0",
+    "expo": "~58.1.4",
+    "expo-asset": "~58.0.21",
+    "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.23",
+    "expo-font": "~58.0.12",
+    "expo-linking": "~58.0.17",
+    "expo-router": "~58.1.1",
+    "expo-splash-screen": "~58.0.15",
+    "expo-status-bar": "~58.0.6",
+    "expo-system-ui": "~58.0.7",
+    "expo-updates": "~58.0.24",
+    "ky": "1.12.0",
+    "nativewind": "^4.2.7",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-mmkv": "^4.3.2",
+    "react-native-nitro-modules": "^0.37.2",
+    "react-native-reanimated": "4.7.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-worklets": "0.13.3",
+    "tailwind-merge": "^2.6.0",
+    "zod": "4.1.12",
+    "zustand": "^4.5.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.20.0",
+    "@biomejs/biome": "2.2.6",
+    "@total-typescript/ts-reset": "0.6.1",
+    "@types/react": "~19.3.0",
+    "tailwindcss": "^3.4.0",
+    "typescript": "~6.0.3"
+  },
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "listUnknownPackages": false
+      }
+    }
+  },
+  "private": true,
+  "engines": {
+    "node": "^22.13.0 || ^24.3.0 || >=26.0.0"
+  }
+}
