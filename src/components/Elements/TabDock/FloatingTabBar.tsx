@@ -1,0 +1,339 @@
+import { Ionicons } from '@expo/vector-icons'
+import type { BottomTabBarProps } from 'expo-router/js-tabs'
+import { useState } from 'react'
+import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import Animated, {
+  interpolate,
+  useAnimatedReaction,
+  useAnimatedStyle,
+} from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import { Colors } from '@/components/colors'
+import { GlossyStyles } from '@/components/glossyStyles'
+import { cn } from '@/lib/cn'
+import { DOCK_BOTTOM, DOCK_GAP, PLAYER_HEIGHT, TAB_HEIGHT, useTabDock } from './DockContext'
+import { MiniPlayer } from './MiniPlayer'
+
+const TABS = [
+  {
+    name: 'index',
+    label: 'Inicio',
+    icon: 'home-outline',
+  },
+  {
+    name: 'library',
+    label: 'Biblioteca',
+    icon: 'albums-outline',
+  },
+  {
+    name: 'search',
+    label: 'Buscar',
+    icon: 'search-outline',
+  },
+] as const
+
+type TabName = (typeof TABS)[number]['name']
+
+const CIRCLE_SIZE = 58
+
+export function FloatingTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+  const { width } = useWindowDimensions()
+  const availableWidth = width - insets.left - insets.right
+  const dockWidth = Math.min(availableWidth - 28, 530)
+  const compactPlayerWidth = dockWidth - (CIRCLE_SIZE + DOCK_GAP) * 2
+  const { compact, progress } = useTabDock()
+  const [isCompact, setIsCompact] = useState(false)
+  const activeTab = TABS.find((tab) => tab.name === state.routes[state.index]?.name) ?? TABS[0]
+  const compactTab = activeTab.name === 'search' ? TABS[0] : activeTab
+
+  useAnimatedReaction(
+    () => compact.value === 1,
+    (value, previous) => {
+      if (value !== previous) scheduleOnRN(setIsCompact, value)
+    },
+  )
+
+  const playerStyle = useAnimatedStyle(() => ({
+    bottom: interpolate(
+      progress.value,
+      [
+        0,
+        1,
+      ],
+      [
+        TAB_HEIGHT + DOCK_GAP,
+        0,
+      ],
+    ),
+    left: interpolate(
+      progress.value,
+      [
+        0,
+        1,
+      ],
+      [
+        0,
+        CIRCLE_SIZE + DOCK_GAP,
+      ],
+    ),
+    width: interpolate(
+      progress.value,
+      [
+        0,
+        1,
+      ],
+      [
+        dockWidth,
+        compactPlayerWidth,
+      ],
+    ),
+  }))
+
+  const expandedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      progress.value,
+      [
+        0,
+        0.45,
+        1,
+      ],
+      [
+        1,
+        0,
+        0,
+      ],
+    ),
+    transform: [
+      {
+        translateY: interpolate(
+          progress.value,
+          [
+            0,
+            1,
+          ],
+          [
+            0,
+            12,
+          ],
+        ),
+      },
+      {
+        scale: interpolate(
+          progress.value,
+          [
+            0,
+            1,
+          ],
+          [
+            1,
+            0.94,
+          ],
+        ),
+      },
+    ],
+  }))
+
+  const compactStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      progress.value,
+      [
+        0,
+        0.45,
+        1,
+      ],
+      [
+        0,
+        0,
+        1,
+      ],
+    ),
+    transform: [
+      {
+        scale: interpolate(
+          progress.value,
+          [
+            0,
+            1,
+          ],
+          [
+            0.85,
+            1,
+          ],
+        ),
+      },
+    ],
+  }))
+
+  const nextStyle = useAnimatedStyle(() => ({
+    width: interpolate(
+      progress.value,
+      [
+        0,
+        1,
+      ],
+      [
+        40,
+        0,
+      ],
+    ),
+    opacity: interpolate(
+      progress.value,
+      [
+        0,
+        0.5,
+        1,
+      ],
+      [
+        1,
+        0,
+        0,
+      ],
+    ),
+  }))
+
+  function selectTab(name: TabName) {
+    const route = state.routes.find((route) => route.name === name)
+    if (!route?.key) return
+    const event = emitter.emit({
+      type: 'tabPress',
+      target: route.key,
+      canPreventDefault: true,
+    })
+    if (!event.defaultPrevented) {
+      navigateToTab(route.key)
+      compact.value = 0
+    }
+  }
+
+  return (
+    <View
+      pointerEvents='box-none'
+      className='absolute self-center z-[100]'
+      style={{
+        width: dockWidth,
+        height: PLAYER_HEIGHT + DOCK_GAP + TAB_HEIGHT,
+        bottom: Math.max(insets.bottom, 12) + DOCK_BOTTOM,
+      }}
+    >
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: TAB_HEIGHT,
+          },
+          expandedStyle,
+        ]}
+        pointerEvents={isCompact ? 'none' : 'auto'}
+        accessibilityElementsHidden={isCompact}
+        importantForAccessibility={isCompact ? 'no-hide-descendants' : 'auto'}
+      >
+        <View className='flex-1 flex-row rounded-full p-[4px]' style={GlossyStyles.surface}>
+          {TABS.map((tab) => {
+            const selected = activeTab.name === tab.name
+            return (
+              <Pressable
+                key={tab.name}
+                accessibilityRole='tab'
+                accessibilityState={{
+                  selected,
+                }}
+                onPress={() => selectTab(tab.name)}
+                className={cn(
+                  'flex-1 rounded-full items-center justify-center gap-[3px]',
+                  selected && 'bg-selected',
+                )}
+                style={selected ? GlossyStyles.selected : undefined}
+              >
+                <Ionicons
+                  name={tab.icon}
+                  size={23}
+                  color={selected ? Colors.primary : Colors.muted}
+                />
+                <Text
+                  className={cn(
+                    'font-inter-medium text-[10px] text-muted',
+                    selected && 'font-inter-semibold text-primary',
+                  )}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            )
+          })}
+        </View>
+      </Animated.View>
+
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            left: 0,
+            bottom: 0,
+            width: CIRCLE_SIZE,
+            height: CIRCLE_SIZE,
+          },
+          compactStyle,
+        ]}
+        pointerEvents={isCompact ? 'auto' : 'none'}
+        accessibilityElementsHidden={!isCompact}
+        importantForAccessibility={isCompact ? 'auto' : 'no-hide-descendants'}
+      >
+        <Pressable
+          className='flex-1 items-center justify-center rounded-full'
+          style={GlossyStyles.surface}
+          accessibilityRole='button'
+          accessibilityLabel='Mostrar pestañas'
+          onPress={() => {
+            compact.value = 0
+          }}
+        >
+          <Ionicons name={compactTab.icon} size={26} color={Colors.primary} />
+        </Pressable>
+      </Animated.View>
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            right: 0,
+            bottom: 0,
+            width: CIRCLE_SIZE,
+            height: CIRCLE_SIZE,
+          },
+          compactStyle,
+        ]}
+        pointerEvents={isCompact ? 'auto' : 'none'}
+        accessibilityElementsHidden={!isCompact}
+        importantForAccessibility={isCompact ? 'auto' : 'no-hide-descendants'}
+      >
+        <Pressable
+          className='flex-1 items-center justify-center rounded-full'
+          style={GlossyStyles.surface}
+          accessibilityRole='button'
+          accessibilityLabel='Buscar'
+          onPress={() => selectTab('search')}
+        >
+          <Ionicons
+            name='search-outline'
+            size={27}
+            color={activeTab.name === 'search' ? Colors.primary : Colors.muted}
+          />
+        </Pressable>
+      </Animated.View>
+
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            height: PLAYER_HEIGHT,
+          },
+          playerStyle,
+        ]}
+      >
+        <MiniPlayer nextStyle={nextStyle} nextHidden={isCompact} />
+      </Animated.View>
+    </View>
+  )
+}

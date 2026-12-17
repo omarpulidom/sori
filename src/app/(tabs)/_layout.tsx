@@ -1,0 +1,39 @@
+import { Tabs } from 'expo-router/js-tabs'
+import { Colors } from '@/components/colors'
+import { DockProvider } from '@/components/Elements/TabDock/DockContext'
+import { FloatingTabBar } from '@/components/Elements/TabDock/FloatingTabBar'
+
+export default function TabsLayout() {
+  return (
+    <DockProvider>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          sceneStyle: {
+            backgroundColor: Colors.background,
+          },
+        }}
+        tabBar={(props) => <FloatingTabBar {...props} />}
+      >
+        <Tabs.Screen
+          name='index'
+          options={{
+            title: 'Inicio',
+          }}
+        />
+        <Tabs.Screen
+          name='library'
+          options={{
+            title: 'Biblioteca',
+          }}
+        />
+        <Tabs.Screen
+          name='search'
+          options={{
+            title: 'Buscar',
+          }}
+        />
+      </Tabs>
+    </DockProvider>
+  )
+}
