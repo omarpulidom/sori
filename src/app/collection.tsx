@@ -1,8 +1,15 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
-import { Pressable, Text, View } from 'react-native'
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useState } from 'react'
+import { Modal, Pressable, Text, View } from 'react-native'
+import Animated, {
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+} from 'react-native-reanimated'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
@@ -12,6 +19,9 @@ import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
+
+const ACTION_HEIGHT = 40
+const ACTION_GAP = 12
 
 export default function CollectionScreen() {
   const { kind, id } = useLocalSearchParams<{
@@ -29,6 +39,16 @@ export default function CollectionScreen() {
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const playQueue = usePlayerStore((state) => state.playQueue)
+  const playQueueTrack = usePlayerStore((state) => state.playQueueTrack)
+  const playShuffled = usePlayerStore((state) => state.playShuffled)
+  const clearShuffle = usePlayerStore((state) => state.clearShuffle)
+  const shuffleOrder = usePlayerStore((state) => state.shuffleOrder)
+  const insets = useSafeAreaInsets()
+  const [menu, setMenu] = useState<'options' | 'download' | null>(null)
+  const [focusRequest, setFocusRequest] = useState<{
+    index: number
+  }>()
+  const [actionsVisible, setActionsVisible] = useState(false)
   const currentTrack = queue[trackIndex]
   const tracks = album
     ? getAlbumTracks(album.id)
@@ -37,6 +57,13 @@ export default function CollectionScreen() {
       : getPlaylistTracks(playlist?.trackAlbumIds ?? [])
   const sameQueue =
     tracks.length === queue.length && tracks.every((track, index) => track.id === queue[index].id)
+  const shuffleActive = sameQueue && shuffleOrder !== null
+  const recentEntry = artist
+    ? {
+        kind: 'artist' as const,
+        id: artist.id,
+      }
+    : undefined
   const initialIndex = Math.max(
     0,
     tracks.findIndex((track) => track.id === currentTrack.id),
@@ -49,15 +76,32 @@ export default function CollectionScreen() {
     height: 0,
   })
   const hasTracks = tracks.length > 0
-  const titleStyle = useAnimatedStyle(() => {
+  const expandedLayout = useDerivedValue(() => {
     const { width, height } = titleLayout.value
     const ready = width > 0 && height > 0 && headerHeight.value > 0 && leadingSpace.value >= 0
-    const expandedScale = width > 0 ? Math.min(1.2, (width + 32) / width) : 1
+    const expandedScale = width > 0 ? Math.min(1.2, (width + 80) / width) : 1
     const expandedHeight = height * expandedScale
-    const canExpand = ready && leadingSpace.value >= expandedHeight + 16
-    const expansion = canExpand ? 1 - Math.min(1, Math.max(0, scrollPosition.value)) : 0
-    const expandedTop = headerHeight.value + Math.max(0, (leadingSpace.value - expandedHeight) / 2)
+    const blockHeight = expandedHeight + ACTION_GAP + ACTION_HEIGHT
+    const canExpand = ready && hasTracks && leadingSpace.value >= blockHeight + 16
+    const atStart = 1 - Math.min(1, Math.max(0, scrollPosition.value))
+    const expansion = canExpand ? atStart : 0
+    const actionsExpansion =
+      ready && hasTracks && leadingSpace.value >= ACTION_HEIGHT + 8 ? atStart : 0
+    const expandedTop = headerHeight.value + Math.max(0, (leadingSpace.value - blockHeight) / 2)
 
+    return {
+      ready,
+      expansion,
+      canExpand,
+      actionsExpansion,
+      expandedTop,
+      expandedScale,
+      height,
+    }
+  })
+
+  const titleStyle = useAnimatedStyle(() => {
+    const { ready, expansion, expandedTop, expandedScale } = expandedLayout.value
     return {
       opacity: hasTracks && scrollPosition.value === 0 && !ready ? 0 : 1,
       transformOrigin: 'left top',
@@ -75,84 +119,172 @@ export default function CollectionScreen() {
     }
   })
 
+  const actionsStyle = useAnimatedStyle(() => {
+    const { expansion, expandedTop, expandedScale, height, canExpand, actionsExpansion } =
+      expandedLayout.value
+    const scale = 1 + (expandedScale - 1) * expansion
+    const titleTop = 12 + (expandedTop - 12) * expansion
+    return {
+      top: canExpand ? titleTop + height * scale + ACTION_GAP : headerHeight.value + 8,
+      left: canExpand ? 64 - 40 * expansion : 24,
+      opacity: Math.max(0, (actionsExpansion - 0.2) / 0.8),
+    }
+  })
+
+  useAnimatedReaction(
+    () => expandedLayout.value.actionsExpansion > 0.2,
+    (visible, previous) => {
+      if (visible !== previous) scheduleOnRN(setActionsVisible, visible)
+    },
+  )
+
   function playTrack(index: number) {
     if (sameQueue && trackIndex === index) {
       togglePlaying()
       if (playlist && !isPlaying) markPlayed(playlist.id)
       return
     }
-    playQueue(
-      tracks,
+    if (sameQueue) playQueueTrack(index, recentEntry)
+    else playQueue(tracks, index, recentEntry)
+    if (playlist) markPlayed(playlist.id)
+  }
+
+  function playAll() {
+    if (!hasTracks) return
+    playQueue(tracks, 0, recentEntry)
+    setFocusRequest({
+      index: 0,
+    })
+    if (playlist) markPlayed(playlist.id)
+  }
+
+  function toggleShuffle() {
+    if (shuffleActive) {
+      clearShuffle()
+      return
+    }
+    const index = playShuffled(tracks, recentEntry)
+    if (index === undefined) return
+    setFocusRequest({
       index,
-      artist
-        ? {
-            kind: 'artist',
-            id: artist.id,
-          }
-        : undefined,
-    )
+    })
     if (playlist) markPlayed(playlist.id)
   }
 
   return (
     <SafeAreaView className='flex-1 bg-background'>
-      <View
-        className='flex-row items-start gap-[8px] px-[16px] pt-[12px] pb-[10px] z-30'
-        pointerEvents='box-none'
-        onLayout={(event) => {
-          headerHeight.value = event.nativeEvent.layout.height
-        }}
-      >
-        <Pressable
-          className='w-[40px] h-[40px] rounded-full items-center justify-center'
-          style={GlossyStyles.button}
-          accessibilityRole='button'
-          accessibilityLabel='Volver'
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-        >
-          <Ionicons name='chevron-back' size={28} color={Colors.primary} />
-        </Pressable>
-        <Animated.View
-          className='flex-1 gap-[5px] pt-[2px]'
-          pointerEvents='none'
+      <View className='flex-1 relative'>
+        <View
+          className='flex-row items-center gap-[8px] px-[16px] pt-[12px] pb-[10px] z-30'
+          pointerEvents='box-none'
           onLayout={(event) => {
-            const { width, height } = event.nativeEvent.layout
-            titleLayout.value = {
-              width,
-              height,
-            }
+            headerHeight.value = event.nativeEvent.layout.height
           }}
-          style={titleStyle}
         >
-          <Text
-            accessibilityRole='header'
-            className='font-inter-semibold text-[27px] tracking-[-1px] text-primary'
+          <Pressable
+            className='w-[40px] h-[40px] rounded-full items-center justify-center'
+            style={GlossyStyles.button}
+            accessibilityRole='button'
+            accessibilityLabel='Volver'
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
           >
-            {album?.title ?? artist?.name ?? playlist?.title ?? 'Colección'}
-          </Text>
-          <Text className='font-inter-regular text-[13px] text-muted'>
-            {album?.artist ?? (artist ? 'Artista' : playlist ? 'Playlist' : '')}
-            {album || artist || playlist ? ' · ' : ''}
-            {tracks.length} {tracks.length === 1 ? 'canción' : 'canciones'}
-          </Text>
+            <Ionicons name='chevron-back' size={28} color={Colors.primary} />
+          </Pressable>
+          <Animated.View
+            className='flex-1 gap-[5px] pt-[2px]'
+            pointerEvents='none'
+            onLayout={(event) => {
+              const { width, height } = event.nativeEvent.layout
+              titleLayout.value = {
+                width,
+                height,
+              }
+            }}
+            style={titleStyle}
+          >
+            <Text
+              accessibilityRole='header'
+              className='font-inter-semibold text-[27px] tracking-[-1px] text-primary'
+            >
+              {album?.title ?? artist?.name ?? playlist?.title ?? 'Colección'}
+            </Text>
+            <Text className='font-inter-regular text-[13px] text-muted'>
+              {album?.artist ?? (artist ? 'Artista' : playlist ? 'Playlist' : '')}
+            </Text>
+          </Animated.View>
+          <Pressable
+            className='w-[40px] h-[40px] rounded-full items-center justify-center'
+            style={GlossyStyles.button}
+            accessibilityRole='button'
+            accessibilityLabel='Opciones de la colección'
+            onPress={() => setMenu('options')}
+          >
+            <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
+          </Pressable>
+        </View>
+        {hasTracks ? (
+          <TrackWheel
+            key={`${kind}-${id}`}
+            collectionKey={`${kind}:${id}`}
+            tracks={tracks}
+            initialIndex={initialIndex}
+            scrollPosition={scrollPosition}
+            leadingSpace={leadingSpace}
+            focusRequest={focusRequest}
+            playingTrackId={isPlaying && sameQueue ? currentTrack.id : undefined}
+            onPlay={playTrack}
+          />
+        ) : (
+          <View className='flex-1 items-center justify-center'>
+            <Text className='font-inter-regular text-[15px] text-muted'>Sin canciones</Text>
+          </View>
+        )}
+        <Animated.View
+          className='absolute flex-row items-center gap-[10px] z-40'
+          style={actionsStyle}
+          pointerEvents={actionsVisible ? 'box-none' : 'none'}
+          accessibilityElementsHidden={!actionsVisible}
+          importantForAccessibility={actionsVisible ? 'auto' : 'no-hide-descendants'}
+        >
+          <Pressable
+            className='rounded-full items-center justify-center'
+            style={[
+              shuffleActive ? GlossyStyles.darkButton : GlossyStyles.button,
+              {
+                width: ACTION_HEIGHT,
+                height: ACTION_HEIGHT,
+              },
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel='Reproducción aleatoria'
+            accessibilityState={{
+              selected: shuffleActive,
+            }}
+            onPress={toggleShuffle}
+          >
+            <Ionicons
+              name='shuffle'
+              size={22}
+              color={shuffleActive ? Colors.onPrimary : Colors.primary}
+            />
+          </Pressable>
+          <Pressable
+            className='rounded-full items-center justify-center'
+            style={[
+              GlossyStyles.button,
+              {
+                width: ACTION_HEIGHT,
+                height: ACTION_HEIGHT,
+              },
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel='Descargar colección'
+            onPress={() => setMenu('download')}
+          >
+            <Ionicons name='arrow-down' size={21} color={Colors.primary} />
+          </Pressable>
         </Animated.View>
       </View>
-      {tracks.length > 0 ? (
-        <TrackWheel
-          key={`${kind}-${id}`}
-          collectionKey={`${kind}:${id}`}
-          tracks={tracks}
-          initialIndex={initialIndex}
-          scrollPosition={scrollPosition}
-          leadingSpace={leadingSpace}
-          playingTrackId={isPlaying && sameQueue ? currentTrack.id : undefined}
-          onPlay={playTrack}
-        />
-      ) : (
-        <View className='flex-1 items-center justify-center'>
-          <Text className='font-inter-regular text-[15px] text-muted'>Sin canciones</Text>
-        </View>
-      )}
       <View
         className='self-center w-full max-w-[558px] px-[14px] mt-[8px] mb-[8px]'
         style={{
@@ -161,6 +293,90 @@ export default function CollectionScreen() {
       >
         <MiniPlayer />
       </View>
+      <Modal
+        visible={menu !== null}
+        transparent
+        animationType='fade'
+        statusBarTranslucent
+        onRequestClose={() => setMenu(null)}
+      >
+        <View className='flex-1'>
+          <Pressable
+            className='absolute inset-0 bg-primary/[0.08]'
+            accessibilityRole='button'
+            accessibilityLabel='Cerrar opciones'
+            onPress={() => setMenu(null)}
+          />
+          <View
+            className='absolute rounded-[18px] p-[6px] w-[246px] gap-[4px]'
+            style={[
+              GlossyStyles.surface,
+              {
+                top: insets.top + 58,
+                right: 16,
+              },
+            ]}
+            accessibilityViewIsModal
+          >
+            {menu === 'options' ? (
+              <>
+                <Pressable
+                  className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
+                  disabled={!hasTracks}
+                  accessibilityRole='button'
+                  onPress={() => {
+                    setMenu(null)
+                    playAll()
+                  }}
+                >
+                  <Ionicons name='play-outline' size={21} color={Colors.primary} />
+                  <Text className='font-inter-medium text-[14px] text-primary'>
+                    Reproducir todo
+                  </Text>
+                </Pressable>
+                <Pressable
+                  className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
+                  disabled={!hasTracks}
+                  accessibilityRole='button'
+                  onPress={() => {
+                    setMenu(null)
+                    toggleShuffle()
+                  }}
+                >
+                  <Ionicons name='shuffle' size={21} color={Colors.primary} />
+                  <Text className='font-inter-medium text-[14px] text-primary'>
+                    {shuffleActive ? 'Desactivar shuffle' : 'Reproducción aleatoria'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
+                  disabled={!hasTracks}
+                  accessibilityRole='button'
+                  onPress={() => setMenu('download')}
+                >
+                  <Ionicons name='arrow-down' size={21} color={Colors.primary} />
+                  <Text className='font-inter-medium text-[14px] text-primary'>Descargar</Text>
+                </Pressable>
+              </>
+            ) : (
+              <View className='p-[12px] gap-[12px]'>
+                <Text className='font-inter-semibold text-[16px] text-primary'>Descargas</Text>
+                <Text className='font-inter-regular text-[13px] text-muted'>
+                  Las descargas estarán disponibles cuando se conecte una fuente de audio.
+                </Text>
+                <Pressable
+                  className='rounded-full items-center py-[8px]'
+                  style={GlossyStyles.button}
+                  accessibilityRole='button'
+                  onPress={() => setMenu(null)}
+                >
+                  <Text className='font-inter-semibold text-[13px] text-primary'>Listo</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   )
 }

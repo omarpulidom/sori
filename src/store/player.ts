@@ -8,11 +8,15 @@ type PlayerState = {
   queue: PlayerTrack[]
   trackIndex: number
   isPlaying: boolean
+  shuffleOrder: number[] | null
   recentlyPlayed: RecentMusicEntry[]
   togglePlaying: () => void
   next: () => void
   previous: () => void
   playQueue: (tracks: PlayerTrack[], index?: number, recentEntry?: RecentMusicEntry) => void
+  playQueueTrack: (index: number, recentEntry?: RecentMusicEntry) => void
+  playShuffled: (tracks: PlayerTrack[], recentEntry?: RecentMusicEntry) => number | undefined
+  clearShuffle: () => void
 }
 
 function rememberRecent(history: RecentMusicEntry[], entry: RecentMusicEntry) {
@@ -24,11 +28,13 @@ function rememberRecent(history: RecentMusicEntry[], entry: RecentMusicEntry) {
 
 export const usePlayerStore = create<PlayerState>()(
   persist(
-    (set) => {
+    (set, get) => {
       function moveTrack(direction: number) {
         set((state) => {
-          const trackIndex =
-            (state.trackIndex + direction + state.queue.length) % state.queue.length
+          const order = state.shuffleOrder
+          const position = order ? order.indexOf(state.trackIndex) : state.trackIndex
+          const nextPosition = (position + direction + state.queue.length) % state.queue.length
+          const trackIndex = order ? order[nextPosition] : nextPosition
           const track = state.queue[trackIndex]
           return {
             trackIndex,
@@ -42,10 +48,34 @@ export const usePlayerStore = create<PlayerState>()(
         })
       }
 
+      function startQueue(
+        tracks: PlayerTrack[],
+        index: number,
+        recentEntry?: RecentMusicEntry,
+        shuffleOrder: number[] | null = null,
+      ) {
+        if (!tracks[index]) return
+        set((state) => ({
+          queue: tracks,
+          trackIndex: index,
+          isPlaying: true,
+          shuffleOrder,
+          recentlyPlayed: rememberRecent(
+            state.recentlyPlayed,
+            recentEntry ?? {
+              kind: 'album',
+              id: tracks[index].albumId,
+            },
+          ),
+        }))
+        return index
+      }
+
       return {
         queue: mockPlayerTracks,
         trackIndex: 1,
         isPlaying: false,
+        shuffleOrder: null,
         recentlyPlayed: initialRecentlyPlayed,
         togglePlaying: () =>
           set((state) => ({
@@ -59,21 +89,25 @@ export const usePlayerStore = create<PlayerState>()(
           })),
         next: () => moveTrack(1),
         previous: () => moveTrack(-1),
-        playQueue: (tracks, index = 0, recentEntry) => {
-          if (!tracks[index]) return
-          set((state) => ({
-            queue: tracks,
-            trackIndex: index,
-            isPlaying: true,
-            recentlyPlayed: rememberRecent(
-              state.recentlyPlayed,
-              recentEntry ?? {
-                kind: 'album',
-                id: tracks[index].albumId,
-              },
-            ),
-          }))
+        playQueue: (tracks, index = 0, recentEntry) => startQueue(tracks, index, recentEntry),
+        playQueueTrack: (index, recentEntry) => {
+          const { queue, shuffleOrder } = get()
+          startQueue(queue, index, recentEntry, shuffleOrder)
         },
+        playShuffled: (tracks, recentEntry) => {
+          const order = tracks.map((_, index) => index)
+          for (let index = order.length - 1; index > 0; index--) {
+            const randomIndex = Math.floor(Math.random() * (index + 1))
+            const trackIndex = order[index]
+            order[index] = order[randomIndex]
+            order[randomIndex] = trackIndex
+          }
+          return startQueue(tracks, order[0], recentEntry, order)
+        },
+        clearShuffle: () =>
+          set({
+            shuffleOrder: null,
+          }),
       }
     },
     {

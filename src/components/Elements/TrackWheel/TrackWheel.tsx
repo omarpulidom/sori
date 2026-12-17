@@ -192,6 +192,7 @@ export function TrackWheel({
   initialIndex,
   scrollPosition,
   leadingSpace,
+  focusRequest,
   playingTrackId,
   onPlay,
 }: {
@@ -200,6 +201,9 @@ export function TrackWheel({
   initialIndex: number
   scrollPosition: SharedValue<number>
   leadingSpace: SharedValue<number>
+  focusRequest?: {
+    index: number
+  }
   playingTrackId?: string
   onPlay: (index: number) => void
 }) {
@@ -207,6 +211,7 @@ export function TrackWheel({
   const wheelWidth = Math.min(width, 540)
   const rowHeight = Math.round(Math.min(156, Math.max(128, wheelWidth * 0.36)))
   const [viewportHeight, setViewportHeight] = useState(0)
+  const verticalPadding = Math.max(0, (viewportHeight - rowHeight) / 2)
   const fadeHeight = Math.min(rowHeight * 0.42, viewportHeight * 0.12)
   const [startIndex] = useState(initialIndex)
   const [selectedIndex, setSelectedIndex] = useState(startIndex)
@@ -216,6 +221,31 @@ export function TrackWheel({
   const scrollRef = useRef<ScrollViewInstance>(null)
   const initialized = useRef(false)
   const reducedMotion = useReducedMotion()
+  const totalMinutes = Math.floor(
+    tracks.reduce((total, track) => total + track.durationMs, 0) / 60000,
+  )
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  const duration = [
+    hours > 0 ? `${hours} ${hours === 1 ? 'hora' : 'horas'}` : undefined,
+    `${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}`,
+  ]
+    .filter(Boolean)
+    .join(' y ')
+  const summaryStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      scrollPosition.value,
+      [
+        tracks.length - 1.6,
+        tracks.length - 1,
+      ],
+      [
+        0,
+        1,
+      ],
+      Extrapolation.CLAMP,
+    ),
+  }))
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (event) => {
       scrollPosition.value = event.contentOffset.y / rowHeight
@@ -236,6 +266,19 @@ export function TrackWheel({
       collectionKey,
     ],
   )
+
+  useEffect(() => {
+    if (!focusRequest || transitioning) return
+    scrollRef.current?.scrollTo({
+      y: focusRequest.index * rowHeight,
+      animated: !reducedMotion,
+    })
+  }, [
+    focusRequest,
+    rowHeight,
+    reducedMotion,
+    transitioning,
+  ])
 
   function selectTrack(index: number) {
     if (index === selectedIndex) {
@@ -292,7 +335,7 @@ export function TrackWheel({
             y: startIndex * rowHeight,
           }}
           contentContainerStyle={{
-            paddingVertical: Math.max(0, (viewportHeight - rowHeight) / 2),
+            paddingTop: verticalPadding,
           }}
           onContentSizeChange={positionInitially}
           onScroll={scrollHandler}
@@ -312,6 +355,19 @@ export function TrackWheel({
               onPress={() => selectTrack(index)}
             />
           ))}
+          <Animated.View
+            className='px-[24px] pt-[8px]'
+            style={[
+              {
+                height: Math.max(verticalPadding, 44),
+              },
+              summaryStyle,
+            ]}
+          >
+            <Text className='font-inter-regular text-[13px] text-muted'>
+              {tracks.length} {tracks.length === 1 ? 'canción' : 'canciones'}, {duration}
+            </Text>
+          </Animated.View>
         </Animated.ScrollView>
       )}
       <View
