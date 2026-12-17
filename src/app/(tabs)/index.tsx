@@ -1,6 +1,8 @@
 import { Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { recentVinyls } from '@/assets/mock/recentVinyls'
+import { LastRelease } from '@/components/Elements/LastRelease/LastRelease'
+import { RecentlyPlayed } from '@/components/Elements/RecentlyPlayed/RecentlyPlayed'
 import { RecentPlaylists } from '@/components/Elements/RecentPlaylists/RecentPlaylists'
 import { RecentVinyls } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
@@ -22,6 +24,8 @@ export default function HomeScreen() {
           </Text>
         </View>
         <RecentVinyls albums={recentVinyls} />
+        <RecentlyPlayed />
+        <LastRelease />
         <RecentPlaylists />
       </TabScrollView>
     </SafeAreaView>
