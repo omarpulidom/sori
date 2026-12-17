@@ -18,7 +18,7 @@ bun ts        # Verificar TypeScript
 
 - `src/app/`: pantallas y navegación con Expo Router.
 - `src/api/`: cliente HTTP y un ejemplo de consulta a un servicio web público.
-- `src/components/`: proveedores, colores y fuentes Montserrat.
+- `src/components/`: proveedores, colores y fuentes Inter.
 - `src/lib/`: utilidades, almacenamiento local MMKV, cliente de TanStack Query y estilos.
 - `app.json`: configuración de Sori e identificador `com.pm.sori` para ambas plataformas.
 

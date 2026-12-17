@@ -1,9 +1,10 @@
 import '../global.css'
-import { useFonts } from '@expo-google-fonts/montserrat'
+import { useFonts } from '@expo-google-fonts/inter'
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
+import { Colors } from '@/components/colors'
 import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
 
@@ -31,6 +32,9 @@ export default function RootLayout() {
       <Stack
         screenOptions={{
           headerShown: false,
+          contentStyle: {
+            backgroundColor: Colors.background,
+          },
         }}
       />
     </AppProviders>

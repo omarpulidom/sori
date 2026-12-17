@@ -20,8 +20,8 @@ export default function NotFoundScreen() {
 }
 
 const styles = {
-  container: `flex flex-1 bg-white`,
-  title: `text-xl font-bold`,
+  container: `flex flex-1 bg-background`,
+  title: `text-xl font-inter-bold text-primary`,
   link: `mt-4 pt-4`,
-  linkText: `text-[#2e78b7]`,
+  linkText: `text-primary font-inter-medium`,
 }

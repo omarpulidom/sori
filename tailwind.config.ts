@@ -15,51 +15,51 @@ const config: Config = {
     extend: {
       colors: Colors,
       fontFamily: {
-        montserrat: [
-          AppFontNames.Montserrat_500Medium,
+        inter: [
+          AppFontNames.Inter_500Medium,
         ],
-        'montserrat-thin': [
-          AppFontNames.Montserrat_100Thin,
+        'inter-thin': [
+          AppFontNames.Inter_100Thin,
         ],
-        'montserrat-extralight': [
-          AppFontNames.Montserrat_200ExtraLight,
+        'inter-extralight': [
+          AppFontNames.Inter_200ExtraLight,
         ],
-        'montserrat-light': [
-          AppFontNames.Montserrat_300Light,
+        'inter-light': [
+          AppFontNames.Inter_300Light,
         ],
-        'montserrat-regular': [
-          AppFontNames.Montserrat_400Regular,
+        'inter-regular': [
+          AppFontNames.Inter_400Regular,
         ],
-        'montserrat-medium': [
-          AppFontNames.Montserrat_500Medium,
+        'inter-medium': [
+          AppFontNames.Inter_500Medium,
         ],
-        'montserrat-semibold': [
-          AppFontNames.Montserrat_600SemiBold,
+        'inter-semibold': [
+          AppFontNames.Inter_600SemiBold,
         ],
-        'montserrat-bold': [
-          AppFontNames.Montserrat_700Bold,
+        'inter-bold': [
+          AppFontNames.Inter_700Bold,
         ],
-        'montserrat-extrabold': [
-          AppFontNames.Montserrat_800ExtraBold,
+        'inter-extrabold': [
+          AppFontNames.Inter_800ExtraBold,
         ],
-        'montserrat-black': [
-          AppFontNames.Montserrat_900Black,
+        'inter-black': [
+          AppFontNames.Inter_900Black,
         ],
 
         sans: [
-          AppFontNames.Montserrat_500Medium,
+          AppFontNames.Inter_500Medium,
           'sans-serif',
         ],
         mono: [
-          AppFontNames.Montserrat_500Medium,
+          AppFontNames.Inter_500Medium,
           'monospace',
         ],
         primary: [
-          AppFontNames.Montserrat_500Medium,
+          AppFontNames.Inter_500Medium,
           'sans-serif',
         ],
         secondary: [
-          AppFontNames.Montserrat_500Medium,
+          AppFontNames.Inter_500Medium,
           'sans-serif',
         ],
       },
