@@ -1,45 +1,121 @@
 import { Ionicons } from '@expo/vector-icons'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Image, type ImageSourcePropType, Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
-import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import {
+  type Collection,
+  useCollectionArtwork,
+} from '@/components/Elements/CollectionTransition/CollectionTransition'
+import {
+  PlaylistCover,
+  playlistCoverRadius,
+} from '@/components/Elements/RecentPlaylists/PlaylistCover'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { GlossyStyles } from '@/components/glossyStyles'
 
-export function AlbumRow({ album }: { album: VinylAlbum }) {
+export function AlbumRow({ album, gridSize }: { album: VinylAlbum; gridSize?: number }) {
+  return (
+    <CollectionRow
+      collection={{
+        kind: 'album',
+        id: album.id,
+      }}
+      title={album.title}
+      subtitle={album.artist}
+      artwork={album.artwork}
+      gridSize={gridSize}
+    />
+  )
+}
+
+export function CollectionRow({
+  collection,
+  title,
+  subtitle,
+  artwork,
+  playlistArtworks,
+  gridSize,
+}: {
+  collection: Collection
+  title: string
+  subtitle: string
+  artwork?: ImageSourcePropType
+  playlistArtworks?: readonly ImageSourcePropType[]
+  gridSize?: number
+}) {
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
-  const collection = {
-    kind: 'album' as const,
-    id: album.id,
-  }
+  const size = gridSize ?? 62
+  const radius = playlistArtworks
+    ? playlistCoverRadius(size)
+    : collection.kind === 'artist'
+      ? size / 2
+      : gridSize
+        ? 10
+        : 5
+  const source = playlistArtworks?.[0] ?? artwork
   return (
     <Pressable
-      className='flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'
+      className={
+        gridSize
+          ? 'gap-[6px]'
+          : 'flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'
+      }
+      style={
+        gridSize
+          ? {
+              width: gridSize,
+            }
+          : undefined
+      }
       accessibilityRole='button'
-      accessibilityLabel={`${album.title}, ${album.artist}`}
-      onPress={() => openCollection(collection, album.artwork, 5)}
+      accessibilityLabel={`${title}, ${subtitle}`}
+      onPress={() => openCollection(collection, source, radius)}
     >
-      <Image
-        ref={artworkRef(collection)}
-        source={album.artwork}
-        className='w-[62px] h-[62px] rounded-[5px]'
-        style={{
-          opacity: isArtworkHidden(collection) ? 0 : 1,
-        }}
-      />
-      <View className='flex-1 min-w-0 gap-[4px]'>
+      {playlistArtworks ? (
+        <PlaylistCover
+          artworks={playlistArtworks}
+          size={size}
+          frontRef={artworkRef(collection)}
+          hideFront={isArtworkHidden(collection)}
+        />
+      ) : artwork ? (
+        <Image
+          ref={artworkRef(collection)}
+          source={artwork}
+          resizeMode='cover'
+          style={{
+            width: size,
+            height: size,
+            borderRadius: radius,
+            opacity: isArtworkHidden(collection) ? 0 : 1,
+          }}
+        />
+      ) : (
+        <View
+          className='rounded-[5px] bg-surface items-center justify-center'
+          style={{
+            width: size,
+            height: size,
+          }}
+        >
+          <Ionicons name='musical-notes-outline' size={27} color={Colors.muted} />
+        </View>
+      )}
+      <View className={gridSize ? 'min-w-0 gap-[2px]' : 'flex-1 min-w-0 gap-[4px]'}>
         <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
-          {album.title}
+          {title}
         </Text>
         <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-          {album.artist}
+          {subtitle}
         </Text>
       </View>
-      <View
-        className='w-[34px] h-[34px] rounded-full items-center justify-center'
-        style={GlossyStyles.button}
-      >
-        <Ionicons name='chevron-forward' size={19} color={Colors.muted} />
-      </View>
+      {!gridSize && (
+        <View
+          className='w-[34px] h-[34px] rounded-full items-center justify-center'
+          style={GlossyStyles.button}
+        >
+          <Ionicons name='chevron-forward' size={19} color={Colors.muted} />
+        </View>
+      )}
     </Pressable>
   )
 }

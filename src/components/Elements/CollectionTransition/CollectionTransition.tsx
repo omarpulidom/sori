@@ -20,7 +20,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 
-type Collection = {
+export type Collection = {
   kind: 'album' | 'artist' | 'playlist'
   id: string
 }

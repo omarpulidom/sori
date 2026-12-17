@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router'
 import { createContext, type ReactNode, useCallback, useContext } from 'react'
-import { View } from 'react-native'
+import { type FlatListProps, View } from 'react-native'
 import {
   GestureDetector,
   useNativeGesture,
@@ -11,11 +11,13 @@ import Animated, {
   Easing,
   type SharedValue,
   useAnimatedScrollHandler,
+  useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Colors } from '@/components/colors'
 
 export const PLAYER_HEIGHT = 58
 export const TAB_HEIGHT = 64
@@ -61,18 +63,13 @@ type ScrollContext = {
   travel: number
 }
 
-export function TabScrollView({
-  children,
-  contentContainerClassName,
-}: {
-  children: ReactNode
-  contentContainerClassName?: string
-}) {
+function useDockScrollBehavior() {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()
   const panTracking = useSharedValue(false)
   const panLastY = useSharedValue(0)
   const panTravel = useSharedValue(0)
+  const scrollOffset = useSharedValue(0)
 
   useFocusEffect(
     useCallback(() => {
@@ -130,6 +127,7 @@ export function TabScrollView({
     onScroll: (event, context) => {
       const maximum = Math.max(0, event.contentSize.height - event.layoutMeasurement.height)
       const y = Math.max(0, Math.min(event.contentOffset.y, maximum))
+      scrollOffset.value = y
       const delta = y - (context.lastY ?? y)
       context.lastY = y
 
@@ -159,7 +157,56 @@ export function TabScrollView({
     },
   })
 
+  const paddingBottom = insets.bottom + PLAYER_HEIGHT + TAB_HEIGHT + DOCK_GAP + DOCK_BOTTOM + 22
+  return {
+    scrollGestures,
+    scrollHandler,
+    scrollOffset,
+    paddingBottom,
+  }
+}
+
+function ScrollTopFade({
+  children,
+  scrollOffset,
+}: {
+  children: ReactNode
+  scrollOffset: SharedValue<number>
+}) {
+  const fadeStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, scrollOffset.value / 8),
+  }))
+
   return (
+    <View className='flex-1'>
+      {children}
+      <Animated.View
+        pointerEvents='none'
+        className='absolute inset-x-0 top-0 z-20'
+        style={[
+          {
+            height: 28,
+            backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}00 100%)`,
+          },
+          fadeStyle,
+        ]}
+      />
+    </View>
+  )
+}
+
+export function TabScrollView({
+  children,
+  contentContainerClassName,
+  fadeTop = false,
+}: {
+  children: ReactNode
+  contentContainerClassName?: string
+  fadeTop?: boolean
+}) {
+  const { scrollGestures, scrollHandler, scrollOffset, paddingBottom } = useDockScrollBehavior()
+
+  const content = (
     <GestureDetector gesture={scrollGestures}>
       <Animated.ScrollView
         style={{
@@ -167,7 +214,7 @@ export function TabScrollView({
         }}
         contentContainerStyle={{
           flexGrow: 1,
-          paddingBottom: insets.bottom + PLAYER_HEIGHT + TAB_HEIGHT + DOCK_GAP + DOCK_BOTTOM + 22,
+          paddingBottom,
         }}
         showsVerticalScrollIndicator={false}
         alwaysBounceVertical
@@ -179,4 +226,45 @@ export function TabScrollView({
       </Animated.ScrollView>
     </GestureDetector>
   )
+  return fadeTop ? <ScrollTopFade scrollOffset={scrollOffset}>{content}</ScrollTopFade> : content
+}
+
+export function TabFlatList<Item>({
+  contentContainerStyle,
+  style,
+  fadeTop = false,
+  ...props
+}: Pick<
+  FlatListProps<Item>,
+  'data' | 'renderItem' | 'keyExtractor' | 'contentContainerStyle' | 'style'
+> & {
+  fadeTop?: boolean
+}) {
+  const { scrollGestures, scrollHandler, scrollOffset, paddingBottom } = useDockScrollBehavior()
+
+  const content = (
+    <GestureDetector gesture={scrollGestures}>
+      <Animated.FlatList
+        {...props}
+        style={[
+          {
+            flex: 1,
+          },
+          style,
+        ]}
+        contentContainerStyle={[
+          contentContainerStyle,
+          {
+            paddingBottom,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+        alwaysBounceVertical
+        keyboardShouldPersistTaps='handled'
+        onScroll={scrollHandler}
+        scrollEventThrottle={16}
+      />
+    </GestureDetector>
+  )
+  return fadeTop ? <ScrollTopFade scrollOffset={scrollOffset}>{content}</ScrollTopFade> : content
 }

@@ -25,10 +25,10 @@ export default function SearchScreen() {
     >
       <TabScrollView contentContainerClassName='px-[22px] pt-[16px] gap-[18px]'>
         <Text
-          className='font-inter-semibold text-[28px] tracking-[-1px] text-primary'
+          className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary flex-1'
           accessibilityRole='header'
         >
-          Buscar
+          buscar
         </Text>
         <View className='flex-row items-center gap-[10px] px-[14px] py-[10px] bg-surface rounded-[12px] border border-border'>
           <Ionicons name='search-outline' size={23} color={Colors.muted} />
