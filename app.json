@@ -31,7 +31,8 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "1"
+      "buildNumber": "1",
+      "appleTeamId": "C5TXZNQR66"
     },
     "android": {
       "adaptiveIcon": {
