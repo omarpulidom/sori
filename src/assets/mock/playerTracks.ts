@@ -6,7 +6,7 @@ import { recentVinyls } from './recentVinyls'
 export type PlayerTrack = VinylAlbum & {
   albumId: string
   albumTitle: string
-  durationMs?: number
+  durationMs: number
 }
 
 // Metadata from the iTunes Lookup catalog for the albums and releases.
@@ -16,7 +16,7 @@ const catalog: Record<
     id: string
     title: string
     artist: string
-    durationMs?: number
+    durationMs: number
   }[]
 > = albumTracks
 
