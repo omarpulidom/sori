@@ -1,4 +1,3 @@
-import { router } from 'expo-router'
 import { useRef, useState } from 'react'
 import {
   Image,
@@ -22,6 +21,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated'
 import { Colors } from '@/components/colors'
+import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 
 const VINYL_TEXTURE = require('../../../assets/images/vinyl-record.png')
 const VINYL_SHADOW = require('../../../assets/images/vinyl-shadow.png')
@@ -53,6 +53,11 @@ function VinylItem({
   selected,
   onPress,
 }: VinylItemProps) {
+  const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
+  const collection = {
+    kind: 'album' as const,
+    id: album.id,
+  }
   const reveal = coverSize * 0.5
   const recordSize = coverSize * 0.98
   const labelSize = recordSize * 0.34
@@ -198,15 +203,19 @@ function VinylItem({
           accessibilityState={{
             selected,
           }}
-          onPress={onPress}
+          onPress={() => (selected ? openCollection(collection, album.artwork, 2) : onPress())}
           className='flex-1 rounded-[2px] bg-shelfEdge'
           style={{
             boxShadow: `1px 3px 7px ${Colors.shadow}`,
           }}
         >
           <Image
+            ref={artworkRef(collection)}
             source={album.artwork}
             className='w-full h-full rounded-[2px]'
+            style={{
+              opacity: isArtworkHidden(collection) ? 0 : 1,
+            }}
             resizeMode='cover'
           />
           <View
@@ -239,16 +248,6 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
   })
 
   function selectIndex(index: number) {
-    if (index === activeIndex) {
-      router.push({
-        pathname: '/collection',
-        params: {
-          kind: 'album',
-          id: albums[index].id,
-        },
-      })
-      return
-    }
     scrollRef.current?.scrollTo({
       x: index * itemWidth,
       animated: !reducedMotion,

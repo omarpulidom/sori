@@ -140,6 +140,7 @@ export default function CollectionScreen() {
       {tracks.length > 0 ? (
         <TrackWheel
           key={`${kind}-${id}`}
+          collectionKey={`${kind}:${id}`}
           tracks={tracks}
           initialIndex={initialIndex}
           scrollPosition={scrollPosition}

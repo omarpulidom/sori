@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
 import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { lastReleases, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
+import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 
 export function LastRelease() {
+  const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const cardWidth = Math.round(Math.min(370, Math.max(250, width * 0.83)))
@@ -46,6 +47,14 @@ export function LastRelease() {
           const tracks = getAlbumTracks(release.albumId)
           const track = tracks[0]
           if (!artist || !track) return null
+          const artistCollection = {
+            kind: 'artist' as const,
+            id: artist.id,
+          }
+          const albumCollection = {
+            kind: 'album' as const,
+            id: release.albumId,
+          }
           const playing = isPlaying && currentTrack.id === track.id
           const seconds = Math.floor((track.durationMs ?? 0) / 1000)
           const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -62,19 +71,15 @@ export function LastRelease() {
                 className='flex-row items-center gap-[10px]'
                 accessibilityRole='button'
                 accessibilityLabel={`Abrir artista ${artist.name}`}
-                onPress={() =>
-                  router.push({
-                    pathname: '/collection',
-                    params: {
-                      kind: 'artist',
-                      id: artist.id,
-                    },
-                  })
-                }
+                onPress={() => openCollection(artistCollection, artist.artwork, 22)}
               >
                 <Image
+                  ref={artworkRef(artistCollection)}
                   source={artist.artwork}
                   className='w-[44px] h-[44px] rounded-full bg-surface'
+                  style={{
+                    opacity: isArtworkHidden(artistCollection) ? 0 : 1,
+                  }}
                 />
                 <View className='gap-[3px]'>
                   <Text className='font-inter-bold text-[15px] text-primary'>{artist.name}</Text>
@@ -86,17 +91,16 @@ export function LastRelease() {
                   className='flex-1 flex-row items-center gap-[12px] min-w-0'
                   accessibilityRole='button'
                   accessibilityLabel={`Abrir ${track.albumTitle}`}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/collection',
-                      params: {
-                        kind: 'album',
-                        id: release.albumId,
-                      },
-                    })
-                  }
+                  onPress={() => openCollection(albumCollection, track.artwork, 7)}
                 >
-                  <Image source={track.artwork} className='w-[66px] h-[66px] rounded-[7px]' />
+                  <Image
+                    ref={artworkRef(albumCollection)}
+                    source={track.artwork}
+                    className='w-[66px] h-[66px] rounded-[7px]'
+                    style={{
+                      opacity: isArtworkHidden(albumCollection) ? 0 : 1,
+                    }}
+                  />
                   <View className='flex-1 min-w-0 gap-[4px]'>
                     <Text className='font-inter-regular text-[12px] text-muted'>
                       {release.type}

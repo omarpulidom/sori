@@ -5,6 +5,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect } from 'react'
 import { Colors } from '@/components/colors'
+import { CollectionTransitionProvider } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
 
@@ -29,24 +30,32 @@ export default function RootLayout() {
   return (
     <AppProviders>
       <StatusBar style='dark' />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: {
-            backgroundColor: Colors.background,
-          },
-        }}
-      >
-        <Stack.Screen name='(tabs)' />
-        <Stack.Screen name='collection' />
-        <Stack.Screen
-          name='player'
-          options={{
-            presentation: 'modal',
-            animation: 'slide_from_bottom',
+      <CollectionTransitionProvider>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: {
+              backgroundColor: Colors.background,
+            },
           }}
-        />
-      </Stack>
+        >
+          <Stack.Screen name='(tabs)' />
+          <Stack.Screen
+            name='collection'
+            options={{
+              animation: 'fade',
+              animationDuration: 120,
+            }}
+          />
+          <Stack.Screen
+            name='player'
+            options={{
+              presentation: 'modal',
+              animation: 'slide_from_bottom',
+            }}
+          />
+        </Stack>
+      </CollectionTransitionProvider>
     </AppProviders>
   )
 }

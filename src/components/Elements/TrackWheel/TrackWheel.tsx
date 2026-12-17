@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useRef, useState } from 'react'
+import { type ComponentRef, type RefObject, useEffect, useRef, useState } from 'react'
 import {
   Image,
   Pressable,
@@ -20,6 +20,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
+import { useCollectionTransition } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { GlossyStyles } from '@/components/glossyStyles'
 
 type TrackRowProps = {
@@ -30,6 +31,8 @@ type TrackRowProps = {
   scrollPosition: SharedValue<number>
   selected: boolean
   playing: boolean
+  artworkRef?: RefObject<ComponentRef<typeof View> | null>
+  hideArtwork: boolean
   onPress: () => void
 }
 
@@ -41,6 +44,8 @@ function TrackRow({
   scrollPosition,
   selected,
   playing,
+  artworkRef,
+  hideArtwork,
   onPress,
 }: TrackRowProps) {
   const artworkSize = Math.round(rowHeight * 0.79)
@@ -128,10 +133,13 @@ function TrackRow({
         onPress={onPress}
       >
         <View
+          ref={artworkRef}
+          collapsable={false}
           className='rounded-full bg-elevated border-2 border-white'
           style={{
             width: artworkSize,
             height: artworkSize,
+            opacity: hideArtwork ? 0 : 1,
             boxShadow:
               '0px 4px 11px rgba(41, 55, 81, 0.18), 0px -2px 8px rgba(255, 255, 255, 0.95)',
           }}
@@ -180,6 +188,7 @@ function TrackRow({
 
 export function TrackWheel({
   tracks,
+  collectionKey,
   initialIndex,
   scrollPosition,
   leadingSpace,
@@ -187,6 +196,7 @@ export function TrackWheel({
   onPlay,
 }: {
   tracks: PlayerTrack[]
+  collectionKey: string
   initialIndex: number
   scrollPosition: SharedValue<number>
   leadingSpace: SharedValue<number>
@@ -200,6 +210,9 @@ export function TrackWheel({
   const fadeHeight = Math.min(rowHeight * 0.42, viewportHeight * 0.12)
   const [startIndex] = useState(initialIndex)
   const [selectedIndex, setSelectedIndex] = useState(startIndex)
+  const { activeKey, arrive, cancel } = useCollectionTransition()
+  const transitioning = activeKey === collectionKey
+  const targetArtwork = useRef<ComponentRef<typeof View>>(null)
   const scrollRef = useRef<ScrollViewInstance>(null)
   const initialized = useRef(false)
   const reducedMotion = useReducedMotion()
@@ -214,6 +227,14 @@ export function TrackWheel({
     (index, previous) => {
       if (index !== previous) scheduleOnRN(setSelectedIndex, index)
     },
+  )
+
+  useEffect(
+    () => () => cancel(collectionKey),
+    [
+      cancel,
+      collectionKey,
+    ],
   )
 
   function selectTrack(index: number) {
@@ -235,6 +256,14 @@ export function TrackWheel({
       y: startIndex * rowHeight,
       animated: false,
     })
+    if (transitioning) {
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (targetArtwork.current)
+            arrive(collectionKey, tracks[startIndex].artwork, targetArtwork.current)
+        }),
+      )
+    }
   }
 
   return (
@@ -249,8 +278,10 @@ export function TrackWheel({
       {viewportHeight > 0 && (
         <Animated.ScrollView
           ref={scrollRef}
+          pointerEvents={transitioning ? 'none' : 'auto'}
           showsVerticalScrollIndicator={false}
           removeClippedSubviews={false}
+          scrollEnabled={!transitioning}
           snapToInterval={rowHeight}
           decelerationRate='fast'
           bounces={false}
@@ -276,6 +307,8 @@ export function TrackWheel({
               scrollPosition={scrollPosition}
               selected={index === selectedIndex}
               playing={track.id === playingTrackId}
+              artworkRef={index === startIndex ? targetArtwork : undefined}
+              hideArtwork={transitioning && index === startIndex}
               onPress={() => selectTrack(index)}
             />
           ))}

@@ -1,27 +1,31 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
 import { Image, Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
+import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { GlossyStyles } from '@/components/glossyStyles'
 
 export function AlbumRow({ album }: { album: VinylAlbum }) {
+  const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
+  const collection = {
+    kind: 'album' as const,
+    id: album.id,
+  }
   return (
     <Pressable
       className='flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'
       accessibilityRole='button'
       accessibilityLabel={`${album.title}, ${album.artist}`}
-      onPress={() =>
-        router.push({
-          pathname: '/collection',
-          params: {
-            kind: 'album',
-            id: album.id,
-          },
-        })
-      }
+      onPress={() => openCollection(collection, album.artwork, 5)}
     >
-      <Image source={album.artwork} className='w-[62px] h-[62px] rounded-[5px]' />
+      <Image
+        ref={artworkRef(collection)}
+        source={album.artwork}
+        className='w-[62px] h-[62px] rounded-[5px]'
+        style={{
+          opacity: isArtworkHidden(collection) ? 0 : 1,
+        }}
+      />
       <View className='flex-1 min-w-0 gap-[4px]'>
         <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
           {album.title}

@@ -1,9 +1,10 @@
-import { router } from 'expo-router'
 import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
+import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { usePlayerStore } from '@/store/player'
 
 export function RecentlyPlayed() {
+  const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const { width } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(122, Math.max(90, width * 0.275)))
   const recent = usePlayerStore((state) => state.recentlyPlayed)
@@ -48,14 +49,10 @@ export function RecentlyPlayed() {
               className='gap-[4px]'
               accessibilityRole='button'
               accessibilityLabel={`${title}, ${subtitle}`}
-              onPress={() =>
-                router.push({
-                  pathname: '/collection',
-                  params: entry,
-                })
-              }
+              onPress={() => openCollection(entry, artwork, artist ? cardWidth / 2 : 8)}
             >
               <Image
+                ref={artworkRef(entry)}
                 source={artwork}
                 resizeMode='cover'
                 className='bg-surface'
@@ -63,6 +60,7 @@ export function RecentlyPlayed() {
                   width: cardWidth,
                   height: cardWidth,
                   borderRadius: artist ? cardWidth / 2 : 8,
+                  opacity: isArtworkHidden(entry) ? 0 : 1,
                 }}
               />
               <View className='gap-[2px]'>

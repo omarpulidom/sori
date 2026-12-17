@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
 import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { getPlaylistTracks } from '@/assets/mock/playerTracks'
 import type { RecentPlaylist } from '@/assets/mock/playlists'
 import { Colors } from '@/components/colors'
+import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
@@ -11,6 +11,7 @@ import { usePlaylistStore } from '@/store/playlists'
 const RECENT_PLAYLIST_LIMIT = 3
 
 export function RecentPlaylists() {
+  const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const { width } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(Math.max(width * 0.36, 140), 166))
   const artworkSize = Math.round(cardWidth * 0.65)
@@ -32,16 +33,6 @@ export function RecentPlaylists() {
     markPlayed(playlist.id)
   }
 
-  function openPlaylist(id: string) {
-    router.push({
-      pathname: '/collection',
-      params: {
-        kind: 'playlist',
-        id,
-      },
-    })
-  }
-
   return (
     <View className='mt-[24px] gap-[14px]'>
       <Text
@@ -61,6 +52,10 @@ export function RecentPlaylists() {
           const tracks = getPlaylistTracks(playlist.trackAlbumIds)
           const coverTracks = tracks.slice(0, 3)
           const frontTrack = coverTracks[0]
+          const collection = {
+            kind: 'playlist' as const,
+            id: playlist.id,
+          }
 
           return (
             <View
@@ -79,7 +74,7 @@ export function RecentPlaylists() {
                   width: cardWidth,
                   height: cardWidth,
                 }}
-                onPress={() => openPlaylist(playlist.id)}
+                onPress={() => openCollection(collection, frontTrack?.artwork, 11)}
               >
                 {coverTracks.slice(1).map((track, index) => (
                   <Image
@@ -113,12 +108,14 @@ export function RecentPlaylists() {
                     }}
                   >
                     <Image
+                      ref={artworkRef(collection)}
                       source={frontTrack.artwork}
                       resizeMode='cover'
                       style={{
                         width: artworkSize,
                         height: artworkSize,
                         borderRadius: 11,
+                        opacity: isArtworkHidden(collection) ? 0 : 1,
                       }}
                     />
                   </View>
@@ -127,7 +124,10 @@ export function RecentPlaylists() {
                 )}
               </Pressable>
               <View className='gap-[2px]'>
-                <Pressable onPress={() => openPlaylist(playlist.id)} accessibilityRole='button'>
+                <Pressable
+                  onPress={() => openCollection(collection, frontTrack?.artwork, 11)}
+                  accessibilityRole='button'
+                >
                   <Text className='font-inter-semibold text-[12px] text-primary' numberOfLines={1}>
                     {playlist.title}
                   </Text>
