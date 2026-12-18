@@ -25,7 +25,7 @@ export function RecentPlaylists() {
     .slice(0, RECENT_PLAYLIST_LIMIT)
 
   function playPlaylist(playlist: RecentPlaylist) {
-    const tracks = getPlaylistTracks(playlist.trackAlbumIds)
+    const tracks = getPlaylistTracks(playlist)
     if (!tracks.length) return
     playQueue(tracks)
     markPlayed(playlist.id)
@@ -47,7 +47,7 @@ export function RecentPlaylists() {
         contentContainerClassName='px-[16px] gap-[10px] pb-[5px]'
       >
         {recent.map((playlist) => {
-          const tracks = getPlaylistTracks(playlist.trackAlbumIds)
+          const tracks = getPlaylistTracks(playlist)
           const artworks = tracks.slice(0, 3).map((track) => track.artwork)
           const collection = {
             kind: 'playlist' as const,
@@ -93,8 +93,7 @@ export function RecentPlaylists() {
                     </Text>
                   </Pressable>
                   <Text className='font-inter-regular text-[11px] text-muted' numberOfLines={1}>
-                    {playlist.trackAlbumIds.length}{' '}
-                    {playlist.trackAlbumIds.length === 1 ? 'canción' : 'canciones'}
+                    {tracks.length} {tracks.length === 1 ? 'canción' : 'canciones'}
                   </Text>
                 </View>
                 <Pressable

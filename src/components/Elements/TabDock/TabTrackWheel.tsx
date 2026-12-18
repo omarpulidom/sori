@@ -19,7 +19,7 @@ export function TabTrackWheel({ tracks }: { tracks: PlayerTrack[] }) {
   const currentTrack = queue[trackIndex]
   const initialIndex = Math.max(
     0,
-    tracks.findIndex((track) => track.id === currentTrack.id),
+    tracks.findIndex((track) => track.id === currentTrack?.id),
   )
   const sameQueue =
     tracks.length === queue.length && tracks.every((track, index) => track.id === queue[index].id)
@@ -36,13 +36,13 @@ export function TabTrackWheel({ tracks }: { tracks: PlayerTrack[] }) {
 
   const playTrack = useCallback(
     (index: number) => {
-      if (tracks[index].id === currentTrack.id) togglePlaying()
+      if (tracks[index].id === currentTrack?.id) togglePlaying()
       else if (sameQueue) playQueueTrack(index)
       else playQueue(tracks, index)
     },
     [
       tracks,
-      currentTrack.id,
+      currentTrack?.id,
       togglePlaying,
       sameQueue,
       playQueueTrack,
@@ -61,7 +61,7 @@ export function TabTrackWheel({ tracks }: { tracks: PlayerTrack[] }) {
         <TrackWheel
           tracks={tracks}
           initialIndex={initialIndex}
-          playingTrackId={isPlaying ? currentTrack.id : undefined}
+          playingTrackId={isPlaying ? currentTrack?.id : undefined}
           onPlay={playTrack}
         />
       ) : (

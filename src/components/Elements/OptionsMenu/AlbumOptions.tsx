@@ -1,0 +1,68 @@
+import { View } from 'react-native'
+import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import { useAlbumLibrary } from '@/store/albumLibrary'
+import { CollectionQueueActions, RemoveDownloadAction } from './CollectionMenuActions'
+import { MenuAction, MenuDivider } from './OptionsMenu'
+
+export function AlbumOptions({
+  albumId,
+  tracks,
+  onChoosePlaylist,
+  onClose,
+}: {
+  albumId: string
+  tracks: PlayerTrack[]
+  onChoosePlaylist: () => void
+  onClose: () => void
+}) {
+  const inLibrary = useAlbumLibrary((state) => state.addedAtById[albumId] !== undefined)
+  const favorite = useAlbumLibrary((state) => state.favoriteIds.includes(albumId))
+  const addAlbum = useAlbumLibrary((state) => state.addAlbum)
+  const removeAlbum = useAlbumLibrary((state) => state.removeAlbum)
+  const toggleFavorite = useAlbumLibrary((state) => state.toggleFavorite)
+
+  return (
+    <>
+      <MenuDivider />
+      <View className='flex-row'>
+        <MenuAction
+          compact
+          icon={favorite ? 'heart' : 'heart-outline'}
+          label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+          onPress={() => toggleFavorite(albumId)}
+        />
+        {!inLibrary && (
+          <MenuAction
+            compact
+            icon='add-circle-outline'
+            label='Agregar a biblioteca'
+            onPress={() => addAlbum(albumId)}
+          />
+        )}
+      </View>
+      <MenuAction
+        icon='list-outline'
+        label='Agregar a playlist'
+        disabled={!tracks.length}
+        onPress={onChoosePlaylist}
+      />
+      <MenuDivider />
+      <CollectionQueueActions tracks={tracks} onClose={onClose} />
+      {inLibrary && (
+        <>
+          <MenuDivider />
+          <RemoveDownloadAction kind='album' id={albumId} onClose={onClose} />
+          <MenuAction
+            destructive
+            icon='trash-outline'
+            label='Eliminar de la biblioteca'
+            onPress={() => {
+              removeAlbum(albumId)
+              onClose()
+            }}
+          />
+        </>
+      )}
+    </>
+  )
+}

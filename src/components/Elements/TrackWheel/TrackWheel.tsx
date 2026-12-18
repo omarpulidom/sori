@@ -33,7 +33,10 @@ import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { Artwork, preloadArtwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionTransition } from '@/components/Elements/CollectionTransition/CollectionTransition'
-import { MusicItemMenu } from '@/components/Elements/TabDock/MusicItemMenu'
+import {
+  type TrackMenuSource,
+  TrackOptionsMenu,
+} from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { CollectionSummary } from './CollectionSummary'
 import { useWheelMotion } from './useWheelMotion'
@@ -206,6 +209,7 @@ const WheelRows = memo(function WheelRows({
   metrics,
   position,
   transitionIndex,
+  preparationIndex,
   targetArtwork,
   transitioning,
   onInitialReady,
@@ -216,16 +220,17 @@ const WheelRows = memo(function WheelRows({
   metrics: WheelMetrics
   position: SharedValue<number>
   transitionIndex: number
+  preparationIndex: number
   targetArtwork: RefObject<ComponentRef<typeof View> | null>
   transitioning: boolean
   onInitialReady: () => void
   onPrepared: () => void
 }) {
   const order = useMemo(
-    () => prioritizedRows(tracks.length, transitionIndex),
+    () => prioritizedRows(tracks.length, preparationIndex),
     [
       tracks.length,
-      transitionIndex,
+      preparationIndex,
     ],
   )
   const [batch, setBatch] = useState<RowBatch>(() => {
@@ -339,6 +344,7 @@ export function TrackWheel({
   leadingSpace,
   focusRequest,
   playingTrackId,
+  trackMenuSource,
   onPlay,
 }: {
   tracks: PlayerTrack[]
@@ -350,6 +356,7 @@ export function TrackWheel({
     index: number
   }
   playingTrackId?: string
+  trackMenuSource?: TrackMenuSource
   onPlay: (index: number) => void
 }) {
   const isFocused = useIsFocused()
@@ -365,7 +372,10 @@ export function TrackWheel({
   })
   const [firstBatchKey, setFirstBatchKey] = useState<string | null>(null)
   const [preparedKey, setPreparedKey] = useState<string | null>(null)
-  const [selectedIndex, setSelectedIndex] = useState(startIndex)
+  const [selection, setSelection] = useState(() => ({
+    index: startIndex,
+    key: trackKeys(tracks)[startIndex],
+  }))
   const [menuKey, setMenuKey] = useState<string | null>(null)
   const keys = useMemo(
     () => trackKeys(tracks),
@@ -393,6 +403,14 @@ export function TrackWheel({
       sequenceKey,
     ],
   )
+  // A rapid change back to a previously prepared order must still wait
+  // for the new mounted row batch, rather than trusting the old ready key.
+  useLayoutEffect(() => {
+    setFirstBatchKey(null)
+    setPreparedKey(null)
+  }, [
+    sequenceKey,
+  ])
   const previousKeys = useRef(keys)
   const handledFocus = useRef<typeof focusRequest>(undefined)
   const { activeKey, arrive, cancel } = useCollectionTransition()
@@ -426,10 +444,11 @@ export function TrackWheel({
   const artworkSize = wheelArtworkSize(metrics.rowHeight)
   const fadeHeight = Math.min(metrics.rowHeight * 0.42, metrics.height * 0.12)
   const verticalPadding = Math.max(0, (metrics.height - metrics.rowHeight) / 2)
-  const selectedTrack = tracks[selectedIndex]
+  const selectedIndex = selection.key === undefined ? -1 : keys.indexOf(selection.key)
+  const focalIndex = selectedIndex >= 0 ? selectedIndex : wheelIndex(selection.index, tracks.length)
+  const selectedTrack = tracks[focalIndex]
   const menuIndex = menuKey === null ? -1 : keys.indexOf(menuKey)
   const menuTrack = tracks[menuIndex]
-  const menuTrackPlaying = menuTrack !== undefined && menuTrack.id === playingTrackId
 
   // Events cross from the UI runtime to JS. Validate their identity against
   // the committed collection before invoking a playback or menu action.
@@ -476,7 +495,10 @@ export function TrackWheel({
     (index: number, key: string) => {
       const current = mountedCollection.current
       if (current?.keys[index] === key && wheelIndex(position.get(), current.keys.length) === index)
-        setSelectedIndex(index)
+        setSelection({
+          index,
+          key,
+        })
     },
     [
       position,
@@ -541,7 +563,7 @@ export function TrackWheel({
     verticalPadding,
   ])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = previousKeys.current
     previousKeys.current = keys
     if (previous.length === keys.length && previous.every((key, index) => key === keys[index]))
@@ -691,6 +713,7 @@ export function TrackWheel({
                 metrics={metrics}
                 position={position}
                 transitionIndex={startIndex}
+                preparationIndex={transitioning || ready ? startIndex : focalIndex}
                 targetArtwork={targetArtwork}
                 transitioning={transitioning}
                 onInitialReady={onInitialReady}
@@ -737,7 +760,7 @@ export function TrackWheel({
               accessibilityValue={{
                 min: 1,
                 max: tracks.length,
-                now: selectedIndex + 1,
+                now: focalIndex + 1,
               }}
               accessibilityActions={trackActions}
               onAccessibilityAction={onAccessibilityAction}
@@ -806,15 +829,10 @@ export function TrackWheel({
           backgroundImage: `linear-gradient(to top, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
         }}
       />
-      <MusicItemMenu
-        item={menuTrack}
-        actionLabel={menuTrackPlaying ? 'Pausar' : 'Reproducir'}
-        icon={menuTrackPlaying ? 'pause-outline' : 'play-outline'}
+      <TrackOptionsMenu
+        track={menuTrack}
+        source={trackMenuSource}
         onClose={() => setMenuKey(null)}
-        onSelect={() => {
-          setMenuKey(null)
-          if (menuKey !== null && menuIndex >= 0) play(menuIndex, menuKey)
-        }}
       />
     </View>
   )

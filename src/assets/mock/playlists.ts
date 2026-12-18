@@ -2,7 +2,12 @@ export type RecentPlaylist = {
   id: string
   title: string
   trackAlbumIds: string[]
+  trackIds?: string[]
+  isFavorite?: boolean
+  removedFromLibrary?: boolean
   lastPlayedAt: number
+  addedAt: number
+  updatedAt: number
 }
 
 const now = Date.now()
@@ -11,6 +16,8 @@ const hour = 60 * 60 * 1000
 export const mockPlaylists: RecentPlaylist[] = [
   {
     id: 'en-repeticion',
+    addedAt: now - 72 * hour,
+    updatedAt: now - 48 * hour,
     title: 'En repetición',
     trackAlbumIds: [
       '1775462846',
@@ -24,6 +31,8 @@ export const mockPlaylists: RecentPlaylist[] = [
   },
   {
     id: 'despues-del-sol',
+    addedAt: now - 96 * hour,
+    updatedAt: now - 36 * hour,
     title: 'Después del sol',
     trackAlbumIds: [
       '1695650934',
@@ -35,6 +44,8 @@ export const mockPlaylists: RecentPlaylist[] = [
   },
   {
     id: 'de-madrugada',
+    addedAt: now - 120 * hour,
+    updatedAt: now - 24 * hour,
     title: 'De madrugada',
     trackAlbumIds: [
       '1839980812',
@@ -45,6 +56,8 @@ export const mockPlaylists: RecentPlaylist[] = [
   },
   {
     id: 'fuera-de-orbita',
+    addedAt: now - 144 * hour,
+    updatedAt: now - 12 * hour,
     title: 'Fuera de órbita',
     trackAlbumIds: [
       '1665293359',

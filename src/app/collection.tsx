@@ -2,7 +2,7 @@ import { Pressable as GesturePressable } from '@/components/Elements/Pressable'
 import { Ionicons } from '@expo/vector-icons'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
-import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
@@ -16,7 +16,15 @@ import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
-import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { AlbumOptions } from '@/components/Elements/OptionsMenu/AlbumOptions'
+import { AddToPlaylistOptions } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
+import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import {
+  EditPlaylistOptions,
+  PlaylistOptions,
+} from '@/components/Elements/OptionsMenu/PlaylistOptions'
+import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
+import type { TrackMenuSource } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -28,6 +36,7 @@ import {
   TrackWheel,
 } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { sortSongs } from '@/lib/musicSorting'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
@@ -48,6 +57,22 @@ export default function CollectionScreen() {
   const playlist = usePlaylistStore((state) =>
     kind === 'playlist' ? state.playlists.find((item) => item.id === id) : undefined,
   )
+  const trackMenuSource: TrackMenuSource | undefined = playlist
+    ? {
+        kind: 'playlist',
+        id: playlist.id,
+      }
+    : album
+      ? {
+          kind: 'album',
+          id: album.id,
+        }
+      : artistDetail && artist
+        ? {
+            kind: 'artist',
+            id: artist.id,
+          }
+        : undefined
   const markPlayed = usePlaylistStore((state) => state.markPlayed)
   const queue = usePlayerStore((state) => state.queue)
   const trackIndex = usePlayerStore((state) => state.trackIndex)
@@ -59,9 +84,12 @@ export default function CollectionScreen() {
   const clearShuffle = usePlayerStore((state) => state.clearShuffle)
   const shuffleOrder = usePlayerStore((state) => state.shuffleOrder)
   const insets = useSafeAreaInsets()
-  const { width } = useWindowDimensions()
+  const { width, height } = useWindowDimensions()
   const coverSize = Math.min(230, width - insets.left - insets.right - 80)
-  const [menu, setMenu] = useState<'options' | 'download' | null>(null)
+  const menuTop = insets.top + 58
+  const [menu, setMenu] = useState<
+    'options' | 'download' | 'addToPlaylist' | 'editPlaylist' | null
+  >(null)
   const preferredLayout = useViewPreferences((state) => state.collectionLayout)
   const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
   const layout = artistDetail ? 'list' : artistSongs ? artistSongLayout : preferredLayout
@@ -127,7 +155,7 @@ export default function CollectionScreen() {
       artistTracks,
     ],
   )
-  const tracks = useMemo(
+  const baseTracks = useMemo(
     () =>
       album
         ? getAlbumTracks(album.id)
@@ -135,7 +163,7 @@ export default function CollectionScreen() {
           ? artistSongs
             ? artistTracks
             : topTracks
-          : getPlaylistTracks(playlist?.trackAlbumIds ?? []),
+          : getPlaylistTracks(playlist),
     [
       album,
       artist,
@@ -143,6 +171,18 @@ export default function CollectionScreen() {
       artistTracks,
       topTracks,
       playlist,
+    ],
+  )
+  const sortKey = `${kind}:${id}${artistSongs ? ':songs' : ''}`
+  const sortPreference = useViewPreferences((state) => state.collectionSorts[sortKey])
+  const setCollectionSort = useViewPreferences((state) => state.setCollectionSort)
+  const tracks = useMemo(
+    () => (album || artistDetail ? baseTracks : sortSongs(baseTracks, sortPreference)),
+    [
+      album,
+      artistDetail,
+      baseTracks,
+      sortPreference,
     ],
   )
   const sameQueue =
@@ -162,7 +202,7 @@ export default function CollectionScreen() {
   )
   const initialIndex = Math.max(
     0,
-    tracks.findIndex((track) => track.id === currentTrack.id),
+    tracks.findIndex((track) => track.id === currentTrack?.id),
   )
   const scrollPosition = useSharedValue(initialIndex)
   const leadingSpace = useSharedValue(-1)
@@ -300,7 +340,7 @@ export default function CollectionScreen() {
     setMenu(null)
   }
 
-  const playingTrackId = isPlaying && sameQueue ? currentTrack.id : undefined
+  const playingTrackId = isPlaying && sameQueue ? currentTrack?.id : undefined
   const artwork = album?.artwork ?? artist?.artwork
   const metadata = (
     <>
@@ -423,15 +463,17 @@ export default function CollectionScreen() {
           ) : (
             <View className='flex-1' />
           )}
-          <Pressable
-            className='w-[40px] h-[40px] rounded-full items-center justify-center'
-            style={GlossyStyles.button}
-            accessibilityRole='button'
-            accessibilityLabel='Opciones de la colección'
-            onPress={() => setMenu('options')}
-          >
-            <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
-          </Pressable>
+          {!artist && (
+            <Pressable
+              className='w-[40px] h-[40px] rounded-full items-center justify-center'
+              style={GlossyStyles.button}
+              accessibilityRole='button'
+              accessibilityLabel='Opciones de la colección'
+              onPress={() => setMenu('options')}
+            >
+              <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
+            </Pressable>
+          )}
         </View>
         {layout === 'list' ? (
           <View className='flex-1 relative'>
@@ -439,6 +481,7 @@ export default function CollectionScreen() {
               items={tracks}
               collection={{
                 playingTrackId,
+                trackMenuSource,
                 onPlay: playTrack,
                 header:
                   artistDetail && artist ? (
@@ -528,6 +571,7 @@ export default function CollectionScreen() {
             leadingSpace={leadingSpace}
             focusRequest={focusRequest}
             playingTrackId={playingTrackId}
+            trackMenuSource={trackMenuSource}
             onPlay={playTrack}
           />
         ) : (
@@ -568,69 +612,68 @@ export default function CollectionScreen() {
         visible={menu !== null}
         onClose={() => setMenu(null)}
         anchor={{
-          top: insets.top + 58,
+          top: menuTop,
           right: 16,
           width: 246,
         }}
       >
         {menu === 'options' ? (
-          <>
-            {!artistDetail && (
+          <ScrollView
+            style={{
+              maxHeight: height - menuTop - insets.bottom - 16,
+            }}
+            contentContainerClassName='gap-[4px]'
+          >
+            <SongLayoutOptions layout={layout} onSelect={selectLayout} />
+            {album ? (
+              <AlbumOptions
+                albumId={album.id}
+                tracks={tracks}
+                onChoosePlaylist={() => setMenu('addToPlaylist')}
+                onClose={() => setMenu(null)}
+              />
+            ) : playlist ? (
+              <PlaylistOptions
+                playlist={playlist}
+                tracks={tracks}
+                sortPreference={sortPreference}
+                onSelectSort={(criterion) => setCollectionSort(sortKey, criterion)}
+                onChoosePlaylist={() => setMenu('addToPlaylist')}
+                onEdit={() => setMenu('editPlaylist')}
+                onClose={() => setMenu(null)}
+              />
+            ) : (
               <>
-                <SongLayoutOptions layout={layout} onSelect={selectLayout} />
-                <View className='border-b-hairline border-border mx-[12px]' />
+                <MenuDivider />
+                <SortOptions
+                  section='songs'
+                  preference={sortPreference}
+                  onSelect={(criterion) => setCollectionSort(sortKey, criterion)}
+                />
               </>
             )}
-            <Pressable
-              className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
-              disabled={!hasTracks}
-              accessibilityRole='button'
-              onPress={() => {
-                setMenu(null)
-                playAll()
-              }}
-            >
-              <Ionicons name='play-outline' size={21} color={Colors.primary} />
-              <Text className='font-inter-medium text-[14px] text-primary'>Reproducir todo</Text>
-            </Pressable>
-            <Pressable
-              className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
-              disabled={!hasTracks}
-              accessibilityRole='button'
-              onPress={() => {
-                setMenu(null)
-                toggleShuffle()
-              }}
-            >
-              <Ionicons name='shuffle' size={21} color={Colors.primary} />
-              <Text className='font-inter-medium text-[14px] text-primary'>
-                {shuffleActive ? 'Desactivar shuffle' : 'Reproducción aleatoria'}
-              </Text>
-            </Pressable>
-            <Pressable
-              className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
-              disabled={!hasTracks}
-              accessibilityRole='button'
-              onPress={() => setMenu('download')}
-            >
-              <Ionicons name='arrow-down' size={21} color={Colors.primary} />
-              <Text className='font-inter-medium text-[14px] text-primary'>Descargar</Text>
-            </Pressable>
-          </>
+          </ScrollView>
+        ) : menu === 'addToPlaylist' ? (
+          <AddToPlaylistOptions
+            tracks={tracks}
+            sourcePlaylistId={playlist?.id}
+            onBack={() => setMenu('options')}
+            onClose={() => setMenu(null)}
+          />
+        ) : menu === 'editPlaylist' && playlist ? (
+          <EditPlaylistOptions
+            key={playlist.id}
+            playlist={playlist}
+            onBack={() => setMenu('options')}
+            onClose={() => setMenu(null)}
+          />
         ) : menu === 'download' ? (
           <View className='p-[12px] gap-[12px]'>
             <Text className='font-inter-semibold text-[16px] text-primary'>Descargas</Text>
             <Text className='font-inter-regular text-[13px] text-muted'>
               Las descargas estarán disponibles cuando se conecte una fuente de audio.
             </Text>
-            <Pressable
-              className='rounded-full items-center py-[8px]'
-              style={GlossyStyles.button}
-              accessibilityRole='button'
-              onPress={() => setMenu(null)}
-            >
-              <Text className='font-inter-semibold text-[13px] text-primary'>Listo</Text>
-            </Pressable>
+            <MenuAction icon='checkmark' label='Listo' onPress={() => setMenu(null)} />
           </View>
         ) : null}
       </OptionsMenu>

@@ -1,18 +1,22 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { catalogTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
-import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { sortMusic, sortSongs } from '@/lib/musicSorting'
+import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
+import { useTrackLibrary } from '@/store/trackLibrary'
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const SECTIONS = [
@@ -60,10 +64,85 @@ export default function LibraryScreen() {
   const songLayout = useViewPreferences((state) => state.librarySongLayout)
   const setSongLayout = useViewPreferences((state) => state.setLibrarySongLayout)
   const [optionsVisible, setOptionsVisible] = useState(false)
+  const librarySorts = useViewPreferences((state) => state.librarySorts)
+  const setLibrarySort = useViewPreferences((state) => state.setLibrarySort)
+  const sortSection = section === 'downloads' ? null : section
   function closeOptions() {
     setOptionsVisible(false)
   }
   const playlists = usePlaylistStore((state) => state.playlists)
+  const addedAtById = useAlbumLibrary((state) => state.addedAtById)
+  const trackMembership = useTrackLibrary((state) => state.membershipById)
+  const sortedPlaylists = useMemo(
+    () =>
+      sortMusic(
+        playlists.filter((playlist) => !playlist.removedFromLibrary),
+        librarySorts.playlists,
+        (playlist, _, criterion) => {
+          switch (criterion) {
+            case 'title':
+              return playlist.title
+            case 'addedAt':
+              return playlist.addedAt
+            case 'lastPlayedAt':
+              return playlist.lastPlayedAt
+            case 'updatedAt':
+              return playlist.updatedAt
+            default:
+              return undefined
+          }
+        },
+      ),
+    [
+      playlists,
+      librarySorts.playlists,
+    ],
+  )
+  const sortedAlbums = useMemo(
+    () =>
+      sortMusic(
+        catalogAlbums.filter((album) => addedAtById[album.id] !== undefined),
+        librarySorts.albums,
+        (album, _, criterion) => {
+          switch (criterion) {
+            case 'title':
+              return album.title
+            case 'artist':
+              return album.artist
+            case 'year':
+              return album.year
+            case 'addedAt':
+              return addedAtById[album.id]
+            default:
+              return undefined
+          }
+        },
+      ),
+    [
+      librarySorts.albums,
+      addedAtById,
+    ],
+  )
+  const sortedArtists = useMemo(
+    () => sortMusic(musicArtists, librarySorts.artists, (artist) => artist.name),
+    [
+      librarySorts.artists,
+    ],
+  )
+  const sortedSongs = useMemo(
+    () =>
+      sortSongs(
+        catalogTracks.filter(
+          (track) => trackMembership[track.id] ?? addedAtById[track.albumId] !== undefined,
+        ),
+        librarySorts.songs,
+      ),
+    [
+      librarySorts.songs,
+      addedAtById,
+      trackMembership,
+    ],
+  )
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const layoutSection = section === 'playlists' || section === 'albums' ? section : null
@@ -136,16 +215,16 @@ export default function LibraryScreen() {
       </ScrollView>
       {section === 'songs' ? (
         songLayout === 'wheel' ? (
-          <TabTrackWheel tracks={catalogTracks} />
+          <TabTrackWheel tracks={sortedSongs} />
         ) : (
-          <MusicList items={catalogTracks} />
+          <MusicList items={sortedSongs} />
         )
       ) : (
         <TabScrollView key={`${section}-${isGrid}`} fadeEdges contentContainerClassName='px-[22px]'>
           {section === 'playlists' && (
             <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
-              {playlists.map((playlist) => {
-                const tracks = getPlaylistTracks(playlist.trackAlbumIds)
+              {sortedPlaylists.map((playlist) => {
+                const tracks = getPlaylistTracks(playlist)
                 return (
                   <CollectionRow
                     key={playlist.id}
@@ -163,7 +242,7 @@ export default function LibraryScreen() {
             </View>
           )}
           {section === 'artists' &&
-            musicArtists.map((artist) => (
+            sortedArtists.map((artist) => (
               <CollectionRow
                 key={artist.id}
                 collection={{
@@ -177,7 +256,7 @@ export default function LibraryScreen() {
             ))}
           {section === 'albums' && (
             <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
-              {catalogAlbums.map((album) => (
+              {sortedAlbums.map((album) => (
                 <AlbumRow key={album.id} album={album} gridSize={gridSize} />
               ))}
             </View>
@@ -217,28 +296,28 @@ export default function LibraryScreen() {
           />
         ) : layoutSection ? (
           LAYOUTS.map((layout) => (
-            <Pressable
+            <MenuAction
               key={layout.key}
-              className='flex-row items-center gap-[10px] px-[12px] py-[12px] rounded-[12px]'
-              accessibilityRole='button'
-              accessibilityState={{
-                selected: layouts[layoutSection] === layout.key,
-              }}
+              icon={layout.icon}
+              label={layout.title}
+              selected={layouts[layoutSection] === layout.key}
               onPress={() => selectLayout(layoutSection, layout.key)}
-            >
-              <Ionicons name={layout.icon} size={21} color={Colors.primary} />
-              <Text className='flex-1 font-inter-medium text-[14px] text-primary'>
-                {layout.title}
-              </Text>
-              {layouts[layoutSection] === layout.key && (
-                <Ionicons name='checkmark' size={19} color={Colors.primary} />
-              )}
-            </Pressable>
+            />
           ))
-        ) : (
+        ) : !sortSection ? (
           <Text className='font-inter-medium text-[13px] text-muted px-[12px] py-[12px]'>
             Sin opciones disponibles
           </Text>
+        ) : null}
+        {sortSection && (
+          <>
+            {(layoutSection || section === 'songs') && <MenuDivider />}
+            <SortOptions
+              section={sortSection}
+              preference={librarySorts[sortSection]}
+              onSelect={(criterion) => setLibrarySort(sortSection, criterion)}
+            />
+          </>
         )}
       </OptionsMenu>
     </SafeAreaView>

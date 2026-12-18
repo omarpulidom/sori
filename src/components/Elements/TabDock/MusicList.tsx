@@ -6,6 +6,10 @@ import { Pressable, Text, View } from 'react-native'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import {
+  type TrackMenuSource,
+  TrackOptionsMenu,
+} from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import {
   TRACK_ACTION_HEIGHT,
@@ -17,6 +21,10 @@ import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
 
 export type MusicItem = VinylAlbum | PlayerTrack
+
+function isTrack(item: MusicItem): item is PlayerTrack {
+  return 'albumId' in item
+}
 
 const MusicRow = memo(function MusicRow({
   item,
@@ -41,7 +49,7 @@ const MusicRow = memo(function MusicRow({
     kind: 'album' as const,
     id: item.id,
   }
-  const isAlbum = !('albumId' in item)
+  const isAlbum = !isTrack(item)
   return (
     <View className='flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'>
       <Pressable
@@ -112,6 +120,7 @@ export function MusicList({
     footer: ReactElement
     playingTrackId?: string
     onPlay: (index: number) => void
+    trackMenuSource?: TrackMenuSource
   }
 }) {
   const [menuSelection, setMenuSelection] = useState<{
@@ -134,11 +143,11 @@ export function MusicList({
   const playingTrackId = collection
     ? collection.playingTrackId
     : isPlaying
-      ? currentTrack.id
+      ? currentTrack?.id
       : undefined
   const List = collection ? LegendList<MusicItem> : TabLegendList<MusicItem>
   const tracks = useMemo(
-    () => items.filter((item): item is PlayerTrack => 'albumId' in item),
+    () => items.filter(isTrack),
     [
       items,
     ],
@@ -147,27 +156,22 @@ export function MusicList({
   const collectionPlay = collection?.onPlay
   const keyExtractor = useCallback(
     (item: MusicItem, index: number) =>
-      collectionRow ? `${item.id}:${index}` : `${'albumId' in item ? 'track' : 'album'}:${item.id}`,
+      collectionRow ? `${item.id}:${index}` : `${isTrack(item) ? 'track' : 'album'}:${item.id}`,
     [
       collectionRow,
     ],
   )
 
-  function actionLabel(item: MusicItem) {
-    if (!('albumId' in item)) return 'Abrir álbum'
-    return playingTrackId === item.id ? 'Pausar' : 'Reproducir'
-  }
-
   const selectItem = useCallback(
     (item: MusicItem, index: number) => {
       if (items[index] !== item) return
-      if ('albumId' in item) {
+      if (isTrack(item)) {
         const trackIndex = collectionRow ? index : tracks.indexOf(item)
         if (trackIndex < 0) return
         if (collectionPlay) collectionPlay(trackIndex)
         else {
           const player = usePlayerStore.getState()
-          if (player.queue[player.trackIndex].id === item.id) player.togglePlaying()
+          if (player.queue[player.trackIndex]?.id === item.id) player.togglePlaying()
           else player.playQueue(tracks, trackIndex)
         }
       } else {
@@ -252,20 +256,19 @@ export function MusicList({
         maintainVisibleContentPosition={false}
       />
       <MusicItemMenu
-        item={menuItem}
-        actionLabel={menuItem ? actionLabel(menuItem) : ''}
-        icon={
-          menuItem && 'albumId' in menuItem
-            ? playingTrackId === menuItem.id
-              ? 'pause-outline'
-              : 'play-outline'
-            : 'albums-outline'
-        }
+        item={menuItem && !isTrack(menuItem) ? menuItem : undefined}
+        actionLabel='Abrir álbum'
+        icon='albums-outline'
         onClose={() => setMenuSelection(null)}
         onSelect={() => {
           setMenuSelection(null)
           if (menuSelection && menuItem) selectItem(menuItem, menuSelection.index)
         }}
+      />
+      <TrackOptionsMenu
+        track={menuItem && isTrack(menuItem) ? menuItem : undefined}
+        source={collection?.trackMenuSource}
+        onClose={() => setMenuSelection(null)}
       />
     </>
   )
