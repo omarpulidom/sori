@@ -38,6 +38,8 @@ export function getAlbumTracks(albumId: string): PlayerTrack[] {
   return tracksByAlbum.get(albumId) ?? []
 }
 
+export const catalogTracks = catalogAlbums.flatMap((album) => getAlbumTracks(album.id))
+
 // Each existing mock playlist entry represents one song through its album ID.
 const representativeTrackIds: Record<string, string> = {
   '1839980812': '1839980820',

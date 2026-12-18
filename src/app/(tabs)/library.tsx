@@ -1,14 +1,14 @@
 import { Ionicons } from '@expo/vector-icons'
 import { useState } from 'react'
-import { Image, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
-import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
+import { catalogTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
-import { TabFlatList, TabScrollView } from '@/components/Elements/TabDock/DockContext'
+import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
+import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
-import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 
 const SECTIONS = [
@@ -50,55 +50,6 @@ const LAYOUTS = [
     icon: 'list-outline',
   },
 ] as const
-
-const libraryTracks = catalogAlbums.flatMap((album) => getAlbumTracks(album.id))
-
-function LibrarySongs() {
-  const currentTrack = usePlayerStore((state) => state.queue[state.trackIndex])
-  const isPlaying = usePlayerStore((state) => state.isPlaying)
-  const togglePlaying = usePlayerStore((state) => state.togglePlaying)
-  const playQueue = usePlayerStore((state) => state.playQueue)
-
-  return (
-    <TabFlatList
-      fadeTop
-      data={libraryTracks}
-      keyExtractor={(track) => track.id}
-      contentContainerStyle={{
-        paddingHorizontal: 22,
-      }}
-      renderItem={({ item, index }) => {
-        const playing = currentTrack.id === item.id && isPlaying
-        return (
-          <Pressable
-            className='flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'
-            accessibilityRole='button'
-            accessibilityLabel={`${playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
-            onPress={() =>
-              currentTrack.id === item.id ? togglePlaying() : playQueue(libraryTracks, index)
-            }
-          >
-            <Image source={item.artwork} className='w-[52px] h-[52px] rounded-[5px]' />
-            <View className='flex-1 min-w-0 gap-[4px]'>
-              <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
-                {item.title}
-              </Text>
-              <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-                {item.artist}
-              </Text>
-            </View>
-            <View
-              className='w-[34px] h-[34px] rounded-full items-center justify-center'
-              style={GlossyStyles.button}
-            >
-              <Ionicons name={playing ? 'pause' : 'play'} size={17} color={Colors.primary} />
-            </View>
-          </Pressable>
-        )
-      }}
-    />
-  )
-}
 
 export default function LibraryScreen() {
   const [section, setSection] = useState<Section>('playlists')
@@ -182,7 +133,7 @@ export default function LibraryScreen() {
         })}
       </ScrollView>
       {section === 'songs' ? (
-        <LibrarySongs />
+        <MusicList items={catalogTracks} />
       ) : (
         <TabScrollView
           key={`${section}-${isGrid}`}
@@ -190,7 +141,7 @@ export default function LibraryScreen() {
           contentContainerClassName='px-[22px] pt-[4px]'
         >
           {section === 'playlists' && (
-            <View className={isGrid ? 'flex-row flex-wrap gap-[12px]' : undefined}>
+            <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
               {playlists.map((playlist) => {
                 const tracks = getPlaylistTracks(playlist.trackAlbumIds)
                 return (
@@ -223,7 +174,7 @@ export default function LibraryScreen() {
               />
             ))}
           {section === 'albums' && (
-            <View className={isGrid ? 'flex-row flex-wrap gap-[12px]' : undefined}>
+            <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
               {catalogAlbums.map((album) => (
                 <AlbumRow key={album.id} album={album} gridSize={gridSize} />
               ))}
