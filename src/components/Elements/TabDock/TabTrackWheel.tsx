@@ -34,11 +34,21 @@ export function TabTrackWheel({ tracks }: { tracks: PlayerTrack[] }) {
     ]),
   )
 
-  function playTrack(index: number) {
-    if (tracks[index].id === currentTrack.id) togglePlaying()
-    else if (sameQueue) playQueueTrack(index)
-    else playQueue(tracks, index)
-  }
+  const playTrack = useCallback(
+    (index: number) => {
+      if (tracks[index].id === currentTrack.id) togglePlaying()
+      else if (sameQueue) playQueueTrack(index)
+      else playQueue(tracks, index)
+    },
+    [
+      tracks,
+      currentTrack.id,
+      togglePlaying,
+      sameQueue,
+      playQueueTrack,
+      playQueue,
+    ],
+  )
 
   return (
     <View

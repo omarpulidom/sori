@@ -1,6 +1,7 @@
+import { Pressable as GesturePressable } from '@/components/Elements/Pressable'
 import { Ionicons } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Modal, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   useAnimatedReaction,
@@ -70,32 +71,60 @@ export default function CollectionScreen() {
   }>()
   const [actionsVisible, setActionsVisible] = useState(false)
   const currentTrack = queue[trackIndex]
-  const artistTracks = artist?.albumIds.flatMap(getAlbumTracks) ?? []
-  const topTracks =
-    artist?.topTrackIds.flatMap((trackId) => {
-      const track = artistTracks.find((item) => item.id === trackId)
-      return track
-        ? [
-            track,
-          ]
-        : []
-    }) ?? []
-  const tracks = album
-    ? getAlbumTracks(album.id)
-    : artist
-      ? artistSongs
-        ? artistTracks
-        : topTracks
-      : getPlaylistTracks(playlist?.trackAlbumIds ?? [])
+  const artistTracks = useMemo(
+    () => artist?.albumIds.flatMap(getAlbumTracks) ?? [],
+    [
+      artist,
+    ],
+  )
+  const topTracks = useMemo(
+    () =>
+      artist?.topTrackIds.flatMap((trackId) => {
+        const track = artistTracks.find((item) => item.id === trackId)
+        return track
+          ? [
+              track,
+            ]
+          : []
+      }) ?? [],
+    [
+      artist,
+      artistTracks,
+    ],
+  )
+  const tracks = useMemo(
+    () =>
+      album
+        ? getAlbumTracks(album.id)
+        : artist
+          ? artistSongs
+            ? artistTracks
+            : topTracks
+          : getPlaylistTracks(playlist?.trackAlbumIds ?? []),
+    [
+      album,
+      artist,
+      artistSongs,
+      artistTracks,
+      topTracks,
+      playlist,
+    ],
+  )
   const sameQueue =
     tracks.length === queue.length && tracks.every((track, index) => track.id === queue[index].id)
   const shuffleActive = sameQueue && shuffleOrder !== null
-  const recentEntry = artist
-    ? {
-        kind: 'artist' as const,
-        id: artist.id,
-      }
-    : undefined
+  const recentEntry = useMemo(
+    () =>
+      artist
+        ? {
+            kind: 'artist' as const,
+            id: artist.id,
+          }
+        : undefined,
+    [
+      artist,
+    ],
+  )
   const initialIndex = Math.max(
     0,
     tracks.findIndex((track) => track.id === currentTrack.id),
@@ -162,8 +191,11 @@ export default function CollectionScreen() {
     const scale = 1 + (expandedScale - 1) * expansion
     const titleTop = 12 + (expandedTop - 12) * expansion
     return {
-      top: canExpand ? titleTop + height * scale + ACTION_GAP : headerHeight.value + 8,
-      left: canExpand ? 64 - 40 * expansion : 24,
+      transform: [
+        {
+          translateY: canExpand ? titleTop + height * scale + ACTION_GAP : headerHeight.value + 8,
+        },
+      ],
       opacity: Math.max(0, (actionsExpansion - 0.2) / 0.8),
     }
   })
@@ -175,16 +207,30 @@ export default function CollectionScreen() {
     },
   )
 
-  function playTrack(index: number) {
-    if (sameQueue && trackIndex === index) {
-      togglePlaying()
-      if (playlist && !isPlaying) markPlayed(playlist.id)
-      return
-    }
-    if (sameQueue) playQueueTrack(index, recentEntry)
-    else playQueue(tracks, index, recentEntry)
-    if (playlist) markPlayed(playlist.id)
-  }
+  const playTrack = useCallback(
+    (index: number) => {
+      if (sameQueue && trackIndex === index) {
+        togglePlaying()
+        if (playlist && !isPlaying) markPlayed(playlist.id)
+        return
+      }
+      if (sameQueue) playQueueTrack(index, recentEntry)
+      else playQueue(tracks, index, recentEntry)
+      if (playlist) markPlayed(playlist.id)
+    },
+    [
+      sameQueue,
+      trackIndex,
+      togglePlaying,
+      playlist,
+      isPlaying,
+      markPlayed,
+      playQueueTrack,
+      recentEntry,
+      playQueue,
+      tracks,
+    ],
+  )
 
   function playAll() {
     if (!hasTracks) return
@@ -245,7 +291,7 @@ export default function CollectionScreen() {
       }}
     >
       <View className='flex-row items-center gap-[10px]' pointerEvents='box-none'>
-        <Pressable
+        <GesturePressable
           className='rounded-full items-center justify-center disabled:opacity-40'
           style={[
             shuffleActive ? GlossyStyles.darkButton : GlossyStyles.button,
@@ -267,8 +313,8 @@ export default function CollectionScreen() {
             size={22}
             color={shuffleActive ? Colors.onPrimary : Colors.primary}
           />
-        </Pressable>
-        <Pressable
+        </GesturePressable>
+        <GesturePressable
           className='rounded-full items-center justify-center disabled:opacity-40'
           style={[
             GlossyStyles.button,
@@ -283,9 +329,9 @@ export default function CollectionScreen() {
           onPress={() => setMenu('download')}
         >
           <Ionicons name='arrow-down' size={21} color={Colors.primary} />
-        </Pressable>
+        </GesturePressable>
       </View>
-      <Pressable
+      <GesturePressable
         className='rounded-full items-center justify-center disabled:opacity-40'
         style={[
           GlossyStyles.darkButton,
@@ -301,7 +347,7 @@ export default function CollectionScreen() {
         onPress={playAll}
       >
         <Ionicons name='play' size={24} color={Colors.onPrimary} />
-      </Pressable>
+      </GesturePressable>
     </View>
   )
 
@@ -460,6 +506,10 @@ export default function CollectionScreen() {
             style={[
               {
                 right: 24,
+              },
+              {
+                top: 0,
+                left: 24,
               },
               actionsStyle,
             ]}
