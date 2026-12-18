@@ -1,10 +1,14 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useState } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { type ReactElement, useState } from 'react'
+import { FlatList, Image, Pressable, Text, View } from 'react-native'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
+import {
+  TRACK_ACTION_HEIGHT,
+  TRACK_ACTION_WIDTH,
+} from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 import { TabFlatList } from './DockContext'
@@ -12,7 +16,18 @@ import { MusicItemMenu } from './MusicItemMenu'
 
 export type MusicItem = VinylAlbum | PlayerTrack
 
-export function MusicList({ items }: { items: MusicItem[] }) {
+export function MusicList({
+  items,
+  collection,
+}: {
+  items: MusicItem[]
+  collection?: {
+    header: ReactElement
+    footer: ReactElement
+    playingTrackId?: string
+    onPlay: (index: number) => void
+  }
+}) {
   const [menuSelection, setMenuSelection] = useState<{
     item: MusicItem
     index: number
@@ -23,7 +38,12 @@ export function MusicList({ items }: { items: MusicItem[] }) {
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const playQueue = usePlayerStore((state) => state.playQueue)
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
-  const playingTrackId = isPlaying ? currentTrack.id : undefined
+  const playingTrackId = collection
+    ? collection.playingTrackId
+    : isPlaying
+      ? currentTrack.id
+      : undefined
+  const List = collection ? FlatList<MusicItem> : TabFlatList<MusicItem>
   const tracks = items.filter((item): item is PlayerTrack => 'albumId' in item)
 
   function actionLabel(item: MusicItem) {
@@ -34,9 +54,10 @@ export function MusicList({ items }: { items: MusicItem[] }) {
   function selectItem(item: MusicItem, index: number) {
     if (items[index] !== item) return
     if ('albumId' in item) {
-      const trackIndex = tracks.indexOf(item)
+      const trackIndex = collection ? index : tracks.indexOf(item)
       if (trackIndex < 0) return
-      if (currentTrack.id === item.id) togglePlaying()
+      if (collection) collection.onPlay(trackIndex)
+      else if (currentTrack.id === item.id) togglePlaying()
       else playQueue(tracks, trackIndex)
     } else {
       openCollection(
@@ -52,15 +73,34 @@ export function MusicList({ items }: { items: MusicItem[] }) {
 
   return (
     <>
-      <TabFlatList<MusicItem>
-        fadeTop
-        contentContainerStyle={{
-          paddingHorizontal: 22,
-        }}
+      <List
+        {...(collection
+          ? {
+              ListHeaderComponent: collection.header,
+              ListFooterComponent: collection.footer,
+              showsVerticalScrollIndicator: false,
+              contentContainerStyle: {
+                paddingHorizontal: 22,
+                paddingBottom: 16,
+              },
+              style: {
+                flex: 1,
+              },
+            }
+          : {
+              fadeTop: true,
+              contentContainerStyle: {
+                paddingHorizontal: 22,
+              },
+            })}
         data={items}
-        keyExtractor={(item) => `${'albumId' in item ? 'track' : 'album'}:${item.id}`}
+        keyExtractor={(item, index) =>
+          collection ? `${item.id}:${index}` : `${'albumId' in item ? 'track' : 'album'}:${item.id}`
+        }
         ListEmptyComponent={
-          <Text className='font-inter-regular text-muted text-center p-[20px]'>Sin resultados</Text>
+          <Text className='font-inter-regular text-muted text-center p-[20px]'>
+            {collection ? 'Sin canciones' : 'Sin resultados'}
+          </Text>
         }
         renderItem={({ item, index }) => {
           const albumCollection = {
@@ -98,8 +138,8 @@ export function MusicList({ items }: { items: MusicItem[] }) {
                 style={[
                   GlossyStyles.button,
                   {
-                    width: 34,
-                    height: 34,
+                    width: collection ? TRACK_ACTION_WIDTH : 34,
+                    height: collection ? TRACK_ACTION_HEIGHT : 34,
                   },
                 ]}
                 accessibilityRole='button'
@@ -111,7 +151,11 @@ export function MusicList({ items }: { items: MusicItem[] }) {
                   })
                 }
               >
-                <Ionicons name='ellipsis-horizontal' size={19} color={Colors.primary} />
+                <Ionicons
+                  name='ellipsis-horizontal'
+                  size={collection ? 21 : 19}
+                  color={Colors.primary}
+                />
               </Pressable>
             </View>
           )

@@ -21,7 +21,12 @@ import { scheduleOnRN } from 'react-native-worklets'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { useCollectionTransition } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import { MusicItemMenu } from '@/components/Elements/TabDock/MusicItemMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { CollectionSummary } from './CollectionSummary'
+
+export const TRACK_ACTION_WIDTH = 50
+export const TRACK_ACTION_HEIGHT = 40
 
 type TrackRowProps = {
   track: PlayerTrack
@@ -30,10 +35,10 @@ type TrackRowProps = {
   wheelWidth: number
   scrollPosition: SharedValue<number>
   selected: boolean
-  playing: boolean
   artworkRef?: RefObject<ComponentRef<typeof View> | null>
   hideArtwork: boolean
   onPress: () => void
+  onOptions: () => void
 }
 
 function TrackRow({
@@ -43,10 +48,10 @@ function TrackRow({
   wheelWidth,
   scrollPosition,
   selected,
-  playing,
   artworkRef,
   hideArtwork,
   onPress,
+  onOptions,
 }: TrackRowProps) {
   const artworkSize = Math.round(rowHeight * 0.79)
   const rowStyle = useAnimatedStyle(() => {
@@ -171,14 +176,20 @@ function TrackRow({
       <View className='w-[78px] items-center'>
         {selected && (
           <Pressable
-            className='w-[50px] h-[40px] rounded-full bg-surface items-center justify-center'
+            className='rounded-full bg-surface items-center justify-center'
             hitSlop={4}
-            style={GlossyStyles.button}
+            style={[
+              GlossyStyles.button,
+              {
+                width: TRACK_ACTION_WIDTH,
+                height: TRACK_ACTION_HEIGHT,
+              },
+            ]}
             accessibilityRole='button'
-            accessibilityLabel={`${playing ? 'Pausar' : 'Reproducir'} ${track.title}`}
-            onPress={onPress}
+            accessibilityLabel={`Opciones de ${track.title}`}
+            onPress={onOptions}
           >
-            <Ionicons name={playing ? 'pause' : 'play'} size={21} color={Colors.primary} />
+            <Ionicons name='ellipsis-horizontal' size={21} color={Colors.primary} />
           </Pressable>
         )}
       </View>
@@ -215,23 +226,15 @@ export function TrackWheel({
   const fadeHeight = Math.min(rowHeight * 0.42, viewportHeight * 0.12)
   const [startIndex] = useState(initialIndex)
   const [selectedIndex, setSelectedIndex] = useState(startIndex)
+  const [menuIndex, setMenuIndex] = useState<number | null>(null)
+  const menuTrack = menuIndex !== null ? tracks[menuIndex] : undefined
+  const menuTrackPlaying = menuTrack !== undefined && menuTrack.id === playingTrackId
   const { activeKey, arrive, cancel } = useCollectionTransition()
   const transitioning = activeKey === collectionKey
   const targetArtwork = useRef<ComponentRef<typeof View>>(null)
   const scrollRef = useRef<ScrollViewInstance>(null)
   const initialized = useRef(false)
   const reducedMotion = useReducedMotion()
-  const totalMinutes = Math.floor(
-    tracks.reduce((total, track) => total + track.durationMs, 0) / 60000,
-  )
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  const duration = [
-    hours > 0 ? `${hours} ${hours === 1 ? 'hora' : 'horas'}` : undefined,
-    `${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}`,
-  ]
-    .filter(Boolean)
-    .join(' y ')
   const summaryStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       scrollPosition.value,
@@ -349,10 +352,10 @@ export function TrackWheel({
               wheelWidth={wheelWidth}
               scrollPosition={scrollPosition}
               selected={index === selectedIndex}
-              playing={track.id === playingTrackId}
               artworkRef={index === startIndex ? targetArtwork : undefined}
               hideArtwork={transitioning && index === startIndex}
               onPress={() => selectTrack(index)}
+              onOptions={() => setMenuIndex(index)}
             />
           ))}
           <Animated.View
@@ -364,9 +367,7 @@ export function TrackWheel({
               summaryStyle,
             ]}
           >
-            <Text className='font-inter-regular text-[13px] text-muted'>
-              {tracks.length} {tracks.length === 1 ? 'canción' : 'canciones'}, {duration}
-            </Text>
+            <CollectionSummary tracks={tracks} />
           </Animated.View>
         </Animated.ScrollView>
       )}
@@ -384,6 +385,16 @@ export function TrackWheel({
         style={{
           height: fadeHeight,
           backgroundImage: `linear-gradient(to top, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
+        }}
+      />
+      <MusicItemMenu
+        item={menuTrack}
+        actionLabel={menuTrackPlaying ? 'Pausar' : 'Reproducir'}
+        icon={menuTrackPlaying ? 'pause-outline' : 'play-outline'}
+        onClose={() => setMenuIndex(null)}
+        onSelect={() => {
+          setMenuIndex(null)
+          if (menuIndex !== null) onPlay(menuIndex)
         }}
       />
     </View>

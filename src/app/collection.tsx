@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { Modal, Pressable, Text, View } from 'react-native'
+import { Image, Modal, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
@@ -13,15 +13,37 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
+import { PlaylistCover } from '@/components/Elements/RecentPlaylists/PlaylistCover'
 import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
-import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
+import { MusicList } from '@/components/Elements/TabDock/MusicList'
+import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
+import {
+  TRACK_ACTION_HEIGHT,
+  TRACK_ACTION_WIDTH,
+  TrackWheel,
+} from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 
 const ACTION_HEIGHT = 40
 const ACTION_GAP = 12
+
+const COLLECTION_LAYOUTS = [
+  {
+    key: 'wheel',
+    title: 'Vista curva',
+    icon: 'disc-outline',
+  },
+  {
+    key: 'list',
+    title: 'Vista de lista',
+    icon: 'list-outline',
+  },
+] as const
+
+type CollectionLayout = (typeof COLLECTION_LAYOUTS)[number]['key']
 
 export default function CollectionScreen() {
   const { kind, id } = useLocalSearchParams<{
@@ -44,7 +66,10 @@ export default function CollectionScreen() {
   const clearShuffle = usePlayerStore((state) => state.clearShuffle)
   const shuffleOrder = usePlayerStore((state) => state.shuffleOrder)
   const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
+  const coverSize = Math.min(230, width - insets.left - insets.right - 80)
   const [menu, setMenu] = useState<'options' | 'download' | null>(null)
+  const [layout, setLayout] = useState<CollectionLayout>('wheel')
   const [focusRequest, setFocusRequest] = useState<{
     index: number
   }>()
@@ -78,7 +103,12 @@ export default function CollectionScreen() {
   const hasTracks = tracks.length > 0
   const expandedLayout = useDerivedValue(() => {
     const { width, height } = titleLayout.value
-    const ready = width > 0 && height > 0 && headerHeight.value > 0 && leadingSpace.value >= 0
+    const ready =
+      layout === 'wheel' &&
+      width > 0 &&
+      height > 0 &&
+      headerHeight.value > 0 &&
+      leadingSpace.value >= 0
     const expandedScale = width > 0 ? Math.min(1.2, (width + 80) / width) : 1
     const expandedHeight = height * expandedScale
     const blockHeight = expandedHeight + ACTION_GAP + ACTION_HEIGHT
@@ -103,7 +133,7 @@ export default function CollectionScreen() {
   const titleStyle = useAnimatedStyle(() => {
     const { ready, expansion, expandedTop, expandedScale } = expandedLayout.value
     return {
-      opacity: hasTracks && scrollPosition.value === 0 && !ready ? 0 : 1,
+      opacity: layout === 'wheel' && hasTracks && scrollPosition.value === 0 && !ready ? 0 : 1,
       transformOrigin: 'left top',
       transform: [
         {
@@ -171,6 +201,102 @@ export default function CollectionScreen() {
     if (playlist) markPlayed(playlist.id)
   }
 
+  function selectLayout(nextLayout: CollectionLayout) {
+    if (layout !== nextLayout) {
+      scrollPosition.value = initialIndex
+      leadingSpace.value = -1
+      setFocusRequest(undefined)
+      setLayout(nextLayout)
+    }
+    setMenu(null)
+  }
+
+  const playingTrackId = isPlaying && sameQueue ? currentTrack.id : undefined
+  const artwork = album?.artwork ?? artist?.artwork
+  const metadata = (
+    <>
+      <Text
+        accessibilityRole='header'
+        className='font-inter-semibold text-[27px] tracking-[-1px] text-primary'
+      >
+        {album?.title ?? artist?.name ?? playlist?.title ?? 'Colección'}
+      </Text>
+      <Text className='font-inter-regular text-[13px] text-muted'>
+        {album?.artist ?? (artist ? 'Artista' : playlist ? 'Playlist' : '')}
+      </Text>
+    </>
+  )
+  const actions = (
+    <View
+      pointerEvents='box-none'
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        alignSelf: 'stretch',
+      }}
+    >
+      <View className='flex-row items-center gap-[10px]' pointerEvents='box-none'>
+        <Pressable
+          className='rounded-full items-center justify-center disabled:opacity-40'
+          style={[
+            shuffleActive ? GlossyStyles.darkButton : GlossyStyles.button,
+            {
+              width: ACTION_HEIGHT,
+              height: ACTION_HEIGHT,
+            },
+          ]}
+          disabled={!hasTracks}
+          accessibilityRole='button'
+          accessibilityLabel='Reproducción aleatoria'
+          accessibilityState={{
+            selected: shuffleActive,
+          }}
+          onPress={toggleShuffle}
+        >
+          <Ionicons
+            name='shuffle'
+            size={22}
+            color={shuffleActive ? Colors.onPrimary : Colors.primary}
+          />
+        </Pressable>
+        <Pressable
+          className='rounded-full items-center justify-center disabled:opacity-40'
+          style={[
+            GlossyStyles.button,
+            {
+              width: ACTION_HEIGHT,
+              height: ACTION_HEIGHT,
+            },
+          ]}
+          disabled={!hasTracks}
+          accessibilityRole='button'
+          accessibilityLabel='Descargar colección'
+          onPress={() => setMenu('download')}
+        >
+          <Ionicons name='arrow-down' size={21} color={Colors.primary} />
+        </Pressable>
+      </View>
+      <Pressable
+        className='rounded-full items-center justify-center disabled:opacity-40'
+        style={[
+          GlossyStyles.darkButton,
+          {
+            width: TRACK_ACTION_WIDTH,
+            height: TRACK_ACTION_HEIGHT,
+            flexShrink: 0,
+          },
+        ]}
+        disabled={!hasTracks}
+        accessibilityRole='button'
+        accessibilityLabel='Reproducir colección'
+        onPress={playAll}
+      >
+        <Ionicons name='play' size={24} color={Colors.onPrimary} />
+      </Pressable>
+    </View>
+  )
+
   return (
     <SafeAreaView className='flex-1 bg-background'>
       <View className='flex-1 relative'>
@@ -190,28 +316,24 @@ export default function CollectionScreen() {
           >
             <Ionicons name='chevron-back' size={28} color={Colors.primary} />
           </Pressable>
-          <Animated.View
-            className='flex-1 gap-[5px] pt-[2px]'
-            pointerEvents='none'
-            onLayout={(event) => {
-              const { width, height } = event.nativeEvent.layout
-              titleLayout.value = {
-                width,
-                height,
-              }
-            }}
-            style={titleStyle}
-          >
-            <Text
-              accessibilityRole='header'
-              className='font-inter-semibold text-[27px] tracking-[-1px] text-primary'
+          {layout === 'wheel' ? (
+            <Animated.View
+              className='flex-1 gap-[5px] pt-[2px]'
+              pointerEvents='none'
+              onLayout={(event) => {
+                const { width, height } = event.nativeEvent.layout
+                titleLayout.value = {
+                  width,
+                  height,
+                }
+              }}
+              style={titleStyle}
             >
-              {album?.title ?? artist?.name ?? playlist?.title ?? 'Colección'}
-            </Text>
-            <Text className='font-inter-regular text-[13px] text-muted'>
-              {album?.artist ?? (artist ? 'Artista' : playlist ? 'Playlist' : '')}
-            </Text>
-          </Animated.View>
+              {metadata}
+            </Animated.View>
+          ) : (
+            <View className='flex-1' />
+          )}
           <Pressable
             className='w-[40px] h-[40px] rounded-full items-center justify-center'
             style={GlossyStyles.button}
@@ -222,7 +344,58 @@ export default function CollectionScreen() {
             <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
           </Pressable>
         </View>
-        {hasTracks ? (
+        {layout === 'list' ? (
+          <View className='flex-1 relative'>
+            <MusicList
+              items={tracks}
+              collection={{
+                playingTrackId,
+                onPlay: playTrack,
+                header: (
+                  <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
+                    {playlist ? (
+                      <PlaylistCover
+                        artworks={tracks.slice(0, 3).map((track) => track.artwork)}
+                        size={coverSize}
+                      />
+                    ) : artwork ? (
+                      <Image
+                        source={artwork}
+                        resizeMode='cover'
+                        style={{
+                          width: coverSize,
+                          height: coverSize,
+                          borderRadius: artist ? coverSize / 2 : 14,
+                        }}
+                      />
+                    ) : null}
+                    <View className='self-stretch gap-[5px]'>{metadata}</View>
+                    {actions}
+                  </View>
+                ),
+                footer: (
+                  <View className='pt-[18px] pb-[8px]'>
+                    <CollectionSummary tracks={tracks} />
+                  </View>
+                ),
+              }}
+            />
+            <View
+              pointerEvents='none'
+              className='absolute inset-x-0 top-0 h-[12px]'
+              style={{
+                backgroundImage: `linear-gradient(to bottom, ${Colors.background}, ${Colors.background}00)`,
+              }}
+            />
+            <View
+              pointerEvents='none'
+              className='absolute inset-x-0 bottom-0 h-[12px]'
+              style={{
+                backgroundImage: `linear-gradient(to top, ${Colors.background}, ${Colors.background}00)`,
+              }}
+            />
+          </View>
+        ) : hasTracks ? (
           <TrackWheel
             key={`${kind}-${id}`}
             collectionKey={`${kind}:${id}`}
@@ -231,7 +404,7 @@ export default function CollectionScreen() {
             scrollPosition={scrollPosition}
             leadingSpace={leadingSpace}
             focusRequest={focusRequest}
-            playingTrackId={isPlaying && sameQueue ? currentTrack.id : undefined}
+            playingTrackId={playingTrackId}
             onPlay={playTrack}
           />
         ) : (
@@ -239,51 +412,22 @@ export default function CollectionScreen() {
             <Text className='font-inter-regular text-[15px] text-muted'>Sin canciones</Text>
           </View>
         )}
-        <Animated.View
-          className='absolute flex-row items-center gap-[10px] z-40'
-          style={actionsStyle}
-          pointerEvents={actionsVisible ? 'box-none' : 'none'}
-          accessibilityElementsHidden={!actionsVisible}
-          importantForAccessibility={actionsVisible ? 'auto' : 'no-hide-descendants'}
-        >
-          <Pressable
-            className='rounded-full items-center justify-center'
+        {layout === 'wheel' && (
+          <Animated.View
+            className='absolute z-40'
             style={[
-              shuffleActive ? GlossyStyles.darkButton : GlossyStyles.button,
               {
-                width: ACTION_HEIGHT,
-                height: ACTION_HEIGHT,
+                right: 24,
               },
+              actionsStyle,
             ]}
-            accessibilityRole='button'
-            accessibilityLabel='Reproducción aleatoria'
-            accessibilityState={{
-              selected: shuffleActive,
-            }}
-            onPress={toggleShuffle}
+            pointerEvents={actionsVisible ? 'box-none' : 'none'}
+            accessibilityElementsHidden={!actionsVisible}
+            importantForAccessibility={actionsVisible ? 'auto' : 'no-hide-descendants'}
           >
-            <Ionicons
-              name='shuffle'
-              size={22}
-              color={shuffleActive ? Colors.onPrimary : Colors.primary}
-            />
-          </Pressable>
-          <Pressable
-            className='rounded-full items-center justify-center'
-            style={[
-              GlossyStyles.button,
-              {
-                width: ACTION_HEIGHT,
-                height: ACTION_HEIGHT,
-              },
-            ]}
-            accessibilityRole='button'
-            accessibilityLabel='Descargar colección'
-            onPress={() => setMenu('download')}
-          >
-            <Ionicons name='arrow-down' size={21} color={Colors.primary} />
-          </Pressable>
-        </Animated.View>
+            {actions}
+          </Animated.View>
+        )}
       </View>
       <View
         className='self-center w-full max-w-[558px] px-[14px] mt-[8px] mb-[8px]'
@@ -320,6 +464,26 @@ export default function CollectionScreen() {
           >
             {menu === 'options' ? (
               <>
+                {COLLECTION_LAYOUTS.map((item) => (
+                  <Pressable
+                    key={item.key}
+                    className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px]'
+                    accessibilityRole='button'
+                    accessibilityState={{
+                      selected: layout === item.key,
+                    }}
+                    onPress={() => selectLayout(item.key)}
+                  >
+                    <Ionicons name={item.icon} size={21} color={Colors.primary} />
+                    <Text className='flex-1 font-inter-medium text-[14px] text-primary'>
+                      {item.title}
+                    </Text>
+                    {layout === item.key && (
+                      <Ionicons name='checkmark' size={19} color={Colors.primary} />
+                    )}
+                  </Pressable>
+                ))}
+                <View className='border-b-hairline border-border mx-[12px]' />
                 <Pressable
                   className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
                   disabled={!hasTracks}
