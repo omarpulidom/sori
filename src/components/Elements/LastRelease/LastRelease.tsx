@@ -25,7 +25,7 @@ export function LastRelease() {
         accessibilityRole='header'
         className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
       >
-        last release
+        last releases
       </Text>
       <ScrollView
         horizontal
