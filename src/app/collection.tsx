@@ -13,6 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
+import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
 import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
@@ -45,12 +46,15 @@ const COLLECTION_LAYOUTS = [
 ] as const
 
 export default function CollectionScreen() {
-  const { kind, id } = useLocalSearchParams<{
+  const { kind, id, view } = useLocalSearchParams<{
     kind: string
     id: string
+    view?: string
   }>()
   const album = kind === 'album' ? catalogAlbums.find((item) => item.id === id) : undefined
   const artist = kind === 'artist' ? musicArtists.find((item) => item.id === id) : undefined
+  const artistSongs = !!artist && view === 'songs'
+  const artistDetail = !!artist && !artistSongs
   const playlist = usePlaylistStore((state) =>
     kind === 'playlist' ? state.playlists.find((item) => item.id === id) : undefined,
   )
@@ -68,17 +72,30 @@ export default function CollectionScreen() {
   const { width } = useWindowDimensions()
   const coverSize = Math.min(230, width - insets.left - insets.right - 80)
   const [menu, setMenu] = useState<'options' | 'download' | null>(null)
-  const layout = useViewPreferences((state) => state.collectionLayout)
+  const preferredLayout = useViewPreferences((state) => state.collectionLayout)
+  const layout = artist ? 'list' : preferredLayout
   const setLayout = useViewPreferences((state) => state.setCollectionLayout)
   const [focusRequest, setFocusRequest] = useState<{
     index: number
   }>()
   const [actionsVisible, setActionsVisible] = useState(false)
   const currentTrack = queue[trackIndex]
+  const artistTracks = artist?.albumIds.flatMap(getAlbumTracks) ?? []
+  const topTracks =
+    artist?.topTrackIds.flatMap((trackId) => {
+      const track = artistTracks.find((item) => item.id === trackId)
+      return track
+        ? [
+            track,
+          ]
+        : []
+    }) ?? []
   const tracks = album
     ? getAlbumTracks(album.id)
     : artist
-      ? artist.albumIds.flatMap(getAlbumTracks)
+      ? artistSongs
+        ? artistTracks
+        : topTracks
       : getPlaylistTracks(playlist?.trackAlbumIds ?? [])
   const sameQueue =
     tracks.length === queue.length && tracks.every((track, index) => track.id === queue[index].id)
@@ -222,7 +239,7 @@ export default function CollectionScreen() {
         {album?.title ?? artist?.name ?? playlist?.title ?? 'Colección'}
       </Text>
       <Text className='font-inter-regular text-[13px] text-muted'>
-        {album?.artist ?? (artist ? 'Artista' : playlist ? 'Playlist' : '')}
+        {album?.artist ?? (artist ? 'Canciones' : playlist ? 'Playlist' : '')}
       </Text>
     </>
   )
@@ -316,7 +333,7 @@ export default function CollectionScreen() {
           >
             <Ionicons name='chevron-back' size={28} color={Colors.primary} />
           </Pressable>
-          {layout === 'wheel' ? (
+          {layout === 'wheel' || artistSongs ? (
             <Animated.View
               className='flex-1 gap-[5px] pt-[2px]'
               pointerEvents='none'
@@ -351,26 +368,67 @@ export default function CollectionScreen() {
               collection={{
                 playingTrackId,
                 onPlay: playTrack,
-                header: (
-                  <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
-                    <CollectionCover
-                      collectionKey={`${kind}:${id}`}
-                      size={coverSize}
-                      artwork={artwork}
-                      playlistArtworks={
-                        playlist ? tracks.slice(0, 3).map((track) => track.artwork) : undefined
-                      }
-                      circular={!!artist}
-                    />
-                    <View className='self-stretch gap-[5px]'>{metadata}</View>
-                    {actions}
-                  </View>
-                ),
-                footer: (
-                  <View className='pt-[18px] pb-[8px]'>
-                    <CollectionSummary tracks={tracks} />
-                  </View>
-                ),
+                header:
+                  artistDetail && artist ? (
+                    <View className='items-start gap-[16px] pt-[12px] pb-[8px]'>
+                      <CollectionCover
+                        collectionKey={`${kind}:${id}`}
+                        size={Math.min(190, coverSize)}
+                        artwork={artist.artwork}
+                        circular
+                      />
+                      <Text
+                        accessibilityRole='header'
+                        className='font-inter-extrabold text-[30px] tracking-[-0.8px] text-primary'
+                      >
+                        {artist.name}
+                      </Text>
+                      <Pressable
+                        className='self-stretch flex-row justify-between items-center mt-[8px]'
+                        accessibilityRole='button'
+                        accessibilityLabel={`Ver todas las canciones de ${artist.name}`}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/collection',
+                            params: {
+                              kind: 'artist',
+                              id: artist.id,
+                              view: 'songs',
+                            },
+                          })
+                        }
+                      >
+                        <Text className='font-inter-bold text-[20px] tracking-[-0.5px] text-primary'>
+                          Top canciones
+                        </Text>
+                        <Ionicons name='chevron-forward' size={23} color={Colors.primary} />
+                      </Pressable>
+                    </View>
+                  ) : artistSongs ? (
+                    <View className='pt-[12px] pb-[12px]'>{actions}</View>
+                  ) : (
+                    <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
+                      <CollectionCover
+                        collectionKey={`${kind}:${id}`}
+                        size={coverSize}
+                        artwork={artwork}
+                        playlistArtworks={
+                          playlist ? tracks.slice(0, 3).map((track) => track.artwork) : undefined
+                        }
+                        circular={!!artist}
+                      />
+                      <View className='self-stretch gap-[5px]'>{metadata}</View>
+                      {actions}
+                    </View>
+                  ),
+                footer:
+                  artistDetail && artist ? (
+                    <ArtistReleases artist={artist} />
+                  ) : (
+                    <View className='pt-[18px] pb-[8px]'>
+                      <CollectionSummary tracks={tracks} />
+                    </View>
+                  ),
               }}
             />
             <View
@@ -457,26 +515,27 @@ export default function CollectionScreen() {
           >
             {menu === 'options' ? (
               <>
-                {COLLECTION_LAYOUTS.map((item) => (
-                  <Pressable
-                    key={item.key}
-                    className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px]'
-                    accessibilityRole='button'
-                    accessibilityState={{
-                      selected: layout === item.key,
-                    }}
-                    onPress={() => selectLayout(item.key)}
-                  >
-                    <Ionicons name={item.icon} size={21} color={Colors.primary} />
-                    <Text className='flex-1 font-inter-medium text-[14px] text-primary'>
-                      {item.title}
-                    </Text>
-                    {layout === item.key && (
-                      <Ionicons name='checkmark' size={19} color={Colors.primary} />
-                    )}
-                  </Pressable>
-                ))}
-                <View className='border-b-hairline border-border mx-[12px]' />
+                {!artist &&
+                  COLLECTION_LAYOUTS.map((item) => (
+                    <Pressable
+                      key={item.key}
+                      className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px]'
+                      accessibilityRole='button'
+                      accessibilityState={{
+                        selected: layout === item.key,
+                      }}
+                      onPress={() => selectLayout(item.key)}
+                    >
+                      <Ionicons name={item.icon} size={21} color={Colors.primary} />
+                      <Text className='flex-1 font-inter-medium text-[14px] text-primary'>
+                        {item.title}
+                      </Text>
+                      {layout === item.key && (
+                        <Ionicons name='checkmark' size={19} color={Colors.primary} />
+                      )}
+                    </Pressable>
+                  ))}
+                {!artist && <View className='border-b-hairline border-border mx-[12px]' />}
                 <Pressable
                   className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
                   disabled={!hasTracks}

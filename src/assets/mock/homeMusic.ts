@@ -3,7 +3,11 @@ import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls
 import { recentVinyls } from './recentVinyls'
 
 // Apple Music catalog entries for the discovery sections on Home.
-export const catalogAlbums: VinylAlbum[] = [
+export type CatalogAlbum = VinylAlbum & {
+  releaseType?: 'single' | 'ep'
+}
+
+export const catalogAlbums: CatalogAlbum[] = [
   ...recentVinyls,
   {
     id: '1787022393',
@@ -21,27 +25,31 @@ export const catalogAlbums: VinylAlbum[] = [
     id: '6833182488',
     title: 'CANDELA - Single',
     artist: 'YOVNGCHIMI & Rauw Alejandro',
+    releaseType: 'single',
     artwork: require('./albums/candela.jpg'),
   },
   {
     id: '1875811658',
     title: 'Super Bowl LX Halftime Show (Live) - EP',
     artist: 'Bad Bunny',
+    releaseType: 'ep',
     artwork: require('./albums/super-bowl-lx.jpg'),
   },
   {
     id: '6843133572',
     title: 'Loco x Volver (Versión Salsa) - Single',
     artist: 'Maluma & Grupo Niche',
+    releaseType: 'single',
     artwork: require('./albums/loco-x-volver-salsa.jpg'),
   },
 ]
 
-type MusicArtist = {
+export type MusicArtist = {
   id: string
   name: string
   artwork: ImageSourcePropType
   albumIds: string[]
+  topTrackIds: string[]
 }
 
 export const musicArtists: MusicArtist[] = [
@@ -53,6 +61,13 @@ export const musicArtists: MusicArtist[] = [
       '6833182488',
       ...recentVinyls.map((album) => album.id),
     ],
+    topTrackIds: [
+      '1596868387',
+      '1695651429',
+      '1665295987',
+      '1775462855',
+      '1596868392',
+    ],
   },
   {
     id: '1126808565',
@@ -62,6 +77,13 @@ export const musicArtists: MusicArtist[] = [
       '1875811658',
       '1787022393',
     ],
+    topTrackIds: [
+      '1787023936',
+      '1787022842',
+      '1787022572',
+      '1787023929',
+      '1787022587',
+    ],
   },
   {
     id: '448916501',
@@ -70,6 +92,13 @@ export const musicArtists: MusicArtist[] = [
     albumIds: [
       '6843133572',
       '1895423065',
+    ],
+    topTrackIds: [
+      '6763660630',
+      '6763660843',
+      '6763660844',
+      '6763660845',
+      '6763660841',
     ],
   },
 ]
