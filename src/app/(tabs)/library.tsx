@@ -8,6 +8,8 @@ import { Colors } from '@/components/colors'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
+import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
+import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlaylistStore } from '@/store/playlists'
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
@@ -54,6 +56,8 @@ export default function LibraryScreen() {
   const [section, setSection] = useState<Section>('playlists')
   const layouts = useViewPreferences((state) => state.libraryLayouts)
   const setLayout = useViewPreferences((state) => state.setLibraryLayout)
+  const songLayout = useViewPreferences((state) => state.librarySongLayout)
+  const setSongLayout = useViewPreferences((state) => state.setLibrarySongLayout)
   const [optionsVisible, setOptionsVisible] = useState(false)
   const playlists = usePlaylistStore((state) => state.playlists)
   const { width } = useWindowDimensions()
@@ -127,7 +131,11 @@ export default function LibraryScreen() {
         })}
       </ScrollView>
       {section === 'songs' ? (
-        <MusicList items={catalogTracks} />
+        songLayout === 'wheel' ? (
+          <TabTrackWheel tracks={catalogTracks} />
+        ) : (
+          <MusicList items={catalogTracks} />
+        )
       ) : (
         <TabScrollView key={`${section}-${isGrid}`} fadeEdges contentContainerClassName='px-[22px]'>
           {section === 'playlists' && (
@@ -211,7 +219,15 @@ export default function LibraryScreen() {
             ]}
             accessibilityViewIsModal
           >
-            {layoutSection ? (
+            {section === 'songs' ? (
+              <SongLayoutOptions
+                layout={songLayout}
+                onSelect={(layout) => {
+                  setSongLayout(layout)
+                  setOptionsVisible(false)
+                }}
+              />
+            ) : layoutSection ? (
               LAYOUTS.map((layout) => (
                 <Pressable
                   key={layout.key}

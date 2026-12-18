@@ -16,6 +16,7 @@ import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useReducedMotion,
+  useSharedValue,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
@@ -200,18 +201,18 @@ function TrackRow({
 export function TrackWheel({
   tracks,
   collectionKey,
-  initialIndex,
-  scrollPosition,
+  initialIndex = 0,
+  scrollPosition: externalScrollPosition,
   leadingSpace,
   focusRequest,
   playingTrackId,
   onPlay,
 }: {
   tracks: PlayerTrack[]
-  collectionKey: string
-  initialIndex: number
-  scrollPosition: SharedValue<number>
-  leadingSpace: SharedValue<number>
+  collectionKey?: string
+  initialIndex?: number
+  scrollPosition?: SharedValue<number>
+  leadingSpace?: SharedValue<number>
   focusRequest?: {
     index: number
   }
@@ -219,6 +220,8 @@ export function TrackWheel({
   onPlay: (index: number) => void
 }) {
   const { width } = useWindowDimensions()
+  const internalScrollPosition = useSharedValue(initialIndex)
+  const scrollPosition = externalScrollPosition ?? internalScrollPosition
   const wheelWidth = Math.min(width, 540)
   const rowHeight = Math.round(Math.min(156, Math.max(128, wheelWidth * 0.36)))
   const [viewportHeight, setViewportHeight] = useState(0)
@@ -230,7 +233,7 @@ export function TrackWheel({
   const menuTrack = menuIndex !== null ? tracks[menuIndex] : undefined
   const menuTrackPlaying = menuTrack !== undefined && menuTrack.id === playingTrackId
   const { activeKey, arrive, cancel } = useCollectionTransition()
-  const transitioning = activeKey === collectionKey
+  const transitioning = collectionKey !== undefined && activeKey === collectionKey
   const targetArtwork = useRef<ComponentRef<typeof View>>(null)
   const scrollRef = useRef<ScrollViewInstance>(null)
   const initialized = useRef(false)
@@ -263,7 +266,9 @@ export function TrackWheel({
   )
 
   useEffect(
-    () => () => cancel(collectionKey),
+    () => () => {
+      if (collectionKey) cancel(collectionKey)
+    },
     [
       cancel,
       collectionKey,
@@ -302,7 +307,7 @@ export function TrackWheel({
       y: startIndex * rowHeight,
       animated: false,
     })
-    if (transitioning) {
+    if (transitioning && collectionKey) {
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           if (targetArtwork.current)
@@ -318,7 +323,7 @@ export function TrackWheel({
       onLayout={(event) => {
         const height = event.nativeEvent.layout.height
         setViewportHeight(height)
-        leadingSpace.value = Math.max(0, (height - rowHeight) / 2)
+        if (leadingSpace) leadingSpace.value = Math.max(0, (height - rowHeight) / 2)
       }}
     >
       {viewportHeight > 0 && (

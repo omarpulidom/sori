@@ -19,6 +19,7 @@ import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
+import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import {
   TRACK_ACTION_HEIGHT,
   TRACK_ACTION_WIDTH,
@@ -31,19 +32,6 @@ import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferenc
 
 const ACTION_HEIGHT = 40
 const ACTION_GAP = 12
-
-const COLLECTION_LAYOUTS = [
-  {
-    key: 'wheel',
-    title: 'Vista curva',
-    icon: 'disc-outline',
-  },
-  {
-    key: 'list',
-    title: 'Vista de lista',
-    icon: 'list-outline',
-  },
-] as const
 
 export default function CollectionScreen() {
   const { kind, id, view } = useLocalSearchParams<{
@@ -73,8 +61,10 @@ export default function CollectionScreen() {
   const coverSize = Math.min(230, width - insets.left - insets.right - 80)
   const [menu, setMenu] = useState<'options' | 'download' | null>(null)
   const preferredLayout = useViewPreferences((state) => state.collectionLayout)
-  const layout = artist ? 'list' : preferredLayout
+  const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
+  const layout = artistDetail ? 'list' : artistSongs ? artistSongLayout : preferredLayout
   const setLayout = useViewPreferences((state) => state.setCollectionLayout)
+  const setArtistSongLayout = useViewPreferences((state) => state.setArtistSongLayout)
   const [focusRequest, setFocusRequest] = useState<{
     index: number
   }>()
@@ -223,7 +213,8 @@ export default function CollectionScreen() {
       scrollPosition.value = initialIndex
       leadingSpace.value = -1
       setFocusRequest(undefined)
-      setLayout(nextLayout)
+      if (artistSongs) setArtistSongLayout(nextLayout)
+      else setLayout(nextLayout)
     }
     setMenu(null)
   }
@@ -515,27 +506,12 @@ export default function CollectionScreen() {
           >
             {menu === 'options' ? (
               <>
-                {!artist &&
-                  COLLECTION_LAYOUTS.map((item) => (
-                    <Pressable
-                      key={item.key}
-                      className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px]'
-                      accessibilityRole='button'
-                      accessibilityState={{
-                        selected: layout === item.key,
-                      }}
-                      onPress={() => selectLayout(item.key)}
-                    >
-                      <Ionicons name={item.icon} size={21} color={Colors.primary} />
-                      <Text className='flex-1 font-inter-medium text-[14px] text-primary'>
-                        {item.title}
-                      </Text>
-                      {layout === item.key && (
-                        <Ionicons name='checkmark' size={19} color={Colors.primary} />
-                      )}
-                    </Pressable>
-                  ))}
-                {!artist && <View className='border-b-hairline border-border mx-[12px]' />}
+                {!artistDetail && (
+                  <>
+                    <SongLayoutOptions layout={layout} onSelect={selectLayout} />
+                    <View className='border-b-hairline border-border mx-[12px]' />
+                  </>
+                )}
                 <Pressable
                   className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
                   disabled={!hasTracks}

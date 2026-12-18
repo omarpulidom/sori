@@ -8,8 +8,12 @@ export type LibraryLayout = 'grid' | 'list'
 
 type ViewPreferences = {
   collectionLayout: CollectionLayout
+  artistSongLayout: CollectionLayout
+  librarySongLayout: CollectionLayout
   libraryLayouts: Record<LayoutSection, LibraryLayout>
   setCollectionLayout: (layout: CollectionLayout) => void
+  setArtistSongLayout: (layout: CollectionLayout) => void
+  setLibrarySongLayout: (layout: CollectionLayout) => void
   setLibraryLayout: (section: LayoutSection, layout: LibraryLayout) => void
 }
 
@@ -17,6 +21,8 @@ export const useViewPreferences = create<ViewPreferences>()(
   persist(
     (set) => ({
       collectionLayout: 'wheel',
+      artistSongLayout: 'list',
+      librarySongLayout: 'list',
       libraryLayouts: {
         playlists: 'list',
         albums: 'list',
@@ -24,6 +30,14 @@ export const useViewPreferences = create<ViewPreferences>()(
       setCollectionLayout: (layout) =>
         set({
           collectionLayout: layout,
+        }),
+      setArtistSongLayout: (layout) =>
+        set({
+          artistSongLayout: layout,
+        }),
+      setLibrarySongLayout: (layout) =>
+        set({
+          librarySongLayout: layout,
         }),
       setLibraryLayout: (section, layout) =>
         set((state) => ({
@@ -38,6 +52,8 @@ export const useViewPreferences = create<ViewPreferences>()(
       storage: createJSONStorage(() => zustandMMKVStorage),
       partialize: (state) => ({
         collectionLayout: state.collectionLayout,
+        artistSongLayout: state.artistSongLayout,
+        librarySongLayout: state.librarySongLayout,
         libraryLayouts: state.libraryLayouts,
       }),
     },
