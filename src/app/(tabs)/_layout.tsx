@@ -1,14 +1,17 @@
 import { Tabs } from 'expo-router/js-tabs'
+import { useReducedMotion } from 'react-native-reanimated'
 import { Colors } from '@/components/colors'
 import { DockProvider } from '@/components/Elements/TabDock/DockContext'
 import { FloatingTabBar } from '@/components/Elements/TabDock/FloatingTabBar'
 
 export default function TabsLayout() {
+  const reducedMotion = useReducedMotion()
   return (
     <DockProvider>
       <Tabs
         screenOptions={{
           headerShown: false,
+          animation: reducedMotion ? 'none' : 'fade',
           sceneStyle: {
             backgroundColor: Colors.background,
           },

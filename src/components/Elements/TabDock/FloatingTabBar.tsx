@@ -3,9 +3,13 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { useState } from 'react'
 import { Pressable, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
+  Easing,
   interpolate,
   useAnimatedReaction,
   useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
@@ -45,6 +49,22 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
   const [isCompact, setIsCompact] = useState(false)
   const activeTab = TABS.find((tab) => tab.name === state.routes[state.index]?.name) ?? TABS[0]
   const compactTab = activeTab.name === 'search' ? TABS[0] : activeTab
+  const activeIndex = TABS.indexOf(activeTab)
+  const tabWidth = useSharedValue((dockWidth - 11) / TABS.length)
+  const selectedPosition = useDerivedValue(() =>
+    withTiming(activeIndex, {
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+    }),
+  )
+  const selectionStyle = useAnimatedStyle(() => ({
+    width: tabWidth.value,
+    transform: [
+      {
+        translateX: selectedPosition.value * tabWidth.value,
+      },
+    ],
+  }))
 
   useAnimatedReaction(
     () => compact.value === 1,
@@ -230,39 +250,50 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
         accessibilityElementsHidden={isCompact}
         importantForAccessibility={isCompact ? 'no-hide-descendants' : 'auto'}
       >
-        <View className='flex-1 flex-row rounded-full p-[4px]' style={GlossyStyles.surface}>
-          {TABS.map((tab) => {
-            const selected = activeTab.name === tab.name
-            return (
-              <Pressable
-                key={tab.name}
-                accessibilityRole='tab'
-                accessibilityState={{
-                  selected,
-                }}
-                onPress={() => selectTab(tab.name)}
-                className={cn(
-                  'flex-1 rounded-full items-center justify-center gap-[3px]',
-                  selected && 'bg-selected',
-                )}
-                style={selected ? GlossyStyles.selected : undefined}
-              >
-                <Ionicons
-                  name={tab.icon}
-                  size={23}
-                  color={selected ? Colors.primary : Colors.muted}
-                />
-                <Text
-                  className={cn(
-                    'font-inter-medium text-[10px] text-muted',
-                    selected && 'font-inter-semibold text-primary',
-                  )}
+        <View className='flex-1 rounded-full p-[4px]' style={GlossyStyles.surface}>
+          <View
+            className='flex-1 flex-row relative'
+            onLayout={(event) => {
+              tabWidth.value = event.nativeEvent.layout.width / TABS.length
+            }}
+          >
+            <Animated.View
+              pointerEvents='none'
+              className='absolute top-0 bottom-0 left-0 rounded-full'
+              style={[
+                GlossyStyles.selected,
+                selectionStyle,
+              ]}
+            />
+            {TABS.map((tab) => {
+              const selected = activeTab.name === tab.name
+              return (
+                <Pressable
+                  key={tab.name}
+                  accessibilityRole='tab'
+                  accessibilityState={{
+                    selected,
+                  }}
+                  onPress={() => selectTab(tab.name)}
+                  className='flex-1 rounded-full items-center justify-center gap-[3px]'
                 >
-                  {tab.label}
-                </Text>
-              </Pressable>
-            )
-          })}
+                  <Ionicons
+                    name={tab.icon}
+                    size={23}
+                    color={selected ? Colors.primary : Colors.muted}
+                  />
+                  <Text
+                    className={cn(
+                      'font-inter-medium text-[10px] text-muted',
+                      selected && 'font-inter-semibold text-primary',
+                    )}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
         </View>
       </Animated.View>
 
