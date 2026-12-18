@@ -18,6 +18,8 @@ export const MiniPlayer = memo(function MiniPlayer({
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const next = usePlayerStore((state) => state.next)
 
+  if (!track) return null
+
   return (
     <View
       className='flex-1 rounded-full flex-row items-center px-[8px]'

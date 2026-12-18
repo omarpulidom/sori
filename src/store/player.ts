@@ -15,6 +15,8 @@ type PlayerState = {
   previous: () => void
   playQueue: (tracks: PlayerTrack[], index?: number, recentEntry?: RecentMusicEntry) => void
   playQueueTrack: (index: number, recentEntry?: RecentMusicEntry) => void
+  playNext: (tracks: PlayerTrack[]) => void
+  addToQueue: (tracks: PlayerTrack[]) => void
   playShuffled: (tracks: PlayerTrack[], recentEntry?: RecentMusicEntry) => number | undefined
   clearShuffle: () => void
 }
@@ -94,6 +96,54 @@ export const usePlayerStore = create<PlayerState>()(
           const { queue, shuffleOrder } = get()
           startQueue(queue, index, recentEntry, shuffleOrder)
         },
+        playNext: (tracks) => {
+          if (!tracks.length) return
+          set((state) => {
+            if (!state.queue.length)
+              return {
+                queue: tracks,
+                trackIndex: 0,
+                shuffleOrder: null,
+              }
+
+            const insertAt = state.trackIndex + 1
+            const queue = [
+              ...state.queue.slice(0, insertAt),
+              ...tracks,
+              ...state.queue.slice(insertAt),
+            ]
+            if (!state.shuffleOrder)
+              return {
+                queue,
+              }
+
+            const nextPosition = state.shuffleOrder.indexOf(state.trackIndex) + 1
+            const shuffleOrder = state.shuffleOrder.map((index) =>
+              index >= insertAt ? index + tracks.length : index,
+            )
+            shuffleOrder.splice(nextPosition, 0, ...tracks.map((_, index) => insertAt + index))
+            return {
+              queue,
+              shuffleOrder,
+            }
+          })
+        },
+        addToQueue: (tracks) =>
+          set((state) => {
+            if (!state.queue.length || !tracks.length) return state
+            return {
+              queue: [
+                ...state.queue,
+                ...tracks,
+              ],
+              shuffleOrder: state.shuffleOrder
+                ? [
+                    ...state.shuffleOrder,
+                    ...tracks.map((_, index) => state.queue.length + index),
+                  ]
+                : null,
+            }
+          }),
         playShuffled: (tracks, recentEntry) => {
           const order = tracks.map((_, index) => index)
           for (let index = order.length - 1; index > 0; index--) {
