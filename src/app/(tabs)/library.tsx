@@ -98,7 +98,7 @@ export default function LibraryScreen() {
         horizontal
         showsHorizontalScrollIndicator={false}
         className='grow-0'
-        contentContainerClassName='px-[22px] gap-[8px] pt-[2px] pb-[14px]'
+        contentContainerClassName='px-[22px] gap-[8px] pt-[2px] pb-[10px]'
       >
         {SECTIONS.map((item) => {
           const selected = section === item.key
@@ -129,11 +129,7 @@ export default function LibraryScreen() {
       {section === 'songs' ? (
         <MusicList items={catalogTracks} />
       ) : (
-        <TabScrollView
-          key={`${section}-${isGrid}`}
-          fadeTop
-          contentContainerClassName='px-[22px] pt-[4px]'
-        >
+        <TabScrollView key={`${section}-${isGrid}`} fadeEdges contentContainerClassName='px-[22px]'>
           {section === 'playlists' && (
             <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
               {playlists.map((playlist) => {

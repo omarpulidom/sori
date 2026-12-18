@@ -11,7 +11,6 @@ import Animated, {
   Easing,
   type SharedValue,
   useAnimatedScrollHandler,
-  useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withTiming,
@@ -23,6 +22,7 @@ export const PLAYER_HEIGHT = 58
 export const TAB_HEIGHT = 64
 export const DOCK_GAP = 8
 export const DOCK_BOTTOM = 8
+const SCROLL_FADE_HEIGHT = 20
 
 type DockContextValue = {
   compact: SharedValue<number>
@@ -63,13 +63,12 @@ type ScrollContext = {
   travel: number
 }
 
-function useDockScrollBehavior() {
+function useDockScrollBehavior(fadeEdges: boolean) {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()
   const panTracking = useSharedValue(false)
   const panLastY = useSharedValue(0)
   const panTravel = useSharedValue(0)
-  const scrollOffset = useSharedValue(0)
 
   useFocusEffect(
     useCallback(() => {
@@ -127,7 +126,6 @@ function useDockScrollBehavior() {
     onScroll: (event, context) => {
       const maximum = Math.max(0, event.contentSize.height - event.layoutMeasurement.height)
       const y = Math.max(0, Math.min(event.contentOffset.y, maximum))
-      scrollOffset.value = y
       const delta = y - (context.lastY ?? y)
       context.lastY = y
 
@@ -157,39 +155,44 @@ function useDockScrollBehavior() {
     },
   })
 
-  const paddingBottom = insets.bottom + PLAYER_HEIGHT + TAB_HEIGHT + DOCK_GAP + DOCK_BOTTOM + 22
+  const bottomInset = fadeEdges ? Math.max(insets.bottom, 12) : insets.bottom
+  const bottomSpacing = 22
+  const paddingBottom =
+    bottomInset + PLAYER_HEIGHT + TAB_HEIGHT + DOCK_GAP + DOCK_BOTTOM + bottomSpacing
   return {
     scrollGestures,
     scrollHandler,
-    scrollOffset,
     paddingBottom,
   }
 }
 
-function ScrollTopFade({
-  children,
-  scrollOffset,
-}: {
-  children: ReactNode
-  scrollOffset: SharedValue<number>
-}) {
-  const fadeStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, scrollOffset.value / 8),
-  }))
-
+function ScrollEdgeFade({ children }: { children: ReactNode }) {
   return (
     <View className='flex-1'>
       {children}
-      <Animated.View
+      <View
         pointerEvents='none'
-        className='absolute inset-x-0 top-0 z-20'
-        style={[
-          {
-            height: 28,
-            backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}00 100%)`,
-          },
-          fadeStyle,
-        ]}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 20,
+          height: SCROLL_FADE_HEIGHT,
+          backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
+        }}
+      />
+      <View
+        pointerEvents='none'
+        style={{
+          position: 'absolute',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          zIndex: 20,
+          height: SCROLL_FADE_HEIGHT,
+          backgroundImage: `linear-gradient(to top, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
+        }}
       />
     </View>
   )
@@ -198,13 +201,13 @@ function ScrollTopFade({
 export function TabScrollView({
   children,
   contentContainerClassName,
-  fadeTop = false,
+  fadeEdges = false,
 }: {
   children: ReactNode
   contentContainerClassName?: string
-  fadeTop?: boolean
+  fadeEdges?: boolean
 }) {
-  const { scrollGestures, scrollHandler, scrollOffset, paddingBottom } = useDockScrollBehavior()
+  const { scrollGestures, scrollHandler, paddingBottom } = useDockScrollBehavior(fadeEdges)
 
   const content = (
     <GestureDetector gesture={scrollGestures}>
@@ -214,6 +217,7 @@ export function TabScrollView({
         }}
         contentContainerStyle={{
           flexGrow: 1,
+          paddingTop: fadeEdges ? SCROLL_FADE_HEIGHT : 0,
           paddingBottom,
         }}
         showsVerticalScrollIndicator={false}
@@ -226,13 +230,13 @@ export function TabScrollView({
       </Animated.ScrollView>
     </GestureDetector>
   )
-  return fadeTop ? <ScrollTopFade scrollOffset={scrollOffset}>{content}</ScrollTopFade> : content
+  return fadeEdges ? <ScrollEdgeFade>{content}</ScrollEdgeFade> : content
 }
 
 export function TabFlatList<Item>({
   contentContainerStyle,
   style,
-  fadeTop = false,
+  fadeEdges = false,
   ...props
 }: Pick<
   FlatListProps<Item>,
@@ -244,9 +248,9 @@ export function TabFlatList<Item>({
   | 'ListEmptyComponent'
   | 'ListFooterComponent'
 > & {
-  fadeTop?: boolean
+  fadeEdges?: boolean
 }) {
-  const { scrollGestures, scrollHandler, scrollOffset, paddingBottom } = useDockScrollBehavior()
+  const { scrollGestures, scrollHandler, paddingBottom } = useDockScrollBehavior(fadeEdges)
 
   const content = (
     <GestureDetector gesture={scrollGestures}>
@@ -261,6 +265,7 @@ export function TabFlatList<Item>({
         contentContainerStyle={[
           contentContainerStyle,
           {
+            paddingTop: fadeEdges ? SCROLL_FADE_HEIGHT : 0,
             paddingBottom,
           },
         ]}
@@ -272,5 +277,5 @@ export function TabFlatList<Item>({
       />
     </GestureDetector>
   )
-  return fadeTop ? <ScrollTopFade scrollOffset={scrollOffset}>{content}</ScrollTopFade> : content
+  return fadeEdges ? <ScrollEdgeFade>{content}</ScrollEdgeFade> : content
 }

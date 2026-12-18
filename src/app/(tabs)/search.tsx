@@ -71,7 +71,7 @@ export default function SearchScreen() {
       ]}
       className='flex-1 bg-background'
     >
-      <View className='px-[22px] pt-[16px] pb-[18px]'>
+      <View className='px-[22px] pt-[16px] pb-[8px]'>
         <Animated.View
           className='overflow-hidden'
           style={titleStyle}

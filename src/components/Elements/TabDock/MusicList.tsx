@@ -95,7 +95,7 @@ export function MusicList({
               },
             }
           : {
-              fadeTop: true,
+              fadeEdges: true,
               ListFooterComponent: footer,
               contentContainerStyle: {
                 paddingHorizontal: 22,
