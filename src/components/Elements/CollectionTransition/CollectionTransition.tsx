@@ -38,6 +38,7 @@ type Artwork = {
   rect: Rect
   source: ImageSourcePropType
   radius: number
+  borderWidth?: number
 }
 type Transition = {
   token: number
@@ -74,7 +75,15 @@ type TransitionContextValue = {
     radius: number,
     node?: Measurable,
   ) => void
-  arrive: (key: string, source: ImageSourcePropType, node: Measurable) => void
+  arrive: (
+    key: string,
+    source: ImageSourcePropType,
+    node: Measurable,
+    appearance?: {
+      radius: number
+      borderWidth: number
+    },
+  ) => void
   cancel: (key: string) => void
 }
 
@@ -127,7 +136,7 @@ function ArtworkTransition({
       left: from.rect.x + (end.rect.x - from.rect.x) * value,
       top: from.rect.y + (end.rect.y - from.rect.y) * value,
       borderRadius: radius / scale,
-      borderWidth: (2 * value) / scale,
+      borderWidth: ((end.borderWidth ?? 2) * value) / scale,
       transform: [
         {
           scaleX,
@@ -279,7 +288,15 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
   }
 
   const arrive = useCallback(
-    (key: string, source: ImageSourcePropType, node: Measurable) => {
+    (
+      key: string,
+      source: ImageSourcePropType,
+      node: Measurable,
+      appearance?: {
+        radius: number
+        borderWidth: number
+      },
+    ) => {
       const flight = current.current
       const rootNode = root.current
       if (!flight || !rootNode || flight.to || collectionKey(flight.collection) !== key) return
@@ -290,7 +307,8 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
           to: {
             rect,
             source,
-            radius: Math.min(rect.width, rect.height) / 2,
+            radius: appearance?.radius ?? Math.min(rect.width, rect.height) / 2,
+            borderWidth: appearance?.borderWidth ?? 2,
           },
         }
         current.current = landed

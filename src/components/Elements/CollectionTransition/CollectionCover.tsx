@@ -1,0 +1,85 @@
+import { type ComponentRef, useEffect, useRef, useState } from 'react'
+import { Image, type ImageSourcePropType, View } from 'react-native'
+import {
+  PlaylistCover,
+  playlistCoverRadius,
+} from '@/components/Elements/RecentPlaylists/PlaylistCover'
+import { useCollectionTransition } from './CollectionTransition'
+
+export function CollectionCover({
+  collectionKey,
+  size,
+  artwork,
+  playlistArtworks,
+  circular = false,
+}: {
+  collectionKey: string
+  size: number
+  artwork?: ImageSourcePropType
+  playlistArtworks?: readonly ImageSourcePropType[]
+  circular?: boolean
+}) {
+  const { activeKey, arrive, cancel } = useCollectionTransition()
+  const transitioning = activeKey === collectionKey
+  const target = useRef<ComponentRef<typeof Image>>(null)
+  const [measured, setMeasured] = useState(false)
+  const source = playlistArtworks?.[0] ?? artwork
+  const radius = playlistArtworks ? playlistCoverRadius(size) : circular ? size / 2 : 14
+
+  useEffect(() => {
+    if (!transitioning || !measured) return
+    if (!source) {
+      cancel(collectionKey)
+      return
+    }
+    const frame = requestAnimationFrame(() => {
+      if (target.current)
+        arrive(collectionKey, source, target.current, {
+          radius,
+          borderWidth: 0,
+        })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [
+    transitioning,
+    measured,
+    source,
+    radius,
+    collectionKey,
+    arrive,
+    cancel,
+  ])
+
+  useEffect(
+    () => () => cancel(collectionKey),
+    [
+      cancel,
+      collectionKey,
+    ],
+  )
+
+  return (
+    <View onLayout={() => setMeasured(true)}>
+      {playlistArtworks ? (
+        <PlaylistCover
+          artworks={playlistArtworks}
+          size={size}
+          frontRef={target}
+          hideFront={transitioning}
+        />
+      ) : artwork ? (
+        <Image
+          ref={target}
+          source={artwork}
+          resizeMode='cover'
+          style={{
+            width: size,
+            height: size,
+            borderRadius: radius,
+            opacity: transitioning ? 0 : 1,
+          }}
+        />
+      ) : null}
+    </View>
+  )
+}

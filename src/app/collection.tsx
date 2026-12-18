@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { Image, Modal, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Modal, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
@@ -13,7 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
-import { PlaylistCover } from '@/components/Elements/RecentPlaylists/PlaylistCover'
+import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
 import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -26,6 +26,7 @@ import {
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
+import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const ACTION_HEIGHT = 40
 const ACTION_GAP = 12
@@ -42,8 +43,6 @@ const COLLECTION_LAYOUTS = [
     icon: 'list-outline',
   },
 ] as const
-
-type CollectionLayout = (typeof COLLECTION_LAYOUTS)[number]['key']
 
 export default function CollectionScreen() {
   const { kind, id } = useLocalSearchParams<{
@@ -69,7 +68,8 @@ export default function CollectionScreen() {
   const { width } = useWindowDimensions()
   const coverSize = Math.min(230, width - insets.left - insets.right - 80)
   const [menu, setMenu] = useState<'options' | 'download' | null>(null)
-  const [layout, setLayout] = useState<CollectionLayout>('wheel')
+  const layout = useViewPreferences((state) => state.collectionLayout)
+  const setLayout = useViewPreferences((state) => state.setCollectionLayout)
   const [focusRequest, setFocusRequest] = useState<{
     index: number
   }>()
@@ -353,22 +353,15 @@ export default function CollectionScreen() {
                 onPlay: playTrack,
                 header: (
                   <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
-                    {playlist ? (
-                      <PlaylistCover
-                        artworks={tracks.slice(0, 3).map((track) => track.artwork)}
-                        size={coverSize}
-                      />
-                    ) : artwork ? (
-                      <Image
-                        source={artwork}
-                        resizeMode='cover'
-                        style={{
-                          width: coverSize,
-                          height: coverSize,
-                          borderRadius: artist ? coverSize / 2 : 14,
-                        }}
-                      />
-                    ) : null}
+                    <CollectionCover
+                      collectionKey={`${kind}:${id}`}
+                      size={coverSize}
+                      artwork={artwork}
+                      playlistArtworks={
+                        playlist ? tracks.slice(0, 3).map((track) => track.artwork) : undefined
+                      }
+                      circular={!!artist}
+                    />
                     <View className='self-stretch gap-[5px]'>{metadata}</View>
                     {actions}
                   </View>

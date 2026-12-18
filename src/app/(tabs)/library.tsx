@@ -10,6 +10,7 @@ import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlaylistStore } from '@/store/playlists'
+import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const SECTIONS = [
   {
@@ -35,8 +36,6 @@ const SECTIONS = [
 ] as const
 
 type Section = (typeof SECTIONS)[number]['key']
-type LayoutSection = 'playlists' | 'albums'
-type LibraryLayout = 'grid' | 'list'
 
 const LAYOUTS = [
   {
@@ -53,10 +52,8 @@ const LAYOUTS = [
 
 export default function LibraryScreen() {
   const [section, setSection] = useState<Section>('playlists')
-  const [layouts, setLayouts] = useState<Record<LayoutSection, LibraryLayout>>({
-    playlists: 'list',
-    albums: 'list',
-  })
+  const layouts = useViewPreferences((state) => state.libraryLayouts)
+  const setLayout = useViewPreferences((state) => state.setLibraryLayout)
   const [optionsVisible, setOptionsVisible] = useState(false)
   const playlists = usePlaylistStore((state) => state.playlists)
   const { width } = useWindowDimensions()
@@ -67,10 +64,7 @@ export default function LibraryScreen() {
   const columns = Math.max(2, Math.floor((availableWidth + 12) / 170))
   const gridSize = isGrid ? Math.floor((availableWidth - (columns - 1) * 12) / columns) : undefined
   function selectLayout(target: LayoutSection, layout: LibraryLayout) {
-    setLayouts((current) => ({
-      ...current,
-      [target]: layout,
-    }))
+    setLayout(target, layout)
     setOptionsVisible(false)
   }
 
