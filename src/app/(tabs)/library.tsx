@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
@@ -63,6 +63,24 @@ export default function LibraryScreen() {
   const setLayout = useViewPreferences((state) => state.setLibraryLayout)
   const songLayout = useViewPreferences((state) => state.librarySongLayout)
   const setSongLayout = useViewPreferences((state) => state.setLibrarySongLayout)
+  const [wheelRequested, setWheelRequested] = useState(false)
+  const wheelVisible = section === 'songs' && songLayout === 'wheel'
+  // Prepare the wheel during idle time even when another library section is open.
+  useEffect(() => {
+    if (songLayout !== 'wheel' || wheelRequested) return
+    if (wheelVisible) {
+      setWheelRequested(true)
+      return
+    }
+    const idle = requestIdleCallback(() => setWheelRequested(true), {
+      timeout: 250,
+    })
+    return () => cancelIdleCallback(idle)
+  }, [
+    songLayout,
+    wheelRequested,
+    wheelVisible,
+  ])
   const [optionsVisible, setOptionsVisible] = useState(false)
   const librarySorts = useViewPreferences((state) => state.librarySorts)
   const setLibrarySort = useViewPreferences((state) => state.setLibrarySort)
@@ -213,70 +231,85 @@ export default function LibraryScreen() {
           )
         })}
       </ScrollView>
-      {section === 'songs' ? (
-        songLayout === 'wheel' ? (
-          <TabTrackWheel tracks={sortedSongs} />
+      <View className='flex-1 relative'>
+        {section === 'songs' ? (
+          songLayout === 'list' && <MusicList items={sortedSongs} />
         ) : (
-          <MusicList items={sortedSongs} />
-        )
-      ) : (
-        <TabScrollView key={`${section}-${isGrid}`} fadeEdges contentContainerClassName='px-[22px]'>
-          {section === 'playlists' && (
-            <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
-              {sortedPlaylists.map((playlist) => {
-                const tracks = getPlaylistTracks(playlist)
-                return (
-                  <CollectionRow
-                    key={playlist.id}
-                    collection={{
-                      kind: 'playlist',
-                      id: playlist.id,
-                    }}
-                    title={playlist.title}
-                    subtitle={`${tracks.length} ${tracks.length === 1 ? 'canción' : 'canciones'}`}
-                    playlistArtworks={tracks.slice(0, 3).map((track) => track.artwork)}
-                    gridSize={gridSize}
-                  />
-                )
-              })}
-            </View>
-          )}
-          {section === 'artists' &&
-            sortedArtists.map((artist) => (
-              <CollectionRow
-                key={artist.id}
-                collection={{
-                  kind: 'artist',
-                  id: artist.id,
-                }}
-                title={artist.name}
-                subtitle={`${artist.albumIds.length} lanzamientos`}
-                artwork={artist.artwork}
-              />
-            ))}
-          {section === 'albums' && (
-            <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
-              {sortedAlbums.map((album) => (
-                <AlbumRow key={album.id} album={album} gridSize={gridSize} />
-              ))}
-            </View>
-          )}
-          {section === 'downloads' && (
-            <View className='items-center gap-[12px] pt-[60px] px-[20px]'>
-              <View
-                className='w-[70px] h-[70px] rounded-full items-center justify-center'
-                style={GlossyStyles.surface}
-              >
-                <Ionicons name='arrow-down' size={34} color={Colors.muted} />
+          <TabScrollView
+            key={`${section}-${isGrid}`}
+            fadeEdges
+            contentContainerClassName='px-[22px]'
+          >
+            {section === 'playlists' && (
+              <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
+                {sortedPlaylists.map((playlist) => {
+                  const tracks = getPlaylistTracks(playlist)
+                  return (
+                    <CollectionRow
+                      key={playlist.id}
+                      collection={{
+                        kind: 'playlist',
+                        id: playlist.id,
+                      }}
+                      title={playlist.title}
+                      subtitle={`${tracks.length} ${tracks.length === 1 ? 'canción' : 'canciones'}`}
+                      playlistArtworks={tracks.slice(0, 3).map((track) => track.artwork)}
+                      gridSize={gridSize}
+                    />
+                  )
+                })}
               </View>
-              <Text className='font-inter-semibold text-[18px] text-primary'>Sin descargas</Text>
-              <Text className='font-inter-regular text-[13px] text-muted text-center'>
-                Las canciones descargadas aparecerán aquí.
-              </Text>
-            </View>
-          )}
-        </TabScrollView>
-      )}
+            )}
+            {section === 'artists' &&
+              sortedArtists.map((artist) => (
+                <CollectionRow
+                  key={artist.id}
+                  collection={{
+                    kind: 'artist',
+                    id: artist.id,
+                  }}
+                  title={artist.name}
+                  subtitle={`${artist.albumIds.length} lanzamientos`}
+                  artwork={artist.artwork}
+                />
+              ))}
+            {section === 'albums' && (
+              <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
+                {sortedAlbums.map((album) => (
+                  <AlbumRow key={album.id} album={album} gridSize={gridSize} />
+                ))}
+              </View>
+            )}
+            {section === 'downloads' && (
+              <View className='items-center gap-[12px] pt-[60px] px-[20px]'>
+                <View
+                  className='w-[70px] h-[70px] rounded-full items-center justify-center'
+                  style={GlossyStyles.surface}
+                >
+                  <Ionicons name='arrow-down' size={34} color={Colors.muted} />
+                </View>
+                <Text className='font-inter-semibold text-[18px] text-primary'>Sin descargas</Text>
+                <Text className='font-inter-regular text-[13px] text-muted text-center'>
+                  Las canciones descargadas aparecerán aquí.
+                </Text>
+              </View>
+            )}
+          </TabScrollView>
+        )}
+        {songLayout === 'wheel' && (wheelRequested || wheelVisible) && (
+          <View
+            className='absolute inset-0'
+            style={{
+              opacity: wheelVisible ? 1 : 0,
+            }}
+            pointerEvents={wheelVisible ? 'auto' : 'none'}
+            accessibilityElementsHidden={!wheelVisible}
+            importantForAccessibility={wheelVisible ? 'auto' : 'no-hide-descendants'}
+          >
+            <TabTrackWheel tracks={sortedSongs} active={wheelVisible} />
+          </View>
+        )}
+      </View>
       <OptionsMenu
         visible={optionsVisible}
         onClose={closeOptions}

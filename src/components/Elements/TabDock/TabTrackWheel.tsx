@@ -7,7 +7,7 @@ import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { usePlayerStore } from '@/store/player'
 import { DOCK_BOTTOM, DOCK_GAP, PLAYER_HEIGHT, TAB_HEIGHT, useTabDock } from './DockContext'
 
-export function TabTrackWheel({ tracks }: { tracks: PlayerTrack[] }) {
+export function TabTrackWheel({ tracks, active }: { tracks: PlayerTrack[]; active: boolean }) {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()
   const queue = usePlayerStore((state) => state.queue)
@@ -28,8 +28,9 @@ export function TabTrackWheel({ tracks }: { tracks: PlayerTrack[] }) {
 
   useFocusEffect(
     useCallback(() => {
-      compact.value = 0
+      if (active) compact.value = 0
     }, [
+      active,
       compact,
     ]),
   )
@@ -60,6 +61,7 @@ export function TabTrackWheel({ tracks }: { tracks: PlayerTrack[] }) {
       {tracks.length > 0 ? (
         <TrackWheel
           tracks={tracks}
+          active={active}
           initialIndex={initialIndex}
           playingTrackId={isPlaying ? currentTrack?.id : undefined}
           onPlay={playTrack}
