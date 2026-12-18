@@ -1,11 +1,11 @@
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
 import { memo } from 'react'
 import { Text, View } from 'react-native'
 import { Pressable } from '@/components/Elements/Pressable'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { usePlayerSheet } from '@/components/Elements/Player/PlayerSheet'
 import { usePlayerStore } from '@/store/player'
 
 export const MiniPlayer = memo(function MiniPlayer({
@@ -17,6 +17,7 @@ export const MiniPlayer = memo(function MiniPlayer({
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const next = usePlayerStore((state) => state.next)
+  const openPlayer = usePlayerSheet()
 
   if (!track) return null
 
@@ -29,7 +30,7 @@ export const MiniPlayer = memo(function MiniPlayer({
         className='flex-1 flex-row items-center gap-[9px] min-w-0'
         accessibilityRole='button'
         accessibilityLabel={`Abrir reproductor, ${track.title}, ${track.artist}`}
-        onPress={() => router.push('/player')}
+        onPress={openPlayer}
       >
         <Artwork
           source={track.artwork}

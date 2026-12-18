@@ -2,6 +2,7 @@ import { BottomSheetModalProvider } from '@gorhom/bottom-sheet'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { PlayerSheetProvider } from '@/components/Elements/Player/PlayerSheet'
 import { queryClient } from '@/lib/qc'
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
@@ -13,7 +14,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     >
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
-          <BottomSheetModalProvider>{children}</BottomSheetModalProvider>
+          <BottomSheetModalProvider>
+            <PlayerSheetProvider>{children}</PlayerSheetProvider>
+          </BottomSheetModalProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

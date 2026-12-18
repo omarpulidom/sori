@@ -1,0 +1,241 @@
+import { useCallback, useEffect, useState } from 'react'
+import { type AccessibilityValue, StyleSheet, Text, View } from 'react-native'
+import {
+  GestureDetector,
+  useExclusiveGestures,
+  usePanGesture,
+  useTapGesture,
+} from 'react-native-gesture-handler'
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import { Colors } from '@/components/colors'
+import { usePlayerStore } from '@/store/player'
+
+function formatTime(milliseconds: number) {
+  const seconds = Math.floor(Math.max(0, milliseconds) / 1000)
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+function PlayerSlider({
+  value,
+  maximum,
+  accessibilityLabel,
+  accessibilityValue,
+  accessibilityStep,
+  onChange,
+  onPreview,
+  previewStep = 1,
+}: {
+  value: number
+  maximum: number
+  accessibilityLabel: string
+  accessibilityValue: AccessibilityValue
+  accessibilityStep: number
+  onChange: (value: number) => void
+  onPreview?: (value: number | null) => void
+  previewStep?: number
+}) {
+  const fraction = maximum > 0 ? Math.max(0, Math.min(1, value / maximum)) : 0
+  const progress = useSharedValue(fraction)
+  const width = useSharedValue(0)
+  const displayedStep = useSharedValue(Math.floor(value / previewStep))
+
+  useEffect(() => {
+    progress.value = fraction
+    displayedStep.value = Math.floor(value / previewStep)
+  }, [
+    displayedStep,
+    fraction,
+    value,
+    previewStep,
+    progress,
+  ])
+
+  const commit = useCallback(
+    (nextValue: number) => {
+      onChange(Math.max(0, Math.min(maximum, nextValue)))
+      onPreview?.(null)
+    },
+    [
+      maximum,
+      onChange,
+      onPreview,
+    ],
+  )
+
+  const update = useCallback(
+    (x: number) => {
+      'worklet'
+      if (width.value <= 0) return
+      progress.value = Math.max(0, Math.min(1, x / width.value))
+      const nextValue = progress.value * maximum
+      const step = Math.floor(nextValue / previewStep)
+      if (onPreview && step !== displayedStep.value) {
+        displayedStep.value = step
+        scheduleOnRN(onPreview, nextValue)
+      }
+    },
+    [
+      displayedStep,
+      maximum,
+      onPreview,
+      previewStep,
+      progress,
+      width,
+    ],
+  )
+
+  const pan = usePanGesture({
+    enabled: maximum > 0,
+    activeOffsetX: [
+      -5,
+      5,
+    ],
+    failOffsetY: [
+      -12,
+      12,
+    ],
+    maxPointers: 1,
+    onActivate: (event) => update(event.x),
+    onUpdate: (event) => update(event.x),
+    onDeactivate: (event) => {
+      if (event.canceled) {
+        progress.value = fraction
+        displayedStep.value = Math.floor(value / previewStep)
+        if (onPreview) scheduleOnRN(onPreview, null)
+        return
+      }
+      scheduleOnRN(commit, progress.value * maximum)
+    },
+  })
+  const tap = useTapGesture({
+    enabled: maximum > 0,
+    onDeactivate: (event) => {
+      if (event.canceled) return
+      update(event.x)
+      scheduleOnRN(commit, progress.value * maximum)
+    },
+  })
+  const gesture = useExclusiveGestures(pan, tap)
+
+  const fillStyle = useAnimatedStyle(() => ({
+    width: width.value * progress.value,
+  }))
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: width.value * progress.value,
+      },
+    ],
+  }))
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        style={styles.touchArea}
+        onLayout={(event) => {
+          width.value = event.nativeEvent.layout.width
+        }}
+        accessible
+        accessibilityRole='adjustable'
+        accessibilityLabel={accessibilityLabel}
+        accessibilityValue={accessibilityValue}
+        accessibilityActions={[
+          {
+            name: 'increment',
+          },
+          {
+            name: 'decrement',
+          },
+        ]}
+        onAccessibilityAction={(event) => {
+          const direction = event.nativeEvent.actionName === 'increment' ? 1 : -1
+          commit(value + direction * accessibilityStep)
+        }}
+      >
+        <View style={styles.track}>
+          <Animated.View
+            style={[
+              styles.fill,
+              fillStyle,
+            ]}
+          />
+        </View>
+        <Animated.View
+          style={[
+            styles.thumb,
+            thumbStyle,
+          ]}
+        />
+      </View>
+    </GestureDetector>
+  )
+}
+
+export function PlayerProgress({ track }: { track: PlayerTrack }) {
+  const positionMs = usePlayerStore((state) => state.positionMs)
+  const seek = usePlayerStore((state) => state.seek)
+  const durationMs = track.durationMs
+  const [previewMs, setPreviewMs] = useState<number | null>(null)
+  const seekTrack = useCallback(
+    (milliseconds: number) => seek(track.id, milliseconds),
+    [
+      seek,
+      track.id,
+    ],
+  )
+
+  return (
+    <View className='self-stretch'>
+      <PlayerSlider
+        value={positionMs}
+        maximum={durationMs}
+        accessibilityLabel='Posición de reproducción'
+        accessibilityValue={{
+          min: 0,
+          max: Math.floor(durationMs / 1000),
+          now: Math.floor(positionMs / 1000),
+          text: `${formatTime(positionMs)} de ${formatTime(durationMs)}`,
+        }}
+        accessibilityStep={10000}
+        onChange={seekTrack}
+        onPreview={setPreviewMs}
+        previewStep={1000}
+      />
+      <View className='flex-row justify-between'>
+        <Text className='font-inter-regular text-[12px] text-muted'>
+          {formatTime(previewMs ?? positionMs)}
+        </Text>
+        <Text className='font-inter-regular text-[12px] text-muted'>{formatTime(durationMs)}</Text>
+      </View>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  touchArea: {
+    height: 28,
+    marginHorizontal: 6,
+    justifyContent: 'center',
+  },
+  track: {
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+    backgroundColor: Colors.border,
+  },
+  fill: {
+    height: '100%',
+    borderRadius: 2,
+    backgroundColor: Colors.primary,
+  },
+  thumb: {
+    position: 'absolute',
+    left: -6,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: Colors.primary,
+  },
+})

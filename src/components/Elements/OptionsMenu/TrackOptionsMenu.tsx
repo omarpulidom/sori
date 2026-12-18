@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { getPlaylistTracks, type PlayerTrack } from '@/assets/mock/playerTracks'
+import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackLibrary } from '@/store/trackLibrary'
@@ -23,11 +24,13 @@ function TrackOptions({
   source,
   onChoosePlaylist,
   onClose,
+  onNavigate,
 }: {
   track: PlayerTrack
   source?: TrackMenuSource
   onChoosePlaylist: () => void
   onClose: () => void
+  onNavigate?: (collection: Collection) => void
 }) {
   const albumInLibrary = useAlbumLibrary((state) => state.addedAtById[track.albumId] !== undefined)
   const inLibrary = useTrackLibrary((state) => state.membershipById[track.id] ?? albumInLibrary)
@@ -54,13 +57,16 @@ function TrackOptions({
 
   function goToCollection(kind: 'album' | 'artist', id: string) {
     onClose()
-    router.push({
-      pathname: '/collection',
-      params: {
-        kind,
-        id,
-      },
-    })
+    const collection = {
+      kind,
+      id,
+    }
+    if (onNavigate) onNavigate(collection)
+    else
+      router.push({
+        pathname: '/collection',
+        params: collection,
+      })
   }
 
   return (
@@ -146,10 +152,12 @@ export function TrackOptionsMenu({
   track,
   source,
   onClose,
+  onNavigate,
 }: {
   track?: PlayerTrack
   source?: TrackMenuSource
   onClose: () => void
+  onNavigate?: (collection: Collection) => void
 }) {
   const [choosingPlaylist, setChoosingPlaylist] = useState(false)
   const { height } = useWindowDimensions()
@@ -194,6 +202,7 @@ export function TrackOptionsMenu({
               source={source}
               onChoosePlaylist={() => setChoosingPlaylist(true)}
               onClose={onClose}
+              onNavigate={onNavigate}
             />
           </ScrollView>
         ))}
