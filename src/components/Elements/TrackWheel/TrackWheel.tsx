@@ -11,8 +11,15 @@ import {
   useRef,
   useState,
 } from 'react'
-import { type AccessibilityActionEvent, Text, View } from 'react-native'
+import {
+  type AccessibilityActionEvent,
+  ActivityIndicator,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { GestureDetector } from 'react-native-gesture-handler'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, {
   Extrapolation,
   interpolate,
@@ -79,6 +86,7 @@ type WheelRowProps = {
   position: SharedValue<number>
   artworkRef?: RefObject<ComponentRef<typeof View> | null>
   hideArtwork: boolean
+  onLayout?: () => void
 }
 
 const WheelRow = memo(function WheelRow({
@@ -88,6 +96,7 @@ const WheelRow = memo(function WheelRow({
   position,
   artworkRef,
   hideArtwork,
+  onLayout,
 }: WheelRowProps) {
   const artworkSize = wheelArtworkSize(metrics.rowHeight)
   // Rows outside the curve publish a constant distance. Their animated style
@@ -117,12 +126,14 @@ const WheelRow = memo(function WheelRow({
       accessibilityElementsHidden
       importantForAccessibility='no-hide-descendants'
       className='absolute flex-row items-center gap-[14px]'
+      onLayout={onLayout}
       style={[
         {
-          top: (metrics.height - metrics.rowHeight) / 2,
+          top: '50%',
+          marginTop: -metrics.rowHeight / 2,
           left: WHEEL_MARGIN,
+          right: WHEEL_MARGIN + WHEEL_OPTIONS_WIDTH,
           height: metrics.rowHeight,
-          width: metrics.width - WHEEL_MARGIN * 2 - WHEEL_OPTIONS_WIDTH,
           transformOrigin: 'left center',
         },
         rowStyle,
@@ -171,6 +182,24 @@ const WheelRow = memo(function WheelRow({
   )
 })
 
+const INITIAL_ROWS = 9
+const ROW_BATCH_SIZE = 8
+
+function prioritizedRows(count: number, center: number) {
+  return Array.from(
+    {
+      length: count,
+    },
+    (_, index) => index,
+  ).sort((a, b) => Math.abs(a - center) - Math.abs(b - center))
+}
+
+type RowBatch = {
+  indices: number[]
+  marker: number
+  revision: number
+}
+
 const WheelRows = memo(function WheelRows({
   tracks,
   keys,
@@ -179,6 +208,8 @@ const WheelRows = memo(function WheelRows({
   transitionIndex,
   targetArtwork,
   transitioning,
+  onInitialReady,
+  onPrepared,
 }: {
   tracks: PlayerTrack[]
   keys: string[]
@@ -187,16 +218,115 @@ const WheelRows = memo(function WheelRows({
   transitionIndex: number
   targetArtwork: RefObject<ComponentRef<typeof View> | null>
   transitioning: boolean
+  onInitialReady: () => void
+  onPrepared: () => void
 }) {
-  return tracks.map((track, index) => (
+  const order = useMemo(
+    () => prioritizedRows(tracks.length, transitionIndex),
+    [
+      tracks.length,
+      transitionIndex,
+    ],
+  )
+  const [batch, setBatch] = useState<RowBatch>(() => {
+    const indices = order.slice(0, INITIAL_ROWS)
+    return {
+      indices,
+      marker: indices.at(-1) ?? -1,
+      revision: 0,
+    }
+  })
+  const [confirmedRevision, setConfirmedRevision] = useState(-1)
+
+  // A prefetched screen may receive a new initial song before it is opened.
+  // Keep its prepared rows and add the new focal neighborhood immediately.
+  useLayoutEffect(() => {
+    setBatch((previous) => {
+      const initial = order
+        .slice(0, INITIAL_ROWS)
+        .filter((index) => !previous.indices.includes(index))
+      if (!initial.length) return previous
+      return {
+        indices: [
+          ...previous.indices,
+          ...initial,
+        ],
+        marker: initial[initial.length - 1],
+        revision: previous.revision + 1,
+      }
+    })
+  }, [
+    order,
+  ])
+
+  const confirmBatch = useCallback(() => {
+    setConfirmedRevision((previous) => Math.max(previous, batch.revision))
+  }, [
+    batch.revision,
+  ])
+
+  useEffect(() => {
+    if (confirmedRevision !== batch.revision) return
+    onInitialReady()
+    if (batch.indices.length >= tracks.length) {
+      onPrepared()
+      return
+    }
+    // Let the first native layout paint, then prepare another small batch.
+    // The next batch is not requested until its predecessor is laid out.
+    if (transitioning) return
+    const idle = requestIdleCallback(
+      () => {
+        setBatch((previous) => {
+          if (previous.revision !== batch.revision) return previous
+          const existing = new Set(previous.indices)
+          const additions = order.filter((index) => !existing.has(index)).slice(0, ROW_BATCH_SIZE)
+          if (!additions.length) return previous
+          return {
+            indices: [
+              ...previous.indices,
+              ...additions,
+            ],
+            marker: additions[additions.length - 1],
+            revision: previous.revision + 1,
+          }
+        })
+      },
+      {
+        timeout: 120,
+      },
+    )
+    return () => cancelIdleCallback(idle)
+  }, [
+    batch,
+    confirmedRevision,
+    order,
+    tracks.length,
+    transitioning,
+    onInitialReady,
+    onPrepared,
+  ])
+
+  const indices = useMemo(
+    () =>
+      [
+        ...batch.indices,
+      ].sort((a, b) => a - b),
+    [
+      batch.indices,
+    ],
+  )
+
+  return indices.map((index) => (
     <WheelRow
       key={keys[index]}
-      track={track}
+      track={tracks[index]}
       index={index}
       metrics={metrics}
       position={position}
       artworkRef={index === transitionIndex ? targetArtwork : undefined}
       hideArtwork={transitioning && index === transitionIndex}
+      onLayout={index === batch.marker ? confirmBatch : undefined}
     />
   ))
 })
@@ -222,21 +352,45 @@ export function TrackWheel({
   playingTrackId?: string
   onPlay: (index: number) => void
 }) {
-  const [startIndex] = useState(() => wheelIndex(initialIndex, tracks.length))
+  const isFocused = useIsFocused()
+  const hasBeenFocused = useRef(isFocused)
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const [startIndex, setStartIndex] = useState(() => wheelIndex(initialIndex, tracks.length))
   const internalPosition = useSharedValue(startIndex)
   const position = externalScrollPosition ?? internalPosition
   const [viewport, setViewport] = useState({
     width: 0,
     height: 0,
   })
-  const [ready, setReady] = useState(false)
+  const [firstBatchKey, setFirstBatchKey] = useState<string | null>(null)
+  const [preparedKey, setPreparedKey] = useState<string | null>(null)
   const [selectedIndex, setSelectedIndex] = useState(startIndex)
   const [menuKey, setMenuKey] = useState<string | null>(null)
-  const isFocused = useIsFocused()
   const keys = useMemo(
     () => trackKeys(tracks),
     [
       tracks,
+    ],
+  )
+  const sequenceKey = useMemo(
+    () => JSON.stringify(keys),
+    [
+      keys,
+    ],
+  )
+  const initialReady = firstBatchKey === sequenceKey
+  const ready = preparedKey === sequenceKey && viewport.width > 0 && viewport.height > 0
+  const onInitialReady = useCallback(
+    () => setFirstBatchKey(sequenceKey),
+    [
+      sequenceKey,
+    ],
+  )
+  const onPrepared = useCallback(
+    () => setPreparedKey(sequenceKey),
+    [
+      sequenceKey,
     ],
   )
   const previousKeys = useRef(keys)
@@ -248,14 +402,27 @@ export function TrackWheel({
 
   const metrics = useMemo<WheelMetrics>(
     () => ({
-      ...viewport,
-      rowHeight: Math.round(Math.min(156, Math.max(128, viewport.width * 0.36))),
+      width: viewport.width || Math.min(540, windowWidth - insets.left - insets.right),
+      height: viewport.height || windowHeight,
+      rowHeight: Math.round(
+        Math.min(
+          156,
+          Math.max(
+            128,
+            (viewport.width || Math.min(540, windowWidth - insets.left - insets.right)) * 0.36,
+          ),
+        ),
+      ),
     }),
     [
       viewport,
+      windowWidth,
+      windowHeight,
+      insets.left,
+      insets.right,
     ],
   )
-  const measured = metrics.width > 0 && metrics.height > 0
+  const measured = viewport.width > 0 && viewport.height > 0
   const artworkSize = wheelArtworkSize(metrics.rowHeight)
   const fadeHeight = Math.min(metrics.rowHeight * 0.42, metrics.height * 0.12)
   const verticalPadding = Math.max(0, (metrics.height - metrics.rowHeight) / 2)
@@ -327,6 +494,24 @@ export function TrackWheel({
     onOptions: openOptions,
   })
 
+  // Expo Router may prepare this screen while the current track is still
+  // changing. Adopt the current initial index until its first actual focus.
+  useLayoutEffect(() => {
+    if (hasBeenFocused.current) return
+    const nextIndex = wheelIndex(initialIndex, tracks.length)
+    if (nextIndex !== startIndex) {
+      setStartIndex(nextIndex)
+      focus(nextIndex, false)
+    }
+    if (isFocused) hasBeenFocused.current = true
+  }, [
+    initialIndex,
+    tracks.length,
+    startIndex,
+    isFocused,
+    focus,
+  ])
+
   const summaryStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       position.value,
@@ -388,7 +573,8 @@ export function TrackWheel({
   ])
 
   useEffect(() => {
-    if (!transitioning || !ready || !collectionKey || !tracks[startIndex]) return
+    if (!transitioning || !initialReady || !measured || !collectionKey || !tracks[startIndex])
+      return
     let secondFrame = 0
     const firstFrame = requestAnimationFrame(() => {
       secondFrame = requestAnimationFrame(() => {
@@ -402,22 +588,22 @@ export function TrackWheel({
     }
   }, [
     transitioning,
-    ready,
+    initialReady,
+    measured,
     collectionKey,
     tracks,
     startIndex,
     arrive,
   ])
 
-  useEffect(
-    () => () => {
-      if (collectionKey) cancel(collectionKey)
-    },
-    [
-      collectionKey,
-      cancel,
-    ],
-  )
+  useEffect(() => {
+    if (!transitioning || !collectionKey) return
+    return () => cancel(collectionKey)
+  }, [
+    transitioning,
+    collectionKey,
+    cancel,
+  ])
 
   useEffect(() => {
     const sources = new Map<PlayerTrack['artwork'], number>()
@@ -483,8 +669,8 @@ export function TrackWheel({
     >
       <GestureDetector gesture={gesture}>
         <View className='flex-1' collapsable={false}>
-          {measured && tracks.length > 0 && (
-            <View className='absolute inset-0' pointerEvents='none' onLayout={() => setReady(true)}>
+          {tracks.length > 0 && (
+            <View className='absolute inset-0' pointerEvents='none'>
               <View
                 className='absolute rounded-full bg-elevated'
                 style={[
@@ -492,12 +678,14 @@ export function TrackWheel({
                   {
                     left: WHEEL_MARGIN + artworkSize / 2,
                     right: WHEEL_MARGIN,
-                    top: (metrics.height - artworkSize * 0.8) / 2,
+                    top: '50%',
+                    marginTop: -(artworkSize * 0.8) / 2,
                     height: artworkSize * 0.8,
                   },
                 ]}
               />
               <WheelRows
+                key={sequenceKey}
                 tracks={tracks}
                 keys={keys}
                 metrics={metrics}
@@ -505,6 +693,8 @@ export function TrackWheel({
                 transitionIndex={startIndex}
                 targetArtwork={targetArtwork}
                 transitioning={transitioning}
+                onInitialReady={onInitialReady}
+                onPrepared={onPrepared}
               />
               <View
                 className='absolute rounded-full bg-surface items-center justify-center'
@@ -512,19 +702,25 @@ export function TrackWheel({
                   GlossyStyles.button,
                   {
                     right: WHEEL_MARGIN + (WHEEL_OPTIONS_WIDTH - TRACK_ACTION_WIDTH) / 2,
-                    top: (metrics.height - TRACK_ACTION_HEIGHT) / 2,
+                    top: '50%',
+                    marginTop: -TRACK_ACTION_HEIGHT / 2,
                     width: TRACK_ACTION_WIDTH,
                     height: TRACK_ACTION_HEIGHT,
                   },
                 ]}
               >
-                <Ionicons name='ellipsis-horizontal' size={21} color={Colors.primary} />
+                {initialReady && preparedKey !== sequenceKey && isFocused ? (
+                  <ActivityIndicator size='small' color={Colors.muted} />
+                ) : (
+                  <Ionicons name='ellipsis-horizontal' size={21} color={Colors.primary} />
+                )}
               </View>
               <Animated.View
                 className='absolute inset-x-[24px]'
                 style={[
                   {
-                    top: metrics.height / 2 + metrics.rowHeight / 2 + 8,
+                    top: '50%',
+                    marginTop: metrics.rowHeight / 2 + 8,
                   },
                   summaryStyle,
                 ]}
@@ -553,7 +749,8 @@ export function TrackWheel({
               pointerEvents='box-none'
               style={{
                 position: 'absolute',
-                top: (metrics.height - metrics.rowHeight) / 2,
+                top: '50%',
+                marginTop: -metrics.rowHeight / 2,
                 left: WHEEL_MARGIN,
                 right: WHEEL_MARGIN + WHEEL_OPTIONS_WIDTH,
                 height: metrics.rowHeight,
@@ -584,7 +781,8 @@ export function TrackWheel({
               style={{
                 position: 'absolute',
                 right: WHEEL_MARGIN + (WHEEL_OPTIONS_WIDTH - TRACK_ACTION_WIDTH) / 2,
-                top: (metrics.height - TRACK_ACTION_HEIGHT) / 2,
+                top: '50%',
+                marginTop: -TRACK_ACTION_HEIGHT / 2,
                 width: TRACK_ACTION_WIDTH,
                 height: TRACK_ACTION_HEIGHT,
               }}

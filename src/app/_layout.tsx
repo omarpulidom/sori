@@ -42,6 +42,11 @@ export default function RootLayout() {
           <Stack.Screen name='(tabs)' />
           <Stack.Screen
             name='collection'
+            dangerouslySingular={(_, params) =>
+              params.kind === 'artist' && params.view === 'songs' && typeof params.id === 'string'
+                ? `artist-songs:${params.id}`
+                : undefined
+            }
             options={{
               animation: 'fade',
               animationDuration: 120,

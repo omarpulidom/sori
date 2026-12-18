@@ -1,6 +1,6 @@
 import { Pressable as GesturePressable } from '@/components/Elements/Pressable'
 import { Ionicons } from '@expo/vector-icons'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
 import { Modal, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
@@ -64,6 +64,40 @@ export default function CollectionScreen() {
   const preferredLayout = useViewPreferences((state) => state.collectionLayout)
   const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
   const layout = artistDetail ? 'list' : artistSongs ? artistSongLayout : preferredLayout
+  const artistId = artist?.id
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!artistDetail || !artistId || artistSongLayout !== 'wheel') return
+      // Prepare the likely next destination without blocking the profile's entry transition.
+      let idle = 0
+      const timer = setTimeout(() => {
+        idle = requestIdleCallback(
+          () => {
+            router.prefetch({
+              pathname: '/collection',
+              params: {
+                kind: 'artist',
+                id: artistId,
+                view: 'songs',
+              },
+            })
+          },
+          {
+            timeout: 250,
+          },
+        )
+      }, 160)
+      return () => {
+        clearTimeout(timer)
+        if (idle) cancelIdleCallback(idle)
+      }
+    }, [
+      artistDetail,
+      artistId,
+      artistSongLayout,
+    ]),
+  )
   const setLayout = useViewPreferences((state) => state.setCollectionLayout)
   const setArtistSongLayout = useViewPreferences((state) => state.setArtistSongLayout)
   const [focusRequest, setFocusRequest] = useState<{

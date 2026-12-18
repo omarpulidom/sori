@@ -8,10 +8,19 @@ import {
   View,
 } from 'react-native'
 
+const pendingPrefetches = new Map<string, Promise<boolean>>()
+
 export function preloadArtwork(source: ImageSourcePropType) {
   if (typeof source !== 'number') return Promise.resolve(false)
   const uri = Image.resolveAssetSource(source)?.uri
-  return uri ? ExpoImage.prefetch(uri, 'memory-disk').catch(() => false) : Promise.resolve(false)
+  if (!uri) return Promise.resolve(false)
+  const pending = pendingPrefetches.get(uri)
+  if (pending) return pending
+  const request = ExpoImage.prefetch(uri, 'memory-disk')
+    .catch(() => false)
+    .finally(() => pendingPrefetches.delete(uri))
+  pendingPrefetches.set(uri, request)
+  return request
 }
 
 function nativeSource(source: ImageSourcePropType): ImageProps['source'] {
