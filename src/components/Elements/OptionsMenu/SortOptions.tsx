@@ -1,0 +1,70 @@
+import { Ionicons } from '@expo/vector-icons'
+import { Text } from 'react-native'
+import { Colors } from '@/components/colors'
+import {
+  isAlphabeticalSort,
+  SORT_CRITERIA,
+  type SortCriterion,
+  type SortPreference,
+  type SortSection,
+} from '@/lib/musicSorting'
+import { MenuAction } from './OptionsMenu'
+
+const LABELS: Record<SortCriterion, string> = {
+  title: 'Título',
+  name: 'Nombre',
+  addedAt: 'Fecha de adición',
+  artist: 'Artista',
+  year: 'Año',
+  lastPlayedAt: 'Última reproducción',
+  updatedAt: 'Fecha de actualización',
+}
+
+export function SortOptions({
+  section,
+  preference,
+  onSelect,
+}: {
+  section: SortSection
+  preference?: SortPreference
+  onSelect: (criterion: SortCriterion) => void
+}) {
+  return (
+    <>
+      <Text className='font-inter-medium text-[11px] text-muted px-[12px] pt-[6px]'>
+        Ordenar por
+      </Text>
+      {SORT_CRITERIA[section].map((criterion) => {
+        const selected = preference?.criterion === criterion
+        const alphabetical = isAlphabeticalSort(criterion)
+        return (
+          <MenuAction
+            key={criterion}
+            label={LABELS[criterion]}
+            selected={selected}
+            accessibilityLabel={
+              selected
+                ? `${LABELS[criterion]}, ${preference.direction === 'asc' ? 'ascendente' : 'descendente'}`
+                : LABELS[criterion]
+            }
+            onPress={() => onSelect(criterion)}
+            trailing={
+              selected &&
+              (alphabetical ? (
+                <Text className='font-inter-medium text-[11px] text-muted'>
+                  {preference.direction === 'asc' ? 'A–Z' : 'Z–A'}
+                </Text>
+              ) : (
+                <Ionicons
+                  name={preference.direction === 'asc' ? 'arrow-up' : 'arrow-down'}
+                  size={17}
+                  color={Colors.primary}
+                />
+              ))
+            }
+          />
+        )
+      })}
+    </>
+  )
+}

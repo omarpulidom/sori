@@ -4,6 +4,7 @@ import { recentVinyls } from './recentVinyls'
 
 // Apple Music catalog entries for the discovery sections on Home.
 export type CatalogAlbum = VinylAlbum & {
+  year: number
   releaseType?: 'single' | 'ep'
 }
 
@@ -11,18 +12,21 @@ export const catalogAlbums: CatalogAlbum[] = [
   ...recentVinyls,
   {
     id: '1787022393',
+    year: 2025,
     title: 'DeBÍ TiRAR MáS FOToS',
     artist: 'Bad Bunny',
     artwork: require('./albums/debi-tirar-mas-fotos.jpg'),
   },
   {
     id: '1895423065',
+    year: 2026,
     title: 'Loco X Volver',
     artist: 'Maluma',
     artwork: require('./albums/loco-x-volver.jpg'),
   },
   {
     id: '6833182488',
+    year: 2026,
     title: 'CANDELA - Single',
     artist: 'YOVNGCHIMI & Rauw Alejandro',
     releaseType: 'single',
@@ -30,6 +34,7 @@ export const catalogAlbums: CatalogAlbum[] = [
   },
   {
     id: '1875811658',
+    year: 2026,
     title: 'Super Bowl LX Halftime Show (Live) - EP',
     artist: 'Bad Bunny',
     releaseType: 'ep',
@@ -37,6 +42,7 @@ export const catalogAlbums: CatalogAlbum[] = [
   },
   {
     id: '6843133572',
+    year: 2026,
     title: 'Loco x Volver (Versión Salsa) - Single',
     artist: 'Maluma & Grupo Niche',
     releaseType: 'single',
