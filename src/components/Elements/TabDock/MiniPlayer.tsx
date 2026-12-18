@@ -1,17 +1,16 @@
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
-import type { ComponentProps } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
-import Animated from 'react-native-reanimated'
+import { memo } from 'react'
+import { Text, View } from 'react-native'
+import { Pressable } from '@/components/Elements/Pressable'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 
-export function MiniPlayer({
-  nextStyle,
+export const MiniPlayer = memo(function MiniPlayer({
   nextHidden = false,
 }: {
-  nextStyle?: ComponentProps<typeof Animated.View>['style']
   nextHidden?: boolean
 }) {
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
@@ -30,7 +29,11 @@ export function MiniPlayer({
         accessibilityLabel={`Abrir reproductor, ${track.title}, ${track.artist}`}
         onPress={() => router.push('/player')}
       >
-        <Image source={track.artwork} className='w-[40px] h-[40px] rounded-[8px] bg-darkBorder' />
+        <Artwork
+          source={track.artwork}
+          size={40}
+          className='w-[40px] h-[40px] rounded-[8px] bg-darkBorder'
+        />
         <View className='flex-1 min-w-0 gap-[2px]'>
           <Text numberOfLines={1} className='font-inter-semibold text-[13px] text-onPrimary'>
             {track.title}
@@ -53,17 +56,7 @@ export function MiniPlayer({
           <Ionicons name={isPlaying ? 'pause' : 'play'} color={Colors.onPrimary} size={22} />
         </View>
       </Pressable>
-      <Animated.View
-        style={[
-          {
-            overflow: 'hidden',
-          },
-          nextStyle,
-        ]}
-        pointerEvents={nextHidden ? 'none' : 'auto'}
-        accessibilityElementsHidden={nextHidden}
-        importantForAccessibility={nextHidden ? 'no-hide-descendants' : 'auto'}
-      >
+      {!nextHidden && (
         <Pressable
           accessibilityRole='button'
           accessibilityLabel='Siguiente'
@@ -77,7 +70,7 @@ export function MiniPlayer({
             <Ionicons name='play-skip-forward' color={Colors.onPrimary} size={20} />
           </View>
         </Pressable>
-      </Animated.View>
+      )}
     </View>
   )
-}
+})

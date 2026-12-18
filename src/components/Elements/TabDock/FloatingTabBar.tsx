@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons'
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { useState } from 'react'
-import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Text, useWindowDimensions, View } from 'react-native'
+import { Pressable } from '@/components/Elements/Pressable'
 import Animated, {
   Easing,
   interpolate,
@@ -67,46 +68,34 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
   }))
 
   useAnimatedReaction(
-    () => compact.value === 1,
+    () => progress.value >= 0.5,
     (value, previous) => {
       if (value !== previous) scheduleOnRN(setIsCompact, value)
     },
   )
 
-  const playerStyle = useAnimatedStyle(() => ({
-    bottom: interpolate(
-      progress.value,
-      [
-        0,
-        1,
-      ],
-      [
-        TAB_HEIGHT + DOCK_GAP,
-        0,
-      ],
-    ),
-    left: interpolate(
-      progress.value,
-      [
-        0,
-        1,
-      ],
-      [
-        0,
-        CIRCLE_SIZE + DOCK_GAP,
-      ],
-    ),
-    width: interpolate(
-      progress.value,
-      [
-        0,
-        1,
-      ],
-      [
-        dockWidth,
-        compactPlayerWidth,
-      ],
-    ),
+  const expandedPlayerStyle = useAnimatedStyle(() => ({
+    opacity: 1 - progress.value,
+    transform: [
+      {
+        translateY: (TAB_HEIGHT + DOCK_GAP) * progress.value,
+      },
+      {
+        translateX: (CIRCLE_SIZE + DOCK_GAP) * progress.value,
+      },
+    ],
+  }))
+
+  const compactPlayerStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      {
+        translateY: -(TAB_HEIGHT + DOCK_GAP) * (1 - progress.value),
+      },
+      {
+        translateX: -(CIRCLE_SIZE + DOCK_GAP) * (1 - progress.value),
+      },
+    ],
   }))
 
   const expandedStyle = useAnimatedStyle(() => ({
@@ -182,33 +171,6 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
         ),
       },
     ],
-  }))
-
-  const nextStyle = useAnimatedStyle(() => ({
-    width: interpolate(
-      progress.value,
-      [
-        0,
-        1,
-      ],
-      [
-        40,
-        0,
-      ],
-    ),
-    opacity: interpolate(
-      progress.value,
-      [
-        0,
-        0.5,
-        1,
-      ],
-      [
-        1,
-        0,
-        0,
-      ],
-    ),
   }))
 
   function selectTab(name: TabName) {
@@ -358,12 +320,35 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
         style={[
           {
             position: 'absolute',
+            bottom: TAB_HEIGHT + DOCK_GAP,
+            left: 0,
+            width: dockWidth,
             height: PLAYER_HEIGHT,
           },
-          playerStyle,
+          expandedPlayerStyle,
         ]}
+        pointerEvents={isCompact ? 'none' : 'auto'}
+        accessibilityElementsHidden={isCompact}
+        importantForAccessibility={isCompact ? 'no-hide-descendants' : 'auto'}
       >
-        <MiniPlayer nextStyle={nextStyle} nextHidden={isCompact} />
+        <MiniPlayer />
+      </Animated.View>
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            bottom: 0,
+            left: CIRCLE_SIZE + DOCK_GAP,
+            width: compactPlayerWidth,
+            height: PLAYER_HEIGHT,
+          },
+          compactPlayerStyle,
+        ]}
+        pointerEvents={isCompact ? 'auto' : 'none'}
+        accessibilityElementsHidden={!isCompact}
+        importantForAccessibility={isCompact ? 'auto' : 'no-hide-descendants'}
+      >
+        <MiniPlayer nextHidden />
       </Animated.View>
     </View>
   )

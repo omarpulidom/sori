@@ -1,15 +1,16 @@
-import { useRef, useState } from 'react'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import { memo, useCallback, useRef, useState } from 'react'
 import {
   Image,
   type ImageSourcePropType,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  Pressable,
   type ScrollViewInstance,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native'
+import { Pressable } from '@/components/Elements/Pressable'
 import Animated, {
   Extrapolation,
   interpolate,
@@ -41,10 +42,10 @@ type VinylItemProps = {
   coverSize: number
   scrollX: SharedValue<number>
   selected: boolean
-  onPress: () => void
+  onPress: (index: number) => void
 }
 
-function VinylItem({
+const VinylItem = memo(function VinylItem({
   album,
   index,
   itemWidth,
@@ -126,7 +127,11 @@ function VinylItem({
   }))
 
   const contactShadowStyle = useAnimatedStyle(() => ({
-    width: coverSize * (1.25 + centered.value * 0.58),
+    transform: [
+      {
+        scaleX: 1 + centered.value * (0.58 / 1.25),
+      },
+    ],
   }))
 
   return (
@@ -161,6 +166,8 @@ function VinylItem({
               top: coverSize - 28,
               left: -coverSize * 0.14,
               height: Math.min(coverSize * 0.28, 40),
+              width: coverSize * 1.25,
+              transformOrigin: 'left center',
             },
             contactShadowStyle,
           ]}
@@ -192,7 +199,12 @@ function VinylItem({
                 height: labelSize,
               }}
             >
-              <Image source={album.artwork} className='w-full h-full' resizeMode='cover' />
+              <Artwork
+                size={labelSize}
+                source={album.artwork}
+                className='w-full h-full'
+                resizeMode='cover'
+              />
               <View className='absolute w-[4px] h-[4px] rounded-full bg-recordCenter' />
             </View>
           </View>
@@ -203,14 +215,15 @@ function VinylItem({
           accessibilityState={{
             selected,
           }}
-          onPress={() => (selected ? openCollection(collection, album.artwork, 2) : onPress())}
+          onPress={() => (selected ? openCollection(collection, album.artwork, 2) : onPress(index))}
           className='flex-1 rounded-[2px] bg-shelfEdge'
           style={{
             boxShadow: `1px 3px 7px ${Colors.shadow}`,
           }}
         >
-          <Image
+          <Artwork
             ref={artworkRef(collection)}
+            size={coverSize}
             source={album.artwork}
             className='w-full h-full rounded-[2px]'
             style={{
@@ -226,7 +239,7 @@ function VinylItem({
       </Animated.View>
     </View>
   )
-}
+})
 
 export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
   const { width } = useWindowDimensions()
@@ -247,13 +260,19 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
     },
   })
 
-  function selectIndex(index: number) {
-    scrollRef.current?.scrollTo({
-      x: index * itemWidth,
-      animated: !reducedMotion,
-    })
-    setActiveIndex(index)
-  }
+  const selectIndex = useCallback(
+    (index: number) => {
+      scrollRef.current?.scrollTo({
+        x: index * itemWidth,
+        animated: !reducedMotion,
+      })
+      setActiveIndex(index)
+    },
+    [
+      itemWidth,
+      reducedMotion,
+    ],
+  )
 
   function syncInitialOffset() {
     if (measuredItemWidth.current === itemWidth) return
@@ -345,7 +364,7 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
               coverSize={coverSize}
               scrollX={scrollX}
               selected={index === activeIndex}
-              onPress={() => selectIndex(index)}
+              onPress={selectIndex}
             />
           ))}
         </Animated.ScrollView>
