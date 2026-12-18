@@ -2,7 +2,7 @@ import { Pressable as GesturePressable } from '@/components/Elements/Pressable'
 import { Ionicons } from '@expo/vector-icons'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
-import { Modal, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
@@ -16,6 +16,7 @@ import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
+import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -563,96 +564,76 @@ export default function CollectionScreen() {
       >
         <MiniPlayer />
       </View>
-      <Modal
+      <OptionsMenu
         visible={menu !== null}
-        transparent
-        animationType='fade'
-        statusBarTranslucent
-        onRequestClose={() => setMenu(null)}
+        onClose={() => setMenu(null)}
+        anchor={{
+          top: insets.top + 58,
+          right: 16,
+          width: 246,
+        }}
       >
-        <View className='flex-1'>
-          <Pressable
-            className='absolute inset-0 bg-primary/[0.08]'
-            accessibilityRole='button'
-            accessibilityLabel='Cerrar opciones'
-            onPress={() => setMenu(null)}
-          />
-          <View
-            className='absolute rounded-[18px] p-[6px] w-[246px] gap-[4px]'
-            style={[
-              GlossyStyles.surface,
-              {
-                top: insets.top + 58,
-                right: 16,
-              },
-            ]}
-            accessibilityViewIsModal
-          >
-            {menu === 'options' ? (
+        {menu === 'options' ? (
+          <>
+            {!artistDetail && (
               <>
-                {!artistDetail && (
-                  <>
-                    <SongLayoutOptions layout={layout} onSelect={selectLayout} />
-                    <View className='border-b-hairline border-border mx-[12px]' />
-                  </>
-                )}
-                <Pressable
-                  className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
-                  disabled={!hasTracks}
-                  accessibilityRole='button'
-                  onPress={() => {
-                    setMenu(null)
-                    playAll()
-                  }}
-                >
-                  <Ionicons name='play-outline' size={21} color={Colors.primary} />
-                  <Text className='font-inter-medium text-[14px] text-primary'>
-                    Reproducir todo
-                  </Text>
-                </Pressable>
-                <Pressable
-                  className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
-                  disabled={!hasTracks}
-                  accessibilityRole='button'
-                  onPress={() => {
-                    setMenu(null)
-                    toggleShuffle()
-                  }}
-                >
-                  <Ionicons name='shuffle' size={21} color={Colors.primary} />
-                  <Text className='font-inter-medium text-[14px] text-primary'>
-                    {shuffleActive ? 'Desactivar shuffle' : 'Reproducción aleatoria'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
-                  disabled={!hasTracks}
-                  accessibilityRole='button'
-                  onPress={() => setMenu('download')}
-                >
-                  <Ionicons name='arrow-down' size={21} color={Colors.primary} />
-                  <Text className='font-inter-medium text-[14px] text-primary'>Descargar</Text>
-                </Pressable>
+                <SongLayoutOptions layout={layout} onSelect={selectLayout} />
+                <View className='border-b-hairline border-border mx-[12px]' />
               </>
-            ) : (
-              <View className='p-[12px] gap-[12px]'>
-                <Text className='font-inter-semibold text-[16px] text-primary'>Descargas</Text>
-                <Text className='font-inter-regular text-[13px] text-muted'>
-                  Las descargas estarán disponibles cuando se conecte una fuente de audio.
-                </Text>
-                <Pressable
-                  className='rounded-full items-center py-[8px]'
-                  style={GlossyStyles.button}
-                  accessibilityRole='button'
-                  onPress={() => setMenu(null)}
-                >
-                  <Text className='font-inter-semibold text-[13px] text-primary'>Listo</Text>
-                </Pressable>
-              </View>
             )}
+            <Pressable
+              className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
+              disabled={!hasTracks}
+              accessibilityRole='button'
+              onPress={() => {
+                setMenu(null)
+                playAll()
+              }}
+            >
+              <Ionicons name='play-outline' size={21} color={Colors.primary} />
+              <Text className='font-inter-medium text-[14px] text-primary'>Reproducir todo</Text>
+            </Pressable>
+            <Pressable
+              className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
+              disabled={!hasTracks}
+              accessibilityRole='button'
+              onPress={() => {
+                setMenu(null)
+                toggleShuffle()
+              }}
+            >
+              <Ionicons name='shuffle' size={21} color={Colors.primary} />
+              <Text className='font-inter-medium text-[14px] text-primary'>
+                {shuffleActive ? 'Desactivar shuffle' : 'Reproducción aleatoria'}
+              </Text>
+            </Pressable>
+            <Pressable
+              className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px] disabled:opacity-40'
+              disabled={!hasTracks}
+              accessibilityRole='button'
+              onPress={() => setMenu('download')}
+            >
+              <Ionicons name='arrow-down' size={21} color={Colors.primary} />
+              <Text className='font-inter-medium text-[14px] text-primary'>Descargar</Text>
+            </Pressable>
+          </>
+        ) : menu === 'download' ? (
+          <View className='p-[12px] gap-[12px]'>
+            <Text className='font-inter-semibold text-[16px] text-primary'>Descargas</Text>
+            <Text className='font-inter-regular text-[13px] text-muted'>
+              Las descargas estarán disponibles cuando se conecte una fuente de audio.
+            </Text>
+            <Pressable
+              className='rounded-full items-center py-[8px]'
+              style={GlossyStyles.button}
+              accessibilityRole='button'
+              onPress={() => setMenu(null)}
+            >
+              <Text className='font-inter-semibold text-[13px] text-primary'>Listo</Text>
+            </Pressable>
           </View>
-        </View>
-      </Modal>
+        ) : null}
+      </OptionsMenu>
     </SafeAreaView>
   )
 }

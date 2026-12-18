@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons'
 import { useState } from 'react'
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { catalogTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
+import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -59,6 +60,9 @@ export default function LibraryScreen() {
   const songLayout = useViewPreferences((state) => state.librarySongLayout)
   const setSongLayout = useViewPreferences((state) => state.setLibrarySongLayout)
   const [optionsVisible, setOptionsVisible] = useState(false)
+  function closeOptions() {
+    setOptionsVisible(false)
+  }
   const playlists = usePlaylistStore((state) => state.playlists)
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
@@ -69,7 +73,7 @@ export default function LibraryScreen() {
   const gridSize = isGrid ? Math.floor((availableWidth - (columns - 1) * 12) / columns) : undefined
   function selectLayout(target: LayoutSection, layout: LibraryLayout) {
     setLayout(target, layout)
-    setOptionsVisible(false)
+    closeOptions()
   }
 
   return (
@@ -194,67 +198,49 @@ export default function LibraryScreen() {
           )}
         </TabScrollView>
       )}
-      <Modal
+      <OptionsMenu
         visible={optionsVisible}
-        transparent
-        animationType='fade'
-        statusBarTranslucent
-        onRequestClose={() => setOptionsVisible(false)}
+        onClose={closeOptions}
+        anchor={{
+          top: insets.top + 64,
+          right: 22,
+          width: 220,
+        }}
       >
-        <View className='flex-1'>
-          <Pressable
-            className='absolute inset-0 bg-primary/[0.08]'
-            accessibilityRole='button'
-            accessibilityLabel='Cerrar opciones'
-            onPress={() => setOptionsVisible(false)}
+        {section === 'songs' ? (
+          <SongLayoutOptions
+            layout={songLayout}
+            onSelect={(layout) => {
+              setSongLayout(layout)
+              closeOptions()
+            }}
           />
-          <View
-            className='absolute w-[220px] rounded-[18px] p-[6px] gap-[4px]'
-            style={[
-              GlossyStyles.surface,
-              {
-                top: insets.top + 64,
-                right: 22,
-              },
-            ]}
-            accessibilityViewIsModal
-          >
-            {section === 'songs' ? (
-              <SongLayoutOptions
-                layout={songLayout}
-                onSelect={(layout) => {
-                  setSongLayout(layout)
-                  setOptionsVisible(false)
-                }}
-              />
-            ) : layoutSection ? (
-              LAYOUTS.map((layout) => (
-                <Pressable
-                  key={layout.key}
-                  className='flex-row items-center gap-[10px] px-[12px] py-[12px] rounded-[12px]'
-                  accessibilityRole='button'
-                  accessibilityState={{
-                    selected: layouts[layoutSection] === layout.key,
-                  }}
-                  onPress={() => selectLayout(layoutSection, layout.key)}
-                >
-                  <Ionicons name={layout.icon} size={21} color={Colors.primary} />
-                  <Text className='flex-1 font-inter-medium text-[14px] text-primary'>
-                    {layout.title}
-                  </Text>
-                  {layouts[layoutSection] === layout.key && (
-                    <Ionicons name='checkmark' size={19} color={Colors.primary} />
-                  )}
-                </Pressable>
-              ))
-            ) : (
-              <Text className='font-inter-medium text-[13px] text-muted px-[12px] py-[12px]'>
-                Sin opciones disponibles
+        ) : layoutSection ? (
+          LAYOUTS.map((layout) => (
+            <Pressable
+              key={layout.key}
+              className='flex-row items-center gap-[10px] px-[12px] py-[12px] rounded-[12px]'
+              accessibilityRole='button'
+              accessibilityState={{
+                selected: layouts[layoutSection] === layout.key,
+              }}
+              onPress={() => selectLayout(layoutSection, layout.key)}
+            >
+              <Ionicons name={layout.icon} size={21} color={Colors.primary} />
+              <Text className='flex-1 font-inter-medium text-[14px] text-primary'>
+                {layout.title}
               </Text>
-            )}
-          </View>
-        </View>
-      </Modal>
+              {layouts[layoutSection] === layout.key && (
+                <Ionicons name='checkmark' size={19} color={Colors.primary} />
+              )}
+            </Pressable>
+          ))
+        ) : (
+          <Text className='font-inter-medium text-[13px] text-muted px-[12px] py-[12px]'>
+            Sin opciones disponibles
+          </Text>
+        )}
+      </OptionsMenu>
     </SafeAreaView>
   )
 }
