@@ -21,6 +21,7 @@
     "@expo/metro-runtime": "~58.0.19",
     "@expo/vector-icons": "^15.0.2",
     "@gorhom/bottom-sheet": "^5.2.6",
+    "@legendapp/list": "^3.9.4",
     "@react-native-masked-view/masked-view": "0.3.2",
     "@tanstack/query-sync-storage-persister": "5.90.7",
     "@tanstack/react-query": "5.90.5",
@@ -33,6 +34,7 @@
     "expo-dev-client": "~58.0.23",
     "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
+    "expo-image": "~58.0.19",
     "expo-linking": "~58.0.17",
     "expo-router": "~58.1.1",
     "expo-splash-screen": "~58.0.15",
@@ -68,6 +70,12 @@
       "reactNativeDirectoryCheck": {
         "listUnknownPackages": false
       }
+    }
+  },
+  "reanimated": {
+    "staticFeatureFlags": {
+      "IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS": true,
+      "ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS": true
     }
   },
   "private": true,
