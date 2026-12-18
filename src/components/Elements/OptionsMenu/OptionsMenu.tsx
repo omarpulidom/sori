@@ -1,5 +1,7 @@
-import { type ReactNode, useLayoutEffect, useState } from 'react'
-import { Modal, Pressable, View } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from 'react'
+import { Modal, Pressable, Text, View } from 'react-native'
+import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
 
 type OptionsMenuProps = {
@@ -11,6 +13,77 @@ type OptionsMenuProps = {
     right: number
     width: number
   }
+}
+
+type MenuActionProps = {
+  icon?: ComponentProps<typeof Ionicons>['name']
+  label: string
+  onPress: () => void
+  compact?: boolean
+  disabled?: boolean
+  destructive?: boolean
+  selected?: boolean
+  accessibilityLabel?: string
+  trailing?: ReactNode
+}
+
+export function MenuAction({
+  icon,
+  label,
+  onPress,
+  compact,
+  disabled,
+  destructive,
+  selected,
+  accessibilityLabel,
+  trailing,
+}: MenuActionProps) {
+  const color = destructive ? '#b42318' : Colors.primary
+
+  return (
+    <Pressable
+      className={
+        compact
+          ? 'flex-1 items-center justify-center gap-[5px] rounded-[12px] px-[8px] py-[10px]'
+          : 'flex-row items-center gap-[12px] rounded-[12px] px-[12px] py-[10px] disabled:opacity-40'
+      }
+      accessibilityRole='button'
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{
+        selected,
+        disabled,
+      }}
+      disabled={disabled}
+      onPress={onPress}
+    >
+      {icon && <Ionicons name={icon} size={22} color={color} />}
+      <Text
+        className={
+          compact
+            ? 'text-center font-inter-medium text-[12px]'
+            : 'flex-1 font-inter-medium text-[14px]'
+        }
+        style={{
+          color,
+        }}
+      >
+        {label}
+      </Text>
+      {trailing ?? (selected && <Ionicons name='checkmark' size={19} color={color} />)}
+    </Pressable>
+  )
+}
+
+export function MenuDivider() {
+  return (
+    <View
+      style={{
+        height: 1,
+        marginHorizontal: 12,
+        backgroundColor: Colors.border,
+      }}
+    />
+  )
 }
 
 export function OptionsMenu({ visible, onClose, children, anchor }: OptionsMenuProps) {

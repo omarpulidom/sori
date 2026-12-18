@@ -1,8 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
 import type { ComponentProps } from 'react'
-import { Pressable, Text } from 'react-native'
-import { Colors } from '@/components/colors'
-import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { Text } from 'react-native'
+import { MenuAction, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 
 export function MusicItemMenu({
   item,
@@ -36,14 +35,7 @@ export function MusicItemMenu({
           >
             {item.artist}
           </Text>
-          <Pressable
-            className='flex-row items-center gap-[10px] px-[12px] py-[12px] rounded-[12px]'
-            accessibilityRole='button'
-            onPress={onSelect}
-          >
-            <Ionicons name={icon} size={21} color={Colors.primary} />
-            <Text className='font-inter-medium text-[14px] text-primary'>{actionLabel}</Text>
-          </Pressable>
+          <MenuAction icon={icon} label={actionLabel} onPress={onSelect} />
         </>
       )}
     </OptionsMenu>

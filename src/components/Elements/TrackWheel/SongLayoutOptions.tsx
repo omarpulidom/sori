@@ -1,6 +1,4 @@
-import { Ionicons } from '@expo/vector-icons'
-import { Pressable, Text } from 'react-native'
-import { Colors } from '@/components/colors'
+import { MenuAction } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import type { CollectionLayout } from '@/store/viewPreferences'
 
 const LAYOUTS = [
@@ -26,19 +24,13 @@ export function SongLayoutOptions({
   return (
     <>
       {LAYOUTS.map((item) => (
-        <Pressable
+        <MenuAction
           key={item.key}
-          className='flex-row items-center gap-[12px] px-[12px] py-[12px] rounded-[12px]'
-          accessibilityRole='button'
-          accessibilityState={{
-            selected: layout === item.key,
-          }}
+          icon={item.icon}
+          label={item.title}
+          selected={layout === item.key}
           onPress={() => onSelect(item.key)}
-        >
-          <Ionicons name={item.icon} size={21} color={Colors.primary} />
-          <Text className='flex-1 font-inter-medium text-[14px] text-primary'>{item.title}</Text>
-          {layout === item.key && <Ionicons name='checkmark' size={19} color={Colors.primary} />}
-        </Pressable>
+        />
       ))}
     </>
   )
