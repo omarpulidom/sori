@@ -9,7 +9,7 @@ import Animated, {
   useDerivedValue,
   useSharedValue,
 } from 'react-native-reanimated'
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
@@ -427,7 +427,15 @@ export default function CollectionScreen() {
   )
 
   return (
-    <SafeAreaView className='flex-1 bg-background'>
+    <View
+      className='flex-1 bg-background'
+      style={{
+        paddingTop: insets.top,
+        paddingRight: insets.right,
+        paddingBottom: insets.bottom,
+        paddingLeft: insets.left,
+      }}
+    >
       <View className='flex-1 relative'>
         <View
           className='flex-row items-center gap-[8px] px-[16px] pt-[12px] pb-[10px] z-30'
@@ -677,6 +685,6 @@ export default function CollectionScreen() {
           </View>
         ) : null}
       </OptionsMenu>
-    </SafeAreaView>
+    </View>
   )
 }
