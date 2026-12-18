@@ -1,5 +1,6 @@
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
-import { Image, type ImageSourcePropType, Pressable, Text, View } from 'react-native'
+import { type ImageSourcePropType, Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import {
   type Collection,
@@ -78,9 +79,10 @@ export function CollectionRow({
           hideFront={isArtworkHidden(collection)}
         />
       ) : artwork ? (
-        <Image
+        <Artwork
           ref={artworkRef(collection)}
           source={artwork}
+          size={size}
           resizeMode='cover'
           style={{
             width: size,

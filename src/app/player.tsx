@@ -1,6 +1,7 @@
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
@@ -25,8 +26,9 @@ export default function PlayerScreen() {
         <Ionicons name='chevron-down' size={28} color={Colors.primary} />
       </Pressable>
       <View className='flex-1 items-center justify-center gap-[28px]'>
-        <Image
+        <Artwork
           source={track.artwork}
+          size={390}
           className='w-full max-w-[390px] aspect-square rounded-[7px]'
           style={{
             boxShadow: `0px 7px 20px ${Colors.shadowStrong}`,

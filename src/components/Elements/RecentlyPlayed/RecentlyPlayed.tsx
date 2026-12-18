@@ -1,4 +1,5 @@
-import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { usePlayerStore } from '@/store/player'
@@ -51,9 +52,10 @@ export function RecentlyPlayed() {
               accessibilityLabel={`${title}, ${subtitle}`}
               onPress={() => openCollection(entry, artwork, artist ? cardWidth / 2 : 8)}
             >
-              <Image
+              <Artwork
                 ref={artworkRef(entry)}
                 source={artwork}
+                size={cardWidth}
                 resizeMode='cover'
                 className='bg-surface'
                 style={{

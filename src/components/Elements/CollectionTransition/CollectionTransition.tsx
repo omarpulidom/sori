@@ -6,10 +6,11 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
-import { Image, type ImageSourcePropType, StyleSheet, View } from 'react-native'
+import { type ImageSourcePropType, StyleSheet, View } from 'react-native'
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -19,6 +20,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
+import { Artwork as CachedArtwork, preloadArtwork } from '@/components/Elements/Artwork/Artwork'
 
 export type Collection = {
   kind: 'album' | 'artist' | 'playlist'
@@ -69,6 +71,7 @@ function measureArtwork(root: Measurable, node: Measurable, onMeasure: (rect: Re
 type TransitionContextValue = {
   activeKey: string | null
   movingSource: Measurable | null
+  movingKey: string | null
   open: (
     collection: Collection,
     source: ImageSourcePropType | undefined,
@@ -87,7 +90,14 @@ type TransitionContextValue = {
   cancel: (key: string) => void
 }
 
-const TransitionContext = createContext<TransitionContextValue | null>(null)
+const TransitionContext = createContext<Pick<
+  TransitionContextValue,
+  'activeKey' | 'arrive' | 'cancel'
+> | null>(null)
+const ArtworkContext = createContext<Pick<
+  TransitionContextValue,
+  'open' | 'movingSource' | 'movingKey'
+> | null>(null)
 const ARTWORK_SIZE = 192
 
 function ArtworkTransition({
@@ -133,11 +143,15 @@ function ArtworkTransition({
     const scale = Math.min(scaleX, scaleY)
 
     return {
-      left: from.rect.x + (end.rect.x - from.rect.x) * value,
-      top: from.rect.y + (end.rect.y - from.rect.y) * value,
       borderRadius: radius / scale,
       borderWidth: ((end.borderWidth ?? 2) * value) / scale,
       transform: [
+        {
+          translateX: from.rect.x + (end.rect.x - from.rect.x) * value,
+        },
+        {
+          translateY: from.rect.y + (end.rect.y - from.rect.y) * value,
+        },
         {
           scaleX,
         },
@@ -159,21 +173,27 @@ function ArtworkTransition({
           artworkStyle,
         ]}
       >
-        <Image
+        <CachedArtwork
           source={from.source}
+          size={ARTWORK_SIZE}
           resizeMode='cover'
           style={styles.image}
           onLoad={() => onReady(token)}
         />
         {differentArtwork && to && (
-          <Animated.Image
-            source={to.source}
-            resizeMode='cover'
+          <Animated.View
             style={[
               styles.image,
               destinationStyle,
             ]}
-          />
+          >
+            <CachedArtwork
+              source={to.source}
+              size={ARTWORK_SIZE}
+              resizeMode='cover'
+              style={styles.image}
+            />
+          </Animated.View>
         )}
       </Animated.View>
     </View>
@@ -190,6 +210,8 @@ const styles = StyleSheet.create({
   },
   artwork: {
     position: 'absolute',
+    top: 0,
+    left: 0,
     width: ARTWORK_SIZE,
     height: ARTWORK_SIZE,
     transformOrigin: 'left top',
@@ -214,7 +236,14 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
   const navigated = useRef<number | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current)
+      pending.current = null
+      current.current = null
+    },
+    [],
+  )
 
   const finish = useCallback((token: number) => {
     if (pending.current !== token) return
@@ -241,51 +270,59 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
     ],
   )
 
-  function open(
-    collection: Collection,
-    source: ImageSourcePropType | undefined,
-    radius: number,
-    node?: Measurable,
-  ) {
-    if (pending.current !== null) return
-    const rootNode = root.current
-    if (reducedMotion || !node || !rootNode || source === undefined) {
-      router.push({
-        pathname: '/collection',
-        params: collection,
-      })
-      return
-    }
-
-    const token = ++nextToken.current
-    pending.current = token
-    timer.current = setTimeout(() => {
-      if (pending.current !== token) return
-      finish(token)
-      router.push({
-        pathname: '/collection',
-        params: collection,
-      })
-    }, 150)
-
-    measureArtwork(rootNode, node, (rect) => {
-      if (pending.current !== token) return
-      clearTimeout(timer.current)
-      const flight = {
-        token,
-        collection,
-        sourceNode: node,
-        from: {
-          rect,
-          source,
-          radius,
-        },
+  const open = useCallback(
+    (
+      collection: Collection,
+      source: ImageSourcePropType | undefined,
+      radius: number,
+      node?: Measurable,
+    ) => {
+      if (pending.current !== null) return
+      const rootNode = root.current
+      if (reducedMotion || !node || !rootNode || source === undefined) {
+        router.push({
+          pathname: '/collection',
+          params: collection,
+        })
+        return
       }
-      current.current = flight
-      setTransition(flight)
-      timer.current = setTimeout(() => navigate(token), 40)
-    })
-  }
+
+      preloadArtwork(source)
+      const token = ++nextToken.current
+      pending.current = token
+      timer.current = setTimeout(() => {
+        if (pending.current !== token) return
+        finish(token)
+        router.push({
+          pathname: '/collection',
+          params: collection,
+        })
+      }, 150)
+
+      measureArtwork(rootNode, node, (rect) => {
+        if (pending.current !== token) return
+        clearTimeout(timer.current)
+        const flight = {
+          token,
+          collection,
+          sourceNode: node,
+          from: {
+            rect,
+            source,
+            radius,
+          },
+        }
+        current.current = flight
+        setTransition(flight)
+        timer.current = setTimeout(() => navigate(token), 40)
+      })
+    },
+    [
+      reducedMotion,
+      finish,
+      navigate,
+    ],
+  )
 
   const arrive = useCallback(
     (
@@ -332,27 +369,49 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
     ],
   )
 
+  const activeKey = transition ? collectionKey(transition.collection) : null
+  const movingSource = transition?.to ? transition.sourceNode : null
+  const movingKey = transition?.to ? collectionKey(transition.collection) : null
+  const context = useMemo(
+    () => ({
+      activeKey,
+      arrive,
+      cancel,
+    }),
+    [
+      activeKey,
+      arrive,
+      cancel,
+    ],
+  )
+  const artworkContext = useMemo(
+    () => ({
+      movingSource,
+      movingKey,
+      open,
+    }),
+    [
+      movingSource,
+      movingKey,
+      open,
+    ],
+  )
+
   return (
-    <TransitionContext.Provider
-      value={{
-        activeKey: transition ? collectionKey(transition.collection) : null,
-        movingSource: transition?.to ? transition.sourceNode : null,
-        open,
-        arrive,
-        cancel,
-      }}
-    >
-      <View ref={root} collapsable={false} style={styles.root}>
-        {children}
-        {transition && (
-          <ArtworkTransition
-            key={transition.token}
-            transition={transition}
-            onReady={navigate}
-            onComplete={finish}
-          />
-        )}
-      </View>
+    <TransitionContext.Provider value={context}>
+      <ArtworkContext.Provider value={artworkContext}>
+        <View ref={root} collapsable={false} style={styles.root}>
+          {children}
+          {transition && (
+            <ArtworkTransition
+              key={transition.token}
+              transition={transition}
+              onReady={navigate}
+              onComplete={finish}
+            />
+          )}
+        </View>
+      </ArtworkContext.Provider>
     </TransitionContext.Provider>
   )
 }
@@ -364,28 +423,48 @@ export function useCollectionTransition() {
 }
 
 export function useCollectionArtwork() {
-  const { open, movingSource } = useCollectionTransition()
+  const context = useContext(ArtworkContext)
+  if (!context) throw new Error('Collection artwork requires its provider')
+  const { open, movingSource, movingKey } = context
   const nodes = useRef(new Map<string, Measurable>())
 
-  function artworkRef(collection: Collection) {
+  const refs = useRef(new Map<string, (node: Measurable | null) => void>())
+
+  const artworkRef = useCallback((collection: Collection) => {
     const key = collectionKey(collection)
-    return (node: Measurable | null) => {
-      if (node) nodes.current.set(key, node)
-      else nodes.current.delete(key)
+    let callback = refs.current.get(key)
+    if (!callback) {
+      callback = (node) => {
+        if (node) nodes.current.set(key, node)
+        else nodes.current.delete(key)
+      }
+      refs.current.set(key, callback)
     }
-  }
+    return callback
+  }, [])
 
-  function openCollection(
-    collection: Collection,
-    source: ImageSourcePropType | undefined,
-    radius: number,
-  ) {
-    open(collection, source, radius, nodes.current.get(collectionKey(collection)))
-  }
+  const openCollection = useCallback(
+    (collection: Collection, source: ImageSourcePropType | undefined, radius: number) => {
+      open(collection, source, radius, nodes.current.get(collectionKey(collection)))
+    },
+    [
+      open,
+    ],
+  )
 
-  function isArtworkHidden(collection: Collection) {
-    return movingSource !== null && nodes.current.get(collectionKey(collection)) === movingSource
-  }
+  const isArtworkHidden = useCallback(
+    (collection: Collection) => {
+      return (
+        movingSource !== null &&
+        movingKey === collectionKey(collection) &&
+        nodes.current.get(movingKey) === movingSource
+      )
+    },
+    [
+      movingSource,
+      movingKey,
+    ],
+  )
 
   return {
     artworkRef,

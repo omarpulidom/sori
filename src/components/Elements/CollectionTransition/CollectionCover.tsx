@@ -1,5 +1,7 @@
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import { useIsFocused } from 'expo-router'
 import { type ComponentRef, useEffect, useRef, useState } from 'react'
-import { Image, type ImageSourcePropType, View } from 'react-native'
+import { type ImageSourcePropType, View } from 'react-native'
 import {
   PlaylistCover,
   playlistCoverRadius,
@@ -20,15 +22,16 @@ export function CollectionCover({
   circular?: boolean
 }) {
   const { activeKey, arrive, cancel } = useCollectionTransition()
-  const transitioning = activeKey === collectionKey
-  const target = useRef<ComponentRef<typeof Image>>(null)
+  const focused = useIsFocused()
+  const transitioning = focused && activeKey === collectionKey
+  const target = useRef<ComponentRef<typeof View>>(null)
   const [measured, setMeasured] = useState(false)
   const source = playlistArtworks?.[0] ?? artwork
   const radius = playlistArtworks ? playlistCoverRadius(size) : circular ? size / 2 : 14
 
   useEffect(() => {
     if (!transitioning || !measured) return
-    if (!source) {
+    if (source === undefined) {
       cancel(collectionKey)
       return
     }
@@ -68,9 +71,10 @@ export function CollectionCover({
           hideFront={transitioning}
         />
       ) : artwork ? (
-        <Image
+        <Artwork
           ref={target}
           source={artwork}
+          size={size}
           resizeMode='cover'
           style={{
             width: size,

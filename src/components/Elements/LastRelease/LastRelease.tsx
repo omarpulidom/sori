@@ -1,5 +1,6 @@
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
-import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { lastReleases, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks } from '@/assets/mock/playerTracks'
@@ -73,9 +74,10 @@ export function LastRelease() {
                 accessibilityLabel={`Abrir artista ${artist.name}`}
                 onPress={() => openCollection(artistCollection, artist.artwork, 22)}
               >
-                <Image
+                <Artwork
                   ref={artworkRef(artistCollection)}
                   source={artist.artwork}
+                  size={44}
                   className='w-[44px] h-[44px] rounded-full bg-surface'
                   style={{
                     opacity: isArtworkHidden(artistCollection) ? 0 : 1,
@@ -93,9 +95,10 @@ export function LastRelease() {
                   accessibilityLabel={`Abrir ${track.albumTitle}`}
                   onPress={() => openCollection(albumCollection, track.artwork, 7)}
                 >
-                  <Image
+                  <Artwork
                     ref={artworkRef(albumCollection)}
                     source={track.artwork}
+                    size={66}
                     className='w-[66px] h-[66px] rounded-[7px]'
                     style={{
                       opacity: isArtworkHidden(albumCollection) ? 0 : 1,

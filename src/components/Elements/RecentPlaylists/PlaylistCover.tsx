@@ -1,6 +1,7 @@
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
 import type { ComponentProps } from 'react'
-import { Image, type ImageSourcePropType, View } from 'react-native'
+import { type ImageSourcePropType, View } from 'react-native'
 import { Colors } from '@/components/colors'
 
 export function playlistCoverRadius(size: number) {
@@ -15,7 +16,7 @@ export function PlaylistCover({
 }: {
   artworks: readonly ImageSourcePropType[]
   size: number
-  frontRef?: ComponentProps<typeof Image>['ref']
+  frontRef?: ComponentProps<typeof View>['ref']
   hideFront?: boolean
 }) {
   const artworkSize = Math.round(size * 0.65)
@@ -33,9 +34,10 @@ export function PlaylistCover({
       }}
     >
       {artworks.slice(1, 3).map((artwork, index) => (
-        <Image
+        <Artwork
           key={index}
           source={artwork}
+          size={rearSize}
           resizeMode='cover'
           style={{
             position: 'absolute',
@@ -64,9 +66,10 @@ export function PlaylistCover({
             boxShadow: `0px 5px 12px ${Colors.shadow}`,
           }}
         >
-          <Image
+          <Artwork
             ref={frontRef}
             source={artworks[0]}
+            size={artworkSize}
             resizeMode='cover'
             style={{
               width: artworkSize,
