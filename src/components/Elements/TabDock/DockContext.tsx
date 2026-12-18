@@ -1,6 +1,8 @@
 import { useFocusEffect } from 'expo-router'
-import { createContext, type ReactNode, useCallback, useContext } from 'react'
-import { type FlatListProps, View } from 'react-native'
+import { createContext, type ReactNode, useCallback, useContext, useMemo } from 'react'
+import type { LegendListProps } from '@legendapp/list/react-native'
+import { AnimatedLegendList } from '@legendapp/list/reanimated'
+import { View } from 'react-native'
 import {
   GestureDetector,
   useNativeGesture,
@@ -40,16 +42,17 @@ export function DockProvider({ children }: { children: ReactNode }) {
     }),
   )
 
-  return (
-    <DockContext.Provider
-      value={{
-        compact,
-        progress,
-      }}
-    >
-      {children}
-    </DockContext.Provider>
+  const context = useMemo(
+    () => ({
+      compact,
+      progress,
+    }),
+    [
+      compact,
+      progress,
+    ],
   )
+  return <DockContext.Provider value={context}>{children}</DockContext.Provider>
 }
 
 export function useTabDock() {
@@ -66,15 +69,27 @@ type ScrollContext = {
 function useDockScrollBehavior(fadeEdges: boolean) {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()
+  const focused = useSharedValue(false)
   const panTracking = useSharedValue(false)
   const panLastY = useSharedValue(0)
   const panTravel = useSharedValue(0)
 
   useFocusEffect(
     useCallback(() => {
+      focused.value = true
       compact.value = 0
+      panTracking.value = false
+      panTravel.value = 0
+      return () => {
+        focused.value = false
+        panTracking.value = false
+        panTravel.value = 0
+      }
     }, [
       compact,
+      focused,
+      panTracking,
+      panTravel,
     ]),
   )
 
@@ -97,6 +112,7 @@ function useDockScrollBehavior(fadeEdges: boolean) {
       panTracking.value = true
     },
     onUpdate: (event) => {
+      if (!focused.value) return
       const delta = panLastY.value - event.translationY
       panLastY.value = event.translationY
       if (Math.abs(delta) < 0.5) return
@@ -129,7 +145,7 @@ function useDockScrollBehavior(fadeEdges: boolean) {
       const delta = y - (context.lastY ?? y)
       context.lastY = y
 
-      if (panTracking.value || maximum < 24) {
+      if (!focused.value || panTracking.value || maximum < 24) {
         context.travel = 0
         return
       }
@@ -233,28 +249,34 @@ export function TabScrollView({
   return fadeEdges ? <ScrollEdgeFade>{content}</ScrollEdgeFade> : content
 }
 
-export function TabFlatList<Item>({
+export function TabLegendList<Item>({
   contentContainerStyle,
   style,
   fadeEdges = false,
   ...props
 }: Pick<
-  FlatListProps<Item>,
-  | 'data'
-  | 'renderItem'
+  LegendListProps<Item>,
   | 'keyExtractor'
   | 'contentContainerStyle'
   | 'style'
   | 'ListEmptyComponent'
   | 'ListFooterComponent'
+  | 'extraData'
+  | 'estimatedItemSize'
+  | 'getFixedItemSize'
+  | 'drawDistance'
+  | 'recycleItems'
+  | 'maintainVisibleContentPosition'
 > & {
   fadeEdges?: boolean
+  data: readonly Item[]
+  renderItem: NonNullable<LegendListProps<Item>['renderItem']>
 }) {
   const { scrollGestures, scrollHandler, paddingBottom } = useDockScrollBehavior(fadeEdges)
 
   const content = (
     <GestureDetector gesture={scrollGestures}>
-      <Animated.FlatList
+      <AnimatedLegendList
         {...props}
         style={[
           {

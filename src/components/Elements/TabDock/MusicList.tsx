@@ -1,6 +1,8 @@
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
-import { type ReactElement, useState } from 'react'
-import { FlatList, Image, Pressable, Text, View } from 'react-native'
+import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native'
+import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
@@ -11,10 +13,88 @@ import {
 } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
-import { TabFlatList } from './DockContext'
+import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
 
 export type MusicItem = VinylAlbum | PlayerTrack
+
+const MusicRow = memo(function MusicRow({
+  item,
+  index,
+  collectionRow,
+  playing,
+  onSelect,
+  onOptions,
+  artworkRef,
+  isArtworkHidden,
+}: {
+  item: MusicItem
+  index: number
+  collectionRow: boolean
+  playing: boolean
+  onSelect: (item: MusicItem, index: number) => void
+  artworkRef: ReturnType<typeof useCollectionArtwork>['artworkRef']
+  isArtworkHidden: ReturnType<typeof useCollectionArtwork>['isArtworkHidden']
+  onOptions: (selection: { item: MusicItem; index: number }) => void
+}) {
+  const albumCollection = {
+    kind: 'album' as const,
+    id: item.id,
+  }
+  const isAlbum = !('albumId' in item)
+  return (
+    <View className='flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'>
+      <Pressable
+        className='flex-1 flex-row items-center gap-[12px]'
+        accessibilityRole='button'
+        accessibilityLabel={`${isAlbum ? 'Abrir álbum' : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
+        onPress={() => onSelect(item, index)}
+      >
+        <Artwork
+          ref={isAlbum ? artworkRef(albumCollection) : undefined}
+          source={item.artwork}
+          size={52}
+          className='w-[52px] h-[52px] rounded-[5px]'
+          style={{
+            opacity: isAlbum && isArtworkHidden(albumCollection) ? 0 : 1,
+          }}
+        />
+        <View className='flex-1 min-w-0 gap-[4px]'>
+          <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
+            {item.title}
+          </Text>
+          <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
+            {item.artist}
+          </Text>
+        </View>
+      </Pressable>
+      <Pressable
+        className='rounded-full items-center justify-center'
+        style={[
+          GlossyStyles.button,
+          {
+            width: collectionRow ? TRACK_ACTION_WIDTH : 34,
+            height: collectionRow ? TRACK_ACTION_HEIGHT : 34,
+          },
+        ]}
+        accessibilityRole='button'
+        accessibilityLabel={`Opciones de ${item.title}`}
+        onPress={() =>
+          onOptions({
+            item,
+            index,
+          })
+        }
+      >
+        <Ionicons
+          name='ellipsis-horizontal'
+          size={collectionRow ? 21 : 19}
+          color={Colors.primary}
+        />
+      </Pressable>
+    </View>
+  )
+})
 
 export function MusicList({
   items,
@@ -38,45 +118,101 @@ export function MusicList({
     item: MusicItem
     index: number
   } | null>(null)
-  const menuItem = menuSelection?.item
+  const menuItem =
+    menuSelection && items[menuSelection.index] === menuSelection.item
+      ? menuSelection.item
+      : undefined
+  useEffect(() => {
+    if (menuSelection && !menuItem) setMenuSelection(null)
+  }, [
+    menuSelection,
+    menuItem,
+  ])
   const currentTrack = usePlayerStore((state) => state.queue[state.trackIndex])
   const isPlaying = usePlayerStore((state) => state.isPlaying)
-  const togglePlaying = usePlayerStore((state) => state.togglePlaying)
-  const playQueue = usePlayerStore((state) => state.playQueue)
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const playingTrackId = collection
     ? collection.playingTrackId
     : isPlaying
       ? currentTrack.id
       : undefined
-  const List = collection ? FlatList<MusicItem> : TabFlatList<MusicItem>
-  const tracks = items.filter((item): item is PlayerTrack => 'albumId' in item)
+  const List = collection ? LegendList<MusicItem> : TabLegendList<MusicItem>
+  const tracks = useMemo(
+    () => items.filter((item): item is PlayerTrack => 'albumId' in item),
+    [
+      items,
+    ],
+  )
+  const collectionRow = collection !== undefined
+  const collectionPlay = collection?.onPlay
+  const keyExtractor = useCallback(
+    (item: MusicItem, index: number) =>
+      collectionRow ? `${item.id}:${index}` : `${'albumId' in item ? 'track' : 'album'}:${item.id}`,
+    [
+      collectionRow,
+    ],
+  )
 
   function actionLabel(item: MusicItem) {
     if (!('albumId' in item)) return 'Abrir álbum'
     return playingTrackId === item.id ? 'Pausar' : 'Reproducir'
   }
 
-  function selectItem(item: MusicItem, index: number) {
-    if (items[index] !== item) return
-    if ('albumId' in item) {
-      const trackIndex = collection ? index : tracks.indexOf(item)
-      if (trackIndex < 0) return
-      if (collection) collection.onPlay(trackIndex)
-      else if (currentTrack.id === item.id) togglePlaying()
-      else playQueue(tracks, trackIndex)
-    } else {
-      openCollection(
-        {
-          kind: 'album',
-          id: item.id,
-        },
-        item.artwork,
-        5,
-      )
-    }
-    onItemSelect?.(item)
-  }
+  const selectItem = useCallback(
+    (item: MusicItem, index: number) => {
+      if (items[index] !== item) return
+      if ('albumId' in item) {
+        const trackIndex = collectionRow ? index : tracks.indexOf(item)
+        if (trackIndex < 0) return
+        if (collectionPlay) collectionPlay(trackIndex)
+        else {
+          const player = usePlayerStore.getState()
+          if (player.queue[player.trackIndex].id === item.id) player.togglePlaying()
+          else player.playQueue(tracks, trackIndex)
+        }
+      } else {
+        openCollection(
+          {
+            kind: 'album',
+            id: item.id,
+          },
+          item.artwork,
+          5,
+        )
+      }
+      onItemSelect?.(item)
+    },
+    [
+      items,
+      tracks,
+      collectionRow,
+      collectionPlay,
+      openCollection,
+      onItemSelect,
+    ],
+  )
+
+  const renderItem = useCallback(
+    ({ item, index }: LegendListRenderItemProps<MusicItem>) => (
+      <MusicRow
+        item={item}
+        index={index}
+        collectionRow={collectionRow}
+        playing={playingTrackId === item.id}
+        onSelect={selectItem}
+        onOptions={setMenuSelection}
+        artworkRef={artworkRef}
+        isArtworkHidden={isArtworkHidden}
+      />
+    ),
+    [
+      collectionRow,
+      playingTrackId,
+      selectItem,
+      artworkRef,
+      isArtworkHidden,
+    ],
+  )
 
   return (
     <>
@@ -102,72 +238,18 @@ export function MusicList({
               },
             })}
         data={items}
-        keyExtractor={(item, index) =>
-          collection ? `${item.id}:${index}` : `${'albumId' in item ? 'track' : 'album'}:${item.id}`
-        }
+        keyExtractor={keyExtractor}
         ListEmptyComponent={
           <Text className='font-inter-regular text-muted text-center p-[20px]'>
             {emptyMessage ?? (collection ? 'Sin canciones' : 'Sin resultados')}
           </Text>
         }
-        renderItem={({ item, index }) => {
-          const albumCollection = {
-            kind: 'album' as const,
-            id: item.id,
-          }
-          const isAlbum = !('albumId' in item)
-          return (
-            <View className='flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'>
-              <Pressable
-                className='flex-1 flex-row items-center gap-[12px]'
-                accessibilityRole='button'
-                accessibilityLabel={`${actionLabel(item)} ${item.title}, ${item.artist}`}
-                onPress={() => selectItem(item, index)}
-              >
-                <Image
-                  ref={isAlbum ? artworkRef(albumCollection) : undefined}
-                  source={item.artwork}
-                  className='w-[52px] h-[52px] rounded-[5px]'
-                  style={{
-                    opacity: isAlbum && isArtworkHidden(albumCollection) ? 0 : 1,
-                  }}
-                />
-                <View className='flex-1 min-w-0 gap-[4px]'>
-                  <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-                    {item.artist}
-                  </Text>
-                </View>
-              </Pressable>
-              <Pressable
-                className='rounded-full items-center justify-center'
-                style={[
-                  GlossyStyles.button,
-                  {
-                    width: collection ? TRACK_ACTION_WIDTH : 34,
-                    height: collection ? TRACK_ACTION_HEIGHT : 34,
-                  },
-                ]}
-                accessibilityRole='button'
-                accessibilityLabel={`Opciones de ${item.title}`}
-                onPress={() =>
-                  setMenuSelection({
-                    item,
-                    index,
-                  })
-                }
-              >
-                <Ionicons
-                  name='ellipsis-horizontal'
-                  size={collection ? 21 : 19}
-                  color={Colors.primary}
-                />
-              </Pressable>
-            </View>
-          )
-        }}
+        renderItem={renderItem}
+        extraData={renderItem}
+        estimatedItemSize={73}
+        drawDistance={300}
+        recycleItems
+        maintainVisibleContentPosition={false}
       />
       <MusicItemMenu
         item={menuItem}
@@ -182,7 +264,7 @@ export function MusicList({
         onClose={() => setMenuSelection(null)}
         onSelect={() => {
           setMenuSelection(null)
-          if (menuSelection) selectItem(menuSelection.item, menuSelection.index)
+          if (menuSelection && menuItem) selectItem(menuItem, menuSelection.index)
         }}
       />
     </>

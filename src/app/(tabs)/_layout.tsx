@@ -9,6 +9,7 @@ export default function TabsLayout() {
   return (
     <DockProvider>
       <Tabs
+        detachInactiveScreens={false}
         screenOptions={{
           headerShown: false,
           animation: reducedMotion ? 'none' : 'fade',
