@@ -10,14 +10,17 @@ import Animated, {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { catalogAlbums } from '@/assets/mock/homeMusic'
 import { catalogTracks } from '@/assets/mock/playerTracks'
-import { recentVinyls } from '@/assets/mock/recentVinyls'
 import { Colors } from '@/components/colors'
-import { MusicList } from '@/components/Elements/TabDock/MusicList'
+import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useSearchHistory } from '@/store/searchHistory'
 
 export default function SearchScreen() {
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
+  const recent = useSearchHistory((state) => state.recent)
+  const remember = useSearchHistory((state) => state.remember)
+  const clearRecent = useSearchHistory((state) => state.clear)
   const titleHeight = useSharedValue(36)
   const progress = useDerivedValue(() =>
     withTiming(searching ? 1 : 0, {
@@ -35,12 +38,23 @@ export default function SearchScreen() {
     opacity: progress.value,
   }))
   const term = query.trim().toLocaleLowerCase()
+  const recentItems = recent.flatMap<MusicItem>((entry) => {
+    const item =
+      entry.kind === 'album'
+        ? catalogAlbums.find((album) => album.id === entry.id)
+        : catalogTracks.find((track) => track.id === entry.id)
+    return item
+      ? [
+          item,
+        ]
+      : []
+  })
   const items = term
     ? [
         ...catalogAlbums,
         ...catalogTracks,
       ].filter((item) => `${item.title} ${item.artist}`.toLocaleLowerCase().includes(term))
-    : recentVinyls
+    : recentItems
 
   function closeSearch() {
     Keyboard.dismiss()
@@ -110,7 +124,32 @@ export default function SearchScreen() {
           </Animated.View>
         </View>
       </View>
-      <MusicList items={items} />
+      <MusicList
+        items={items}
+        emptyMessage={term ? 'Sin resultados' : 'Sin búsquedas recientes'}
+        onItemSelect={
+          term
+            ? (item) =>
+                remember({
+                  kind: 'albumId' in item ? 'track' : 'album',
+                  id: item.id,
+                })
+            : undefined
+        }
+        footer={
+          !term && recentItems.length > 0 ? (
+            <Pressable
+              className='self-center rounded-full border border-muted px-[14px] py-[8px] mt-[20px] mb-[4px]'
+              accessibilityRole='button'
+              onPress={clearRecent}
+            >
+              <Text className='font-inter-medium text-[12px] text-muted'>
+                Eliminar búsquedas recientes
+              </Text>
+            </Pressable>
+          ) : undefined
+        }
+      />
     </SafeAreaView>
   )
 }

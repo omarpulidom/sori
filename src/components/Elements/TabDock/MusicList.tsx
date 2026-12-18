@@ -19,8 +19,14 @@ export type MusicItem = VinylAlbum | PlayerTrack
 export function MusicList({
   items,
   collection,
+  footer,
+  emptyMessage,
+  onItemSelect,
 }: {
   items: MusicItem[]
+  footer?: ReactElement
+  emptyMessage?: string
+  onItemSelect?: (item: MusicItem) => void
   collection?: {
     header: ReactElement
     footer: ReactElement
@@ -69,6 +75,7 @@ export function MusicList({
         5,
       )
     }
+    onItemSelect?.(item)
   }
 
   return (
@@ -89,6 +96,7 @@ export function MusicList({
             }
           : {
               fadeTop: true,
+              ListFooterComponent: footer,
               contentContainerStyle: {
                 paddingHorizontal: 22,
               },
@@ -99,7 +107,7 @@ export function MusicList({
         }
         ListEmptyComponent={
           <Text className='font-inter-regular text-muted text-center p-[20px]'>
-            {collection ? 'Sin canciones' : 'Sin resultados'}
+            {emptyMessage ?? (collection ? 'Sin canciones' : 'Sin resultados')}
           </Text>
         }
         renderItem={({ item, index }) => {

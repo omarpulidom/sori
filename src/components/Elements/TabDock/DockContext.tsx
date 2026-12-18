@@ -236,7 +236,13 @@ export function TabFlatList<Item>({
   ...props
 }: Pick<
   FlatListProps<Item>,
-  'data' | 'renderItem' | 'keyExtractor' | 'contentContainerStyle' | 'style' | 'ListEmptyComponent'
+  | 'data'
+  | 'renderItem'
+  | 'keyExtractor'
+  | 'contentContainerStyle'
+  | 'style'
+  | 'ListEmptyComponent'
+  | 'ListFooterComponent'
 > & {
   fadeTop?: boolean
 }) {
