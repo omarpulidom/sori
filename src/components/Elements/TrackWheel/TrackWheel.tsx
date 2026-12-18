@@ -11,13 +11,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import {
-  type AccessibilityActionEvent,
-  ActivityIndicator,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native'
+import { type AccessibilityActionEvent, Text, useWindowDimensions, View } from 'react-native'
 import { GestureDetector } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, {
@@ -186,7 +180,7 @@ const WheelRow = memo(function WheelRow({
 })
 
 const INITIAL_ROWS = 9
-const ROW_BATCH_SIZE = 8
+const ROW_BATCH_SIZE = 16
 
 function prioritizedRows(count: number, center: number) {
   return Array.from(
@@ -277,15 +271,16 @@ const WheelRows = memo(function WheelRows({
       onPrepared()
       return
     }
-    // Let the first native layout paint, then prepare another small batch.
-    // The next batch is not requested until its predecessor is laid out.
-    if (transitioning) return
+    // Prepare the remaining rows during idle time, including during entry.
+    // Use smaller batches while the artwork transition is running.
     const idle = requestIdleCallback(
       () => {
         setBatch((previous) => {
           if (previous.revision !== batch.revision) return previous
           const existing = new Set(previous.indices)
-          const additions = order.filter((index) => !existing.has(index)).slice(0, ROW_BATCH_SIZE)
+          const additions = order
+            .filter((index) => !existing.has(index))
+            .slice(0, transitioning ? ROW_BATCH_SIZE / 2 : ROW_BATCH_SIZE)
           if (!additions.length) return previous
           return {
             indices: [
@@ -298,7 +293,7 @@ const WheelRows = memo(function WheelRows({
         })
       },
       {
-        timeout: 120,
+        timeout: transitioning ? 250 : 120,
       },
     )
     return () => cancelIdleCallback(idle)
@@ -338,6 +333,7 @@ const WheelRows = memo(function WheelRows({
 
 export function TrackWheel({
   tracks,
+  active = true,
   collectionKey,
   initialIndex = 0,
   scrollPosition: externalScrollPosition,
@@ -348,6 +344,7 @@ export function TrackWheel({
   onPlay,
 }: {
   tracks: PlayerTrack[]
+  active?: boolean
   collectionKey?: string
   initialIndex?: number
   scrollPosition?: SharedValue<number>
@@ -359,7 +356,8 @@ export function TrackWheel({
   trackMenuSource?: TrackMenuSource
   onPlay: (index: number) => void
 }) {
-  const isFocused = useIsFocused()
+  const isScreenFocused = useIsFocused()
+  const isFocused = active && isScreenFocused
   const hasBeenFocused = useRef(isFocused)
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const insets = useSafeAreaInsets()
@@ -391,6 +389,7 @@ export function TrackWheel({
   )
   const initialReady = firstBatchKey === sequenceKey
   const ready = preparedKey === sequenceKey && viewport.width > 0 && viewport.height > 0
+  const visibleRowsReady = initialReady && viewport.width > 0 && viewport.height > 0
   const onInitialReady = useCallback(
     () => setFirstBatchKey(sequenceKey),
     [
@@ -509,7 +508,8 @@ export function TrackWheel({
     position,
     keys,
     metrics,
-    enabled: isFocused && ready && !transitioning && tracks.length > 0,
+    enabled: isFocused && visibleRowsReady && !transitioning && tracks.length > 0,
+    panEnabled: ready,
     reducedMotion,
     onSettled: settleSelection,
     onPlay: play,
@@ -732,11 +732,7 @@ export function TrackWheel({
                   },
                 ]}
               >
-                {initialReady && preparedKey !== sequenceKey && isFocused ? (
-                  <ActivityIndicator size='small' color={Colors.muted} />
-                ) : (
-                  <Ionicons name='ellipsis-horizontal' size={21} color={Colors.primary} />
-                )}
+                <Ionicons name='ellipsis-horizontal' size={21} color={Colors.primary} />
               </View>
               <Animated.View
                 className='absolute inset-x-[24px]'
@@ -752,7 +748,7 @@ export function TrackWheel({
               </Animated.View>
             </View>
           )}
-          {selectedTrack && isFocused && ready && !transitioning && (
+          {selectedTrack && isFocused && visibleRowsReady && !transitioning && (
             <View
               accessible
               accessibilityRole='adjustable'
@@ -780,7 +776,7 @@ export function TrackWheel({
               }}
             />
           )}
-          {selectedTrack && isFocused && ready && !transitioning && (
+          {selectedTrack && isFocused && visibleRowsReady && !transitioning && (
             <View
               accessible
               accessibilityRole='button'

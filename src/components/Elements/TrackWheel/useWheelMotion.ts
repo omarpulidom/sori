@@ -21,6 +21,7 @@ type WheelMotionOptions = {
   keys: readonly string[]
   metrics: WheelMetrics
   enabled: boolean
+  panEnabled: boolean
   reducedMotion: boolean
   onSettled: (index: number, key: string) => void
   onPlay: (index: number, key: string) => void
@@ -32,6 +33,7 @@ export function useWheelMotion({
   keys,
   metrics,
   enabled,
+  panEnabled,
   reducedMotion,
   onSettled,
   onPlay,
@@ -102,7 +104,9 @@ export function useWheelMotion({
   )
 
   const pan = usePanGesture({
-    enabled,
+    // A fling can reach any row, so keep it available once all rows are mounted.
+    // Taps on the initial neighborhood can be handled while preparation continues.
+    enabled: enabled && panEnabled,
     activeOffsetY: [
       -8,
       8,
@@ -210,10 +214,12 @@ export function useWheelMotion({
     if (!enabled)
       scheduleOnUI(() => {
         'worklet'
+        interruptedAtTouch.value = false
         moveTo(position.value, false)
       })
   }, [
     enabled,
+    interruptedAtTouch,
     moveTo,
     position,
   ])
