@@ -471,7 +471,7 @@ export default function CollectionScreen() {
           ) : (
             <View className='flex-1' />
           )}
-          {!artist && (
+          {!artistDetail && (
             <Pressable
               className='w-[40px] h-[40px] rounded-full items-center justify-center'
               style={GlossyStyles.button}
@@ -650,7 +650,7 @@ export default function CollectionScreen() {
                 onEdit={() => setMenu('editPlaylist')}
                 onClose={() => setMenu(null)}
               />
-            ) : (
+            ) : artistSongs ? null : (
               <>
                 <MenuDivider />
                 <SortOptions
