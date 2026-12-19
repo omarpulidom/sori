@@ -22,6 +22,7 @@ import {
 } from '@/components/Elements/CollectionHero/CollectionActions'
 import {
   CollectionHero,
+  CollectionHeroTitle,
   CollectionHeroToolbar,
   useCollectionHeroMotion,
 } from '@/components/Elements/CollectionHero/CollectionHero'
@@ -54,6 +55,10 @@ import { usePlaylistStore } from '@/store/playlists'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const ACTION_GAP = 12
+const CURVE_HEADER_TITLE_INSET = 64
+const CURVE_HEADER_TRAILING_INSET = 24
+const CURVE_HEADER_TITLE_TOP = 12
+const CURVE_HEADER_TEXT_SLOT_HEIGHT = 56
 
 type CollectionParams = {
   kind: string
@@ -255,6 +260,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
   })
   const hasTracks = tracks.length > 0
   const wheelArtwork = layout === 'wheel' && hasTracks ? artwork : undefined
+  const useHeroMetadataInCurve = layout === 'wheel' && !!(album || playlist)
   const expandedLayout = useDerivedValue(() => {
     const { width, height } = titleLayout.value
     const ready =
@@ -263,7 +269,8 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       height > 0 &&
       headerHeight.value > 0 &&
       leadingSpace.value >= 0
-    const expandedScale = width > 0 ? Math.min(1.2, (width + 80) / width) : 1
+    const expandedScale =
+      !useHeroMetadataInCurve && width > 0 ? Math.min(1.2, (width + 80) / width) : 1
     const expandedHeight = height * expandedScale
     const blockHeight = expandedHeight + ACTION_GAP + COLLECTION_ACTION_SIZE
     const canExpand = ready && hasTracks && leadingSpace.value >= blockHeight + 16
@@ -272,6 +279,14 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
     const actionsExpansion =
       ready && hasTracks && leadingSpace.value >= COLLECTION_ACTION_SIZE + 8 ? atStart : 0
     const expandedTop = headerHeight.value + Math.max(0, (leadingSpace.value - blockHeight) / 2)
+    const compactScale =
+      useHeroMetadataInCurve && width > 0 && height > 0 && headerHeight.value > 0
+        ? Math.min(
+            1,
+            (headerHeight.value - CURVE_HEADER_TITLE_TOP * 2) / height,
+            (width - (CURVE_HEADER_TITLE_INSET - CURVE_HEADER_TRAILING_INSET)) / width,
+          )
+        : 1
 
     return {
       ready,
@@ -279,35 +294,34 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       canExpand,
       actionsExpansion,
       expandedTop,
-      expandedScale,
+      scale: compactScale + (expandedScale - compactScale) * expansion,
       height,
     }
   })
 
   const titleStyle = useAnimatedStyle(() => {
-    const { ready, expansion, expandedTop, expandedScale } = expandedLayout.value
+    const { ready, expansion, expandedTop, scale } = expandedLayout.value
     return {
       opacity: layout === 'wheel' && hasTracks && scrollPosition.value === 0 && !ready ? 0 : 1,
       transformOrigin: 'left top',
       transform: [
         {
-          translateX: -40 * expansion,
+          translateX: (CURVE_HEADER_TRAILING_INSET - CURVE_HEADER_TITLE_INSET) * expansion,
         },
         {
-          translateY: (expandedTop - 12) * expansion,
+          translateY: (expandedTop - CURVE_HEADER_TITLE_TOP) * expansion,
         },
         {
-          scale: 1 + (expandedScale - 1) * expansion,
+          scale,
         },
       ],
     }
   })
 
   const actionsStyle = useAnimatedStyle(() => {
-    const { expansion, expandedTop, expandedScale, height, canExpand, actionsExpansion } =
+    const { expansion, expandedTop, scale, height, canExpand, actionsExpansion } =
       expandedLayout.value
-    const scale = 1 + (expandedScale - 1) * expansion
-    const titleTop = 12 + (expandedTop - 12) * expansion
+    const titleTop = CURVE_HEADER_TITLE_TOP + (expandedTop - CURVE_HEADER_TITLE_TOP) * expansion
     return {
       transform: [
         {
@@ -401,6 +415,41 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       <Text className='font-inter-regular text-[13px] text-muted'>
         {album?.artist ?? (artist ? 'Canciones' : playlist ? 'Playlist' : '')}
       </Text>
+    </>
+  )
+  const collectionDetails = (
+    <>
+      {album &&
+        (albumArtist ? (
+          <Pressable
+            accessibilityRole='link'
+            accessibilityLabel={`Ir al artista ${album.artist}`}
+            className='flex-row items-center gap-[4px]'
+            onPress={() =>
+              router.push({
+                pathname: '/collection',
+                params: {
+                  kind: 'artist',
+                  id: albumArtist.id,
+                },
+              })
+            }
+          >
+            <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
+              {album.artist}
+            </Text>
+            <Ionicons name='chevron-forward' size={16} color={Colors.muted} />
+          </Pressable>
+        ) : (
+          <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
+            {album.artist}
+          </Text>
+        ))}
+      {!artistDetail && (
+        <Text className='font-inter-regular text-[13px] text-muted'>
+          {album?.year ?? 'Playlist'}
+        </Text>
+      )}
     </>
   )
   const songActions = {
@@ -508,37 +557,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
         ) : undefined
       }
     >
-      {album &&
-        (albumArtist ? (
-          <Pressable
-            accessibilityRole='link'
-            accessibilityLabel={`Ir al artista ${album.artist}`}
-            className='flex-row items-center gap-[4px]'
-            onPress={() =>
-              router.push({
-                pathname: '/collection',
-                params: {
-                  kind: 'artist',
-                  id: albumArtist.id,
-                },
-              })
-            }
-          >
-            <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-              {album.artist}
-            </Text>
-            <Ionicons name='chevron-forward' size={16} color={Colors.muted} />
-          </Pressable>
-        ) : (
-          <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-            {album.artist}
-          </Text>
-        ))}
-      {!artistDetail && (
-        <Text className='font-inter-regular text-[13px] text-muted'>
-          {album?.year ?? 'Playlist'}
-        </Text>
-      )}
+      {collectionDetails}
       {artist ? (
         <CollectionActions
           className='mt-[7px]'
@@ -622,10 +641,22 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
             >
               <Ionicons name='chevron-back' size={28} color={Colors.primary} />
             </Pressable>
+            {useHeroMetadataInCurve && (
+              <View
+                className='flex-1'
+                style={{
+                  height: CURVE_HEADER_TEXT_SLOT_HEIGHT,
+                }}
+              />
+            )}
             {layout === 'wheel' || artistSongs ? (
               <Animated.View
-                className='flex-1 gap-[5px] pt-[2px]'
-                pointerEvents='none'
+                className={
+                  useHeroMetadataInCurve
+                    ? 'absolute items-start gap-[5px]'
+                    : 'flex-1 gap-[5px] pt-[2px]'
+                }
+                pointerEvents={useHeroMetadataInCurve ? 'box-none' : 'none'}
                 onLayout={(event) => {
                   const { width, height } = event.nativeEvent.layout
                   titleLayout.value = {
@@ -633,9 +664,23 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                     height,
                   }
                 }}
-                style={titleStyle}
+                style={[
+                  useHeroMetadataInCurve && {
+                    top: CURVE_HEADER_TITLE_TOP,
+                    left: CURVE_HEADER_TITLE_INSET,
+                    right: CURVE_HEADER_TRAILING_INSET,
+                  },
+                  titleStyle,
+                ]}
               >
-                {metadata}
+                {useHeroMetadataInCurve ? (
+                  <>
+                    <CollectionHeroTitle title={title} compact={heroMotion.compact} align='left' />
+                    {collectionDetails}
+                  </>
+                ) : (
+                  metadata
+                )}
               </Animated.View>
             ) : (
               <View className='flex-1' />

@@ -154,6 +154,30 @@ export function useCollectionHeroMotion({
 
 type CollectionHeroMotion = ReturnType<typeof useCollectionHeroMotion>
 
+export function CollectionHeroTitle({
+  title,
+  compact,
+  align = 'center',
+}: {
+  title: string
+  compact: boolean
+  align?: 'center' | 'left'
+}) {
+  return (
+    <Text
+      accessibilityRole='header'
+      className='font-inter-bold text-primary tracking-[-1px]'
+      style={{
+        fontSize: compact ? 26 : 34,
+        textAlign: align,
+      }}
+      numberOfLines={compact ? 1 : 2}
+    >
+      {title}
+    </Text>
+  )
+}
+
 export function CollectionHero({
   title,
   artwork,
@@ -225,16 +249,7 @@ export function CollectionHero({
           marginTop: motion.compact ? -12 : -20,
         }}
       >
-        <Text
-          accessibilityRole='header'
-          className='text-center font-inter-bold text-primary tracking-[-1px]'
-          style={{
-            fontSize: motion.compact ? 26 : 34,
-          }}
-          numberOfLines={motion.compact ? 1 : 2}
-        >
-          {title}
-        </Text>
+        <CollectionHeroTitle title={title} compact={motion.compact} />
         {children}
       </View>
       {sectionHeader}
