@@ -48,7 +48,6 @@ import type { Collection } from '@/components/Elements/CollectionTransition/Coll
 import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
-import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary } from '@/store/trackLibrary'
 import { PlayerProgress } from './PlayerProgress'
@@ -265,8 +264,11 @@ function PlayerSheetContent({
   onNavigate: (collection: Collection) => void
 }) {
   const insets = useSafeAreaInsets()
-  const { height } = useWindowDimensions()
+  const { width, height } = useWindowDimensions()
   const contentHeight = Math.max(0, height - insets.top - HANDLE_HEIGHT)
+  const transportWidth = {
+    width: Math.min(480, Math.max(0, width - insets.left - insets.right - 56)) / 5,
+  }
   const compact = height < 740
   const controlColor = playerForeground
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
@@ -274,17 +276,14 @@ function PlayerSheetContent({
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const previous = usePlayerStore((state) => state.previous)
   const next = usePlayerStore((state) => state.next)
+  const shuffleEnabled = usePlayerStore((state) => state.shuffleOrder !== null)
+  const repeatMode = usePlayerStore((state) => state.repeatMode)
+  const toggleShuffle = usePlayerStore((state) => state.toggleShuffle)
+  const cycleRepeat = usePlayerStore((state) => state.cycleRepeat)
   const favorite = useTrackLibrary(
     (state) => track !== undefined && state.favoriteIds.includes(track.id),
   )
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
-  const albumInLibrary = useAlbumLibrary(
-    (state) => track !== undefined && state.addedAtById[track.albumId] !== undefined,
-  )
-  const inLibrary = useTrackLibrary(
-    (state) => track !== undefined && (state.membershipById[track.id] ?? albumInLibrary),
-  )
-  const setMembership = useTrackLibrary((state) => state.setMembership)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const [lyricsVisible, setLyricsVisible] = useState(false)
   const { handlePanGestureHandler } = useBottomSheetGestureHandlers()
@@ -439,23 +438,6 @@ function PlayerSheetContent({
               <Pressable
                 style={styles.groupButton}
                 accessibilityRole='button'
-                accessibilityLabel={
-                  inLibrary ? 'Eliminar de la biblioteca' : 'Agregar a biblioteca'
-                }
-                accessibilityState={{
-                  selected: inLibrary,
-                }}
-                onPress={() => setMembership(track.id, !inLibrary)}
-              >
-                <Ionicons
-                  name={inLibrary ? 'musical-note' : 'musical-note-outline'}
-                  size={24}
-                  color={controlColor}
-                />
-              </Pressable>
-              <Pressable
-                style={styles.groupButton}
-                accessibilityRole='button'
                 accessibilityLabel='Opciones de la canción'
                 onPress={() => setMenuTrack(track)}
               >
@@ -491,7 +473,28 @@ function PlayerSheetContent({
 
           <View style={styles.transportRow} pointerEvents='box-none'>
             <TouchableOpacity
-              style={styles.transportButton}
+              style={[
+                styles.modeButton,
+                transportWidth,
+              ]}
+              accessibilityRole='button'
+              accessibilityLabel='Reproducción aleatoria'
+              accessibilityState={{
+                selected: shuffleEnabled,
+              }}
+              onPress={toggleShuffle}
+            >
+              <Ionicons
+                name='shuffle'
+                size={24}
+                color={shuffleEnabled ? controlColor : 'rgba(255, 255, 255, 0.58)'}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.transportButton,
+                transportWidth,
+              ]}
               accessibilityRole='button'
               accessibilityLabel='Anterior'
               onPress={previous}
@@ -499,7 +502,10 @@ function PlayerSheetContent({
               <Ionicons name='play-back' size={36} color={controlColor} />
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.playButton}
+              style={[
+                styles.playButton,
+                transportWidth,
+              ]}
               accessibilityRole='button'
               accessibilityLabel={isPlaying ? 'Pausar' : 'Reproducir'}
               onPress={togglePlaying}
@@ -507,12 +513,44 @@ function PlayerSheetContent({
               <Ionicons name={isPlaying ? 'pause' : 'play'} size={46} color={controlColor} />
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.transportButton}
+              style={[
+                styles.transportButton,
+                transportWidth,
+              ]}
               accessibilityRole='button'
               accessibilityLabel='Siguiente'
               onPress={next}
             >
               <Ionicons name='play-forward' size={36} color={controlColor} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.modeButton,
+                transportWidth,
+              ]}
+              accessibilityRole='button'
+              accessibilityLabel={
+                repeatMode === 'one'
+                  ? 'Repetir canción'
+                  : repeatMode === 'all'
+                    ? 'Repetir cola'
+                    : 'Repetición desactivada'
+              }
+              accessibilityState={{
+                selected: repeatMode !== 'off',
+              }}
+              onPress={cycleRepeat}
+            >
+              <Ionicons
+                name='repeat'
+                size={24}
+                color={repeatMode !== 'off' ? controlColor : 'rgba(255, 255, 255, 0.58)'}
+              />
+              {repeatMode === 'one' && (
+                <Text style={styles.repeatCount} className='font-inter-semibold'>
+                  1
+                </Text>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -646,7 +684,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-evenly',
     paddingHorizontal: 6,
     flexShrink: 1,
-    flexBasis: 156,
+    flexBasis: 108,
   },
   groupButton: {
     flex: 1,
@@ -657,17 +695,25 @@ const styles = StyleSheet.create({
   transportRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modeButton: {
+    height: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 26,
+    gap: 2,
+  },
+  repeatCount: {
+    color: playerForeground,
+    fontSize: 10,
   },
   transportButton: {
-    width: 62,
     height: 62,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playButton: {
-    width: 68,
     height: 68,
     alignItems: 'center',
     justifyContent: 'center',

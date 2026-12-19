@@ -15,9 +15,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
-import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
-import { GlossyStyles } from '@/components/glossyStyles'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 
 const ROW_HEIGHT = 64
@@ -147,11 +145,8 @@ export function PlayerQueue() {
   const queue = usePlayerStore((state) => state.queue)
   const trackIndex = usePlayerStore((state) => state.trackIndex)
   const shuffleOrder = usePlayerStore((state) => state.shuffleOrder)
-  const repeatMode = usePlayerStore((state) => state.repeatMode)
   const clearUpcomingQueue = usePlayerStore((state) => state.clearUpcomingQueue)
   const moveUpcomingTrack = usePlayerStore((state) => state.moveUpcomingTrack)
-  const toggleShuffle = usePlayerStore((state) => state.toggleShuffle)
-  const cycleRepeat = usePlayerStore((state) => state.cycleRepeat)
   const rows = useMemo(() => {
     const occurrences = new Map<string, number>()
     const keys = queue.map((track) => {
@@ -416,55 +411,6 @@ export function PlayerQueue() {
 
   return (
     <View className='flex-1 min-h-0 self-stretch gap-[10px]' pointerEvents='box-none'>
-      <View className='flex-row items-center gap-[10px] mb-[12px]' pointerEvents='box-none'>
-        <Pressable
-          className='flex-1 h-[36px] rounded-full items-center justify-center'
-          style={
-            shuffleOrder ? GlossyStyles.translucentSelectedButton : GlossyStyles.translucentButton
-          }
-          accessibilityRole='button'
-          accessibilityLabel='Reproducción aleatoria'
-          accessibilityState={{
-            selected: shuffleOrder !== null,
-          }}
-          onPress={toggleShuffle}
-        >
-          <Ionicons
-            name='shuffle'
-            size={22}
-            color={shuffleOrder ? Colors.primary : foregroundColor}
-          />
-        </Pressable>
-        <Pressable
-          className='flex-1 h-[36px] rounded-full flex-row items-center justify-center gap-[4px]'
-          style={
-            repeatMode !== 'off'
-              ? GlossyStyles.translucentSelectedButton
-              : GlossyStyles.translucentButton
-          }
-          accessibilityRole='button'
-          accessibilityLabel={
-            repeatMode === 'one'
-              ? 'Repetir canción'
-              : repeatMode === 'all'
-                ? 'Repetir cola'
-                : 'Repetición desactivada'
-          }
-          accessibilityState={{
-            selected: repeatMode !== 'off',
-          }}
-          onPress={cycleRepeat}
-        >
-          <Ionicons
-            name='repeat'
-            size={22}
-            color={repeatMode !== 'off' ? Colors.primary : foregroundColor}
-          />
-          {repeatMode === 'one' && (
-            <Text className='font-inter-semibold text-[12px] text-primary'>1</Text>
-          )}
-        </Pressable>
-      </View>
       <View className='flex-row items-center justify-between' pointerEvents='box-none'>
         <Text
           className='font-inter-semibold text-[16px]'
