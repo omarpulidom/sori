@@ -58,6 +58,14 @@ const PlayerSheetContext = createContext<(() => void) | null>(null)
 const HANDLE_HEIGHT = 32
 const SHEET_CORNER_RADIUS = 28
 const playerForeground = '#ffffff'
+const waveformHeights = [
+  7,
+  15,
+  22,
+  11,
+  18,
+  8,
+]
 // MaskedView's declarations reference the removed React Native NativeMethods type.
 const ArtworkMask = MaskedView as unknown as ComponentType<
   ViewProps & {
@@ -83,7 +91,12 @@ function PlayerBackdrop(props: BottomSheetBackdropProps) {
   )
 }
 
-function PlayerBackground({ style }: BottomSheetBackgroundProps) {
+function PlayerBackground({
+  style,
+  queueVisible = false,
+}: BottomSheetBackgroundProps & {
+  queueVisible?: boolean
+}) {
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
   const { height } = useWindowDimensions()
 
@@ -97,21 +110,31 @@ function PlayerBackground({ style }: BottomSheetBackgroundProps) {
     >
       {track && (
         <>
-          <Artwork source={track.artwork} blurRadius={65} style={StyleSheet.absoluteFill} />
+          <Artwork
+            source={track.artwork}
+            blurRadius={queueVisible ? 100 : 65}
+            style={StyleSheet.absoluteFill}
+          />
           <View style={styles.backgroundTint} />
-          <ArtworkMask
-            style={{
-              height: height * 0.71,
-            }}
-            maskElement={<View style={styles.artworkMask} />}
-          >
-            <Artwork source={track.artwork} style={StyleSheet.absoluteFill} />
-          </ArtworkMask>
+          {!queueVisible && (
+            <ArtworkMask
+              style={{
+                height: height * 0.71,
+              }}
+              maskElement={<View style={styles.artworkMask} />}
+            >
+              <Artwork source={track.artwork} style={StyleSheet.absoluteFill} />
+            </ArtworkMask>
+          )}
           <View style={styles.topShade} />
         </>
       )}
     </View>
   )
+}
+
+function QueueBackground(props: BottomSheetBackgroundProps) {
+  return <PlayerBackground {...props} queueVisible />
 }
 
 export function PlayerSheetProvider({ children }: { children: ReactNode }) {
@@ -190,7 +213,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
       >
         {children}
       </View>
-      {isOpen && <StatusBar style={queueVisible ? 'dark' : 'light'} />}
+      {isOpen && <StatusBar style='light' />}
       <BottomSheetModal
         ref={sheet}
         name='player'
@@ -212,18 +235,13 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
           sheetCorners,
         ]}
         backdropComponent={PlayerBackdrop}
-        backgroundComponent={queueVisible ? undefined : PlayerBackground}
+        backgroundComponent={queueVisible ? QueueBackground : PlayerBackground}
         backgroundStyle={styles.background}
         handleStyle={{
           paddingTop: insets.top + 10,
           paddingBottom: HANDLE_HEIGHT - 14,
         }}
-        handleIndicatorStyle={[
-          styles.handleIndicator,
-          {
-            backgroundColor: queueVisible ? Colors.muted : 'rgba(255, 255, 255, 0.7)',
-          },
-        ]}
+        handleIndicatorStyle={styles.handleIndicator}
         onDismiss={handleDismiss}
       >
         <PlayerSheetContent
@@ -254,8 +272,8 @@ function PlayerSheetContent({
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const contentHeight = Math.max(0, height - insets.top - HANDLE_HEIGHT)
-  const compact = height < 740 || queueVisible
-  const controlColor = queueVisible ? Colors.primary : playerForeground
+  const compact = height < 740
+  const controlColor = playerForeground
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
@@ -323,6 +341,31 @@ function PlayerSheetContent({
           {track.artist}
         </Text>
       </View>
+      {queueVisible && (
+        <View
+          style={[
+            styles.waveform,
+            {
+              opacity: isPlaying ? 0.76 : 0.42,
+            },
+          ]}
+          accessible
+          accessibilityRole='image'
+          accessibilityLabel={isPlaying ? 'Sonando ahora' : 'Reproducción en pausa'}
+        >
+          {waveformHeights.map((barHeight, index) => (
+            <View
+              key={index}
+              style={[
+                styles.waveformBar,
+                {
+                  height: barHeight,
+                },
+              ]}
+            />
+          ))}
+        </View>
+      )}
     </View>
   )
 
@@ -331,7 +374,7 @@ function PlayerSheetContent({
       <BottomSheetView
         style={{
           height: contentHeight,
-          gap: compact ? 12 : 20,
+          gap: compact || queueVisible ? 12 : 20,
           paddingLeft: insets.left + 28,
           paddingRight: insets.right + 28,
           paddingTop: 8,
@@ -379,7 +422,7 @@ function PlayerSheetContent({
             <View
               style={[
                 styles.actionGroup,
-                queueVisible ? GlossyStyles.button : GlossyStyles.translucentButton,
+                GlossyStyles.translucentButton,
               ]}
               pointerEvents='box-none'
             >
@@ -441,11 +484,15 @@ function PlayerSheetContent({
               }}
               onPress={onToggleQueue}
             >
-              <Ionicons name='list' size={25} color={controlColor} />
+              <Ionicons
+                name='list'
+                size={25}
+                color={queueVisible ? Colors.primary : controlColor}
+              />
             </Pressable>
           </View>
 
-          <PlayerProgress key={track.id} track={track} onArtwork={!queueVisible} />
+          <PlayerProgress key={track.id} track={track} onArtwork />
 
           <View style={styles.transportRow} pointerEvents='box-none'>
             <TouchableOpacity
@@ -525,6 +572,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.7)',
   },
   artworkSpace: {
     flex: 1,
@@ -567,12 +615,24 @@ const styles = StyleSheet.create({
   },
   queueTitle: {
     fontSize: 17,
-    color: Colors.primary,
     textAlign: 'left',
   },
   queueArtist: {
     fontSize: 13,
-    color: Colors.muted,
+    color: 'rgba(255, 255, 255, 0.76)',
+  },
+  waveform: {
+    width: 30,
+    height: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2.5,
+  },
+  waveformBar: {
+    width: 1.8,
+    borderRadius: 1,
+    backgroundColor: playerForeground,
   },
   actionRow: {
     flexDirection: 'row',

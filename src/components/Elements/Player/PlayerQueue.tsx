@@ -5,8 +5,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
-  scrollTo,
   type SharedValue,
+  scrollTo,
   useAnimatedRef,
   useAnimatedStyle,
   useFrameCallback,
@@ -22,6 +22,8 @@ import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 
 const ROW_HEIGHT = 64
 const HANDLE_WIDTH = 32
+const foregroundColor = '#ffffff'
+const secondaryColor = 'rgba(255, 255, 255, 0.76)'
 const keyExtractor = (entry: QueueEntry) => entry.key
 const fixedItemSize = () => ROW_HEIGHT
 
@@ -61,7 +63,7 @@ function QueueRowContent({ entry, position, onPlay, onRemove, onMove }: QueueRow
           onMove?.(position, position + (event.nativeEvent.actionName === 'increment' ? 1 : -1))
         }
       >
-        <Ionicons name='reorder-three-outline' size={24} color='#a6acb7' />
+        <Ionicons name='reorder-three-outline' size={24} color={secondaryColor} />
       </View>
       <Pressable
         className='flex-1 min-w-0 flex-row items-center gap-[10px]'
@@ -71,10 +73,18 @@ function QueueRowContent({ entry, position, onPlay, onRemove, onMove }: QueueRow
       >
         <Artwork source={track.artwork} size={44} className='w-[44px] h-[44px] rounded-[6px]' />
         <View className='flex-1 min-w-0 gap-[3px]'>
-          <Text className='font-inter-semibold text-[14px] text-primary' numberOfLines={1}>
+          <Text
+            className='font-inter-semibold text-[14px]'
+            style={styles.foregroundText}
+            numberOfLines={1}
+          >
             {track.title}
           </Text>
-          <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
+          <Text
+            className='font-inter-regular text-[12px]'
+            style={styles.secondaryText}
+            numberOfLines={1}
+          >
             {track.artist} · {track.albumTitle}
           </Text>
         </View>
@@ -85,7 +95,7 @@ function QueueRowContent({ entry, position, onPlay, onRemove, onMove }: QueueRow
         accessibilityLabel={`Quitar ${track.title} de la cola`}
         onPress={() => onRemove?.(entry)}
       >
-        <Ionicons name='close' size={19} color={Colors.muted} />
+        <Ionicons name='close' size={19} color={secondaryColor} />
       </Pressable>
     </View>
   )
@@ -409,7 +419,9 @@ export function PlayerQueue() {
       <View className='flex-row items-center gap-[10px] mb-[12px]' pointerEvents='box-none'>
         <Pressable
           className='flex-1 h-[36px] rounded-full items-center justify-center'
-          style={shuffleOrder ? GlossyStyles.selected : GlossyStyles.button}
+          style={
+            shuffleOrder ? GlossyStyles.translucentSelectedButton : GlossyStyles.translucentButton
+          }
           accessibilityRole='button'
           accessibilityLabel='Reproducción aleatoria'
           accessibilityState={{
@@ -417,11 +429,19 @@ export function PlayerQueue() {
           }}
           onPress={toggleShuffle}
         >
-          <Ionicons name='shuffle' size={22} color={Colors.primary} />
+          <Ionicons
+            name='shuffle'
+            size={22}
+            color={shuffleOrder ? Colors.primary : foregroundColor}
+          />
         </Pressable>
         <Pressable
           className='flex-1 h-[36px] rounded-full flex-row items-center justify-center gap-[4px]'
-          style={repeatMode !== 'off' ? GlossyStyles.selected : GlossyStyles.button}
+          style={
+            repeatMode !== 'off'
+              ? GlossyStyles.translucentSelectedButton
+              : GlossyStyles.translucentButton
+          }
           accessibilityRole='button'
           accessibilityLabel={
             repeatMode === 'one'
@@ -435,15 +455,23 @@ export function PlayerQueue() {
           }}
           onPress={cycleRepeat}
         >
-          <Ionicons name='repeat' size={22} color={Colors.primary} />
+          <Ionicons
+            name='repeat'
+            size={22}
+            color={repeatMode !== 'off' ? Colors.primary : foregroundColor}
+          />
           {repeatMode === 'one' && (
             <Text className='font-inter-semibold text-[12px] text-primary'>1</Text>
           )}
         </Pressable>
       </View>
       <View className='flex-row items-center justify-between' pointerEvents='box-none'>
-        <Text className='font-inter-semibold text-[19px] text-primary' accessibilityRole='header'>
-          Cola
+        <Text
+          className='font-inter-semibold text-[16px]'
+          style={styles.secondaryText}
+          accessibilityRole='header'
+        >
+          Playing Next
         </Text>
         <Pressable
           disabled={!rows.length || dragEntry !== null}
@@ -452,7 +480,9 @@ export function PlayerQueue() {
           accessibilityLabel='Borrar próximas canciones'
           onPress={clearUpcomingQueue}
         >
-          <Text className='font-inter-medium text-[13px] text-muted'>Borrar</Text>
+          <Text className='font-inter-medium text-[13px]' style={styles.secondaryText}>
+            Clear
+          </Text>
         </Pressable>
       </View>
       <View
@@ -475,7 +505,10 @@ export function PlayerQueue() {
           scrollEnabled={dragEntry === null}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
-            <Text className='font-inter-regular text-[13px] text-muted text-center py-[20px]'>
+            <Text
+              className='font-inter-regular text-[13px] text-center py-[20px]'
+              style={styles.secondaryText}
+            >
               No hay canciones en cola
             </Text>
           }
@@ -488,7 +521,7 @@ export function PlayerQueue() {
             pointerEvents='none'
             style={[
               styles.dragOverlay,
-              GlossyStyles.surface,
+              GlossyStyles.darkSurface,
               overlayStyle,
             ]}
           >
@@ -505,26 +538,18 @@ export function PlayerQueue() {
             />
           </GestureDetector>
         )}
-        <View
-          className='absolute inset-x-0 top-0 h-[8px]'
-          pointerEvents='none'
-          style={{
-            backgroundImage: `linear-gradient(to bottom, ${Colors.background}, ${Colors.background}00)`,
-          }}
-        />
-        <View
-          className='absolute inset-x-0 bottom-0 h-[12px]'
-          pointerEvents='none'
-          style={{
-            backgroundImage: `linear-gradient(to top, ${Colors.background}, ${Colors.background}00)`,
-          }}
-        />
       </View>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
+  foregroundText: {
+    color: foregroundColor,
+  },
+  secondaryText: {
+    color: secondaryColor,
+  },
   row: {
     height: ROW_HEIGHT,
   },

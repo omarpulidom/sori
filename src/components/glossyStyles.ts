@@ -68,12 +68,12 @@ export const GlossyStyles = StyleSheet.create({
       '0px 3px 7px rgba(0, 0, 0, 0.22), inset 0px 1px 3px rgba(0, 0, 0, 0.12), inset 0px -1px 2px rgba(255, 255, 255, 0.24)',
   },
   translucentSelectedButton: {
-    backgroundColor: 'rgba(104, 113, 129, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.48)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.40)',
-    borderTopColor: 'rgba(104, 113, 129, 0.24)',
+    borderColor: 'rgba(255, 255, 255, 0.48)',
+    borderTopColor: 'rgba(255, 255, 255, 0.64)',
     backgroundImage:
-      'linear-gradient(to bottom, rgba(104, 113, 129, 0.14) 0%, rgba(255, 255, 255, 0.10) 52%, rgba(255, 255, 255, 0.19) 100%)',
+      'linear-gradient(to bottom, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.10) 52%, rgba(255, 255, 255, 0.19) 100%)',
     boxShadow:
       '0px 3px 7px rgba(0, 0, 0, 0.18), inset 0px 1px 3px rgba(0, 0, 0, 0.14), inset 0px -1px 2px rgba(255, 255, 255, 0.30)',
   },
