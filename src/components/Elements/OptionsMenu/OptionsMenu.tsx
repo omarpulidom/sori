@@ -127,6 +127,9 @@ export function OptionsMenu({ visible, onClose, children, anchor }: OptionsMenuP
             }
             style={[
               GlossyStyles.surface,
+              {
+                boxShadow: [],
+              },
               anchor,
             ]}
             accessibilityViewIsModal
