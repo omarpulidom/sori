@@ -11,12 +11,14 @@ import { useCollectionTransition } from './CollectionTransition'
 export function CollectionCover({
   collectionKey,
   size,
+  bannerHeight,
   artwork,
   playlistArtworks,
   circular = false,
 }: {
   collectionKey: string
   size: number
+  bannerHeight?: number
   artwork?: ImageSourcePropType
   playlistArtworks?: readonly ImageSourcePropType[]
   circular?: boolean
@@ -27,7 +29,13 @@ export function CollectionCover({
   const target = useRef<ComponentRef<typeof View>>(null)
   const [measured, setMeasured] = useState(false)
   const source = playlistArtworks?.[0] ?? artwork
-  const radius = playlistArtworks ? playlistCoverRadius(size) : circular ? size / 2 : 14
+  const radius = playlistArtworks
+    ? playlistCoverRadius(size)
+    : bannerHeight !== undefined
+      ? 0
+      : circular
+        ? size / 2
+        : 14
 
   useEffect(() => {
     if (!transitioning || !measured) return
@@ -78,7 +86,7 @@ export function CollectionCover({
           resizeMode='cover'
           style={{
             width: size,
-            height: size,
+            height: bannerHeight ?? size,
             borderRadius: radius,
             opacity: transitioning ? 0 : 1,
           }}

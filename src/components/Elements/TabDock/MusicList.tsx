@@ -1,7 +1,18 @@
 import { Ionicons } from '@expo/vector-icons'
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native'
+import {
+  LegendList,
+  type LegendListProps,
+  type LegendListRenderItemProps,
+} from '@legendapp/list/react-native'
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, type ScrollView, Text, View } from 'react-native'
+import {
+  scrollTo,
+  type SharedValue,
+  useAnimatedReaction,
+  useAnimatedRef,
+  useScrollOffset,
+} from 'react-native-reanimated'
 import { getAlbumTracks, type PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
@@ -24,6 +35,9 @@ import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
 
 export type MusicItem = VinylAlbum | PlayerTrack
+
+const COLLECTION_LIST_INSET = 22
+
 const trackActionColor = '#858d9a'
 const heartOutlineStyle = {
   textShadowColor: trackActionColor,
@@ -203,11 +217,29 @@ export function MusicList({
   collection?: {
     header: ReactElement
     footer: ReactElement
+    fullWidthHeader?: boolean
+    clampScrollStart?: boolean
+    scrollOffset?: SharedValue<number>
     playingTrackId?: string
     onPlay: (index: number) => void
     trackMenuSource?: TrackMenuSource
   }
 }) {
+  const scrollRef = useAnimatedRef<ScrollView>()
+  const clampScrollStart = collection?.clampScrollStart ?? false
+  const collectionScrollOffset = collection?.scrollOffset
+  const trackScrollOffset = clampScrollStart || collectionScrollOffset !== undefined
+  const scrollOffset = useScrollOffset(trackScrollOffset ? scrollRef : null)
+  // Legend List forwards the mounted ScrollView, but its ref type names the component.
+  const nativeScrollRef = scrollRef as unknown as LegendListProps<MusicItem>['refScrollView']
+  useAnimatedReaction(
+    () => scrollOffset.value,
+    (offset) => {
+      if (collectionScrollOffset) collectionScrollOffset.value = Math.max(0, offset)
+      if (clampScrollStart && offset < 0) scrollTo(scrollRef, 0, 0, false)
+    },
+  )
+
   const [menuSelection, setMenuSelection] = useState<{
     item: MusicItem
     index: number
@@ -331,10 +363,18 @@ export function MusicList({
         {...(collection
           ? {
               ListHeaderComponent: collection.header,
+              ListHeaderComponentStyle: collection.fullWidthHeader
+                ? {
+                    marginHorizontal: -COLLECTION_LIST_INSET,
+                  }
+                : undefined,
               ListFooterComponent: collection.footer,
+              contentInsetAdjustmentBehavior: collection.fullWidthHeader ? 'never' : undefined,
+              refScrollView: trackScrollOffset ? nativeScrollRef : undefined,
+              scrollEventThrottle: trackScrollOffset ? 16 : undefined,
               showsVerticalScrollIndicator: false,
               contentContainerStyle: {
-                paddingHorizontal: 22,
+                paddingHorizontal: COLLECTION_LIST_INSET,
                 paddingBottom: 16,
               },
               style: {
