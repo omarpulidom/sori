@@ -43,7 +43,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
-import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import { Artwork, ArtworkBackdrop } from '@/components/Elements/Artwork/Artwork'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
@@ -110,12 +110,7 @@ function PlayerBackground({
     >
       {track && (
         <>
-          <Artwork
-            source={track.artwork}
-            blurRadius={queueVisible ? 100 : 65}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.backgroundTint} />
+          <ArtworkBackdrop source={track.artwork} blurRadius={queueVisible ? 100 : 65} />
           {!queueVisible && (
             <ArtworkMask
               style={{
@@ -551,10 +546,6 @@ const styles = StyleSheet.create({
   artworkBackground: {
     backgroundColor: '#202633',
     overflow: 'hidden',
-  },
-  backgroundTint: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(15, 22, 32, 0.46)',
   },
   artworkMask: {
     flex: 1,

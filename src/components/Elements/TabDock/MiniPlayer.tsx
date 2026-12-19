@@ -1,12 +1,22 @@
-import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
-import { memo } from 'react'
-import { Text, View } from 'react-native'
-import { Pressable } from '@/components/Elements/Pressable'
+import { memo, useCallback, useEffect } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { Artwork, ArtworkBackdrop } from '@/components/Elements/Artwork/Artwork'
 import { usePlayerSheet } from '@/components/Elements/Player/PlayerSheet'
+import { Pressable } from '@/components/Elements/Pressable'
 import { usePlayerStore } from '@/store/player'
+import { PLAYER_HEIGHT } from './DockContext'
+
+type PlayerState = ReturnType<typeof usePlayerStore.getState>
+
+function playbackFraction(state: PlayerState) {
+  const durationMs = state.queue[state.trackIndex]?.durationMs ?? 0
+  return durationMs > 0 ? Math.max(0, Math.min(1, state.positionMs / durationMs)) : 0
+}
 
 export const MiniPlayer = memo(function MiniPlayer({
   nextHidden = false,
@@ -14,66 +24,225 @@ export const MiniPlayer = memo(function MiniPlayer({
   nextHidden?: boolean
 }) {
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
+  const trackIndex = usePlayerStore((state) => state.trackIndex)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const next = usePlayerStore((state) => state.next)
   const openPlayer = usePlayerSheet()
+  const width = useSharedValue(0)
+  const progress = useSharedValue(playbackFraction(usePlayerStore.getState()))
+  const preview = useSharedValue(0)
+  const scrubStart = useSharedValue(0)
+  const scrubbing = useSharedValue(false)
+  const trackId = track?.id
+  const durationMs = track?.durationMs ?? 0
+
+  useEffect(() => {
+    progress.value = playbackFraction(usePlayerStore.getState())
+    return usePlayerStore.subscribe((state, previous) => {
+      const trackChanged =
+        state.trackIndex !== previous.trackIndex ||
+        state.queue[state.trackIndex] !== previous.queue[previous.trackIndex]
+      if (trackChanged) {
+        scrubbing.value = false
+      }
+      const fraction = playbackFraction(state)
+      if (trackChanged || fraction !== playbackFraction(previous)) progress.value = fraction
+    })
+  }, [
+    progress,
+    scrubbing,
+  ])
+
+  const commitSeek = useCallback(
+    (id: string, index: number, milliseconds: number) => {
+      const state = usePlayerStore.getState()
+      if (state.trackIndex === index && state.queue[index]?.id === id) {
+        state.seek(id, milliseconds)
+      }
+      progress.value = playbackFraction(usePlayerStore.getState())
+    },
+    [
+      progress,
+    ],
+  )
+
+  const scrubGesture = usePanGesture({
+    enabled: trackId !== undefined && durationMs > 0,
+    activeOffsetX: [
+      -6,
+      6,
+    ],
+    failOffsetY: [
+      -12,
+      12,
+    ],
+    maxPointers: 1,
+    shouldCancelWhenOutside: false,
+    onActivate: (event) => {
+      if (width.value <= 0) return
+      scrubStart.value = progress.value
+      preview.value = Math.max(0, Math.min(1, scrubStart.value + event.translationX / width.value))
+      scrubbing.value = true
+    },
+    onUpdate: (event) => {
+      if (!scrubbing.value || width.value <= 0) return
+      preview.value = Math.max(0, Math.min(1, scrubStart.value + event.translationX / width.value))
+    },
+    onDeactivate: (event) => {
+      if (!scrubbing.value) return
+      scrubbing.value = false
+      if (event.canceled || trackId === undefined) return
+      progress.value = preview.value
+      scheduleOnRN(commitSeek, trackId, trackIndex, preview.value * durationMs)
+    },
+  })
+
+  const fillStyle = useAnimatedStyle(() => ({
+    width: width.value * (scrubbing.value ? preview.value : progress.value),
+  }))
 
   if (!track) return null
 
   return (
-    <View
-      className='flex-1 rounded-full flex-row items-center px-[8px]'
-      style={GlossyStyles.darkSurface}
-    >
-      <Pressable
-        className='flex-1 flex-row items-center gap-[9px] min-w-0'
-        accessibilityRole='button'
-        accessibilityLabel={`Abrir reproductor, ${track.title}, ${track.artist}`}
-        onPress={openPlayer}
-      >
-        <Artwork
-          source={track.artwork}
-          size={40}
-          className='w-[40px] h-[40px] rounded-[8px] bg-darkBorder'
-        />
-        <View className='flex-1 min-w-0 gap-[2px]'>
-          <Text numberOfLines={1} className='font-inter-semibold text-[13px] text-onPrimary'>
-            {track.title}
-          </Text>
-          <Text numberOfLines={1} className='font-inter-regular text-[11px] text-onPrimaryMuted'>
-            {track.artist}
-          </Text>
-        </View>
-      </Pressable>
-      <Pressable
-        accessibilityRole='button'
-        accessibilityLabel={isPlaying ? 'Pausar' : 'Reproducir'}
-        onPress={togglePlaying}
-        className='w-[40px] h-[44px] items-center justify-center'
-      >
+    <View style={styles.shell}>
+      <GestureDetector gesture={scrubGesture}>
         <View
-          className='w-[34px] h-[34px] rounded-full items-center justify-center'
-          style={GlossyStyles.darkButton}
+          style={styles.surface}
+          onLayout={(event) => {
+            width.value = event.nativeEvent.layout.width
+          }}
         >
-          <Ionicons name={isPlaying ? 'pause' : 'play'} color={Colors.onPrimary} size={22} />
-        </View>
-      </Pressable>
-      {!nextHidden && (
-        <Pressable
-          accessibilityRole='button'
-          accessibilityLabel='Siguiente'
-          onPress={next}
-          className='w-[40px] h-[44px] items-center justify-center'
-        >
-          <View
-            className='w-[34px] h-[34px] rounded-full items-center justify-center'
-            style={GlossyStyles.darkButton}
+          <ArtworkBackdrop source={track.artwork} />
+          <Animated.View
+            pointerEvents='none'
+            style={[
+              styles.progressFill,
+              fillStyle,
+            ]}
+          />
+
+          <Pressable
+            className='flex-1 min-w-0 flex-row items-center gap-[8px] self-stretch'
+            accessibilityRole='button'
+            accessibilityLabel={`Abrir reproductor, ${track.title}, ${track.artist}`}
+            accessibilityActions={[
+              {
+                name: 'increment',
+                label: 'Adelantar 10 segundos',
+              },
+              {
+                name: 'decrement',
+                label: 'Retroceder 10 segundos',
+              },
+            ]}
+            onAccessibilityAction={(event) => {
+              const action = event.nativeEvent.actionName
+              if (action !== 'increment' && action !== 'decrement') return
+              const direction = action === 'increment' ? 1 : -1
+              commitSeek(
+                track.id,
+                trackIndex,
+                usePlayerStore.getState().positionMs + direction * 10000,
+              )
+            }}
+            requireToFail={scrubGesture}
+            onPress={openPlayer}
           >
-            <Ionicons name='play-skip-forward' color={Colors.onPrimary} size={20} />
-          </View>
-        </Pressable>
-      )}
+            <View style={styles.artworkSlot}>
+              <Artwork
+                source={track.artwork}
+                size={38}
+                className='w-[38px] h-[38px] rounded-[8px] bg-darkBorder'
+              />
+            </View>
+            <View className='flex-1 min-w-0 gap-[2px]'>
+              <Text numberOfLines={1} className='font-inter-medium text-[14px] text-onPrimary'>
+                {track.title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                className='font-inter-regular text-[12px]'
+                style={styles.artist}
+              >
+                {track.artist}
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityRole='button'
+            accessibilityLabel={isPlaying ? 'Pausar' : 'Reproducir'}
+            requireToFail={scrubGesture}
+            onPress={togglePlaying}
+            style={styles.control}
+          >
+            <Ionicons name={isPlaying ? 'pause' : 'play'} color={Colors.onPrimary} size={25} />
+          </Pressable>
+          {!nextHidden && (
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel='Siguiente'
+              requireToFail={scrubGesture}
+              onPress={next}
+              style={styles.control}
+            >
+              <Ionicons name='play-skip-forward' color={Colors.onPrimary} size={23} />
+            </Pressable>
+          )}
+          <View pointerEvents='none' style={styles.rim} />
+        </View>
+      </GestureDetector>
     </View>
   )
+})
+
+const styles = StyleSheet.create({
+  shell: {
+    flex: 1,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    backgroundColor: Colors.primary,
+    boxShadow: '0px 4px 12px rgba(0, 0, 0, 0.26)',
+  },
+  surface: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: 4,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  artworkSlot: {
+    width: PLAYER_HEIGHT,
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  artist: {
+    color: 'rgba(255, 255, 255, 0.68)',
+  },
+  control: {
+    width: 44,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rim: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    borderTopColor: 'rgba(255, 255, 255, 0.38)',
+    boxShadow:
+      'inset 0px 1px 4px rgba(255, 255, 255, 0.16), inset 0px -2px 5px rgba(255, 255, 255, 0.18)',
+  },
 })

@@ -79,8 +79,27 @@ export const Artwork = memo(function Artwork({
   )
 })
 
+export const ArtworkBackdrop = memo(function ArtworkBackdrop({
+  source,
+  blurRadius = 100,
+}: {
+  source: ImageSourcePropType
+  blurRadius?: number
+}) {
+  return (
+    <View pointerEvents='none' style={StyleSheet.absoluteFill}>
+      <Artwork source={source} blurRadius={blurRadius} style={StyleSheet.absoluteFill} />
+      <View style={styles.backdropTint} />
+    </View>
+  )
+})
+
 const styles = StyleSheet.create({
   clip: {
     overflow: 'hidden',
+  },
+  backdropTint: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(15, 22, 32, 0.46)',
   },
 })
