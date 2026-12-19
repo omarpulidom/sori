@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native'
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import { getAlbumTracks, type PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
@@ -41,6 +41,7 @@ function isTrack(item: MusicItem): item is PlayerTrack {
 const MusicRow = memo(function MusicRow({
   item,
   index,
+  trackNumber,
   collectionRow,
   playing,
   onSelect,
@@ -51,6 +52,7 @@ const MusicRow = memo(function MusicRow({
 }: {
   item: MusicItem
   index: number
+  trackNumber?: number
   collectionRow: boolean
   playing: boolean
   onSelect: (item: MusicItem, index: number) => void
@@ -71,7 +73,9 @@ const MusicRow = memo(function MusicRow({
       className={
         isAlbum
           ? 'flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'
-          : 'flex-row items-center gap-[8px] min-h-[62px] py-[8px] border-b-hairline border-border'
+          : trackNumber !== undefined
+            ? 'flex-row items-center gap-[8px] min-h-[54px] py-[5px] border-b-hairline border-border'
+            : 'flex-row items-center gap-[8px] min-h-[62px] py-[8px] border-b-hairline border-border'
       }
     >
       <Pressable
@@ -84,17 +88,23 @@ const MusicRow = memo(function MusicRow({
         accessibilityLabel={`${isAlbum ? 'Abrir álbum' : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
         onPress={() => onSelect(item, index)}
       >
-        <Artwork
-          ref={isAlbum ? artworkRef(albumCollection) : undefined}
-          source={item.artwork}
-          size={isAlbum ? 52 : 36}
-          className={
-            isAlbum ? 'w-[52px] h-[52px] rounded-[5px]' : 'w-[36px] h-[36px] rounded-[6px]'
-          }
-          style={{
-            opacity: isAlbum && isArtworkHidden(albumCollection) ? 0 : 1,
-          }}
-        />
+        {trackNumber !== undefined ? (
+          <Text className='w-[20px] text-center font-inter-regular text-[12px] text-muted'>
+            {trackNumber}
+          </Text>
+        ) : (
+          <Artwork
+            ref={isAlbum ? artworkRef(albumCollection) : undefined}
+            source={item.artwork}
+            size={isAlbum ? 52 : 36}
+            className={
+              isAlbum ? 'w-[52px] h-[52px] rounded-[5px]' : 'w-[36px] h-[36px] rounded-[6px]'
+            }
+            style={{
+              opacity: isAlbum && isArtworkHidden(albumCollection) ? 0 : 1,
+            }}
+          />
+        )}
         <View className='flex-1 min-w-0 gap-[4px]'>
           <Text
             className={
@@ -106,9 +116,11 @@ const MusicRow = memo(function MusicRow({
           >
             {item.title}
           </Text>
-          <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-            {item.artist}
-          </Text>
+          {trackNumber === undefined && (
+            <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
+              {item.artist}
+            </Text>
+          )}
         </View>
       </Pressable>
       <View className='flex-row items-center gap-[2px]'>
@@ -227,6 +239,22 @@ export function MusicList({
       items,
     ],
   )
+  const albumId =
+    collection?.trackMenuSource?.kind === 'album' ? collection.trackMenuSource.id : undefined
+  const albumTrackNumbers = useMemo(
+    () =>
+      albumId
+        ? new Map(
+            getAlbumTracks(albumId).map((track, index) => [
+              track.id,
+              index + 1,
+            ]),
+          )
+        : undefined,
+    [
+      albumId,
+    ],
+  )
   const collectionRow = collection !== undefined
   const collectionPlay = collection?.onPlay
   const keyExtractor = useCallback(
@@ -276,6 +304,7 @@ export function MusicList({
       <MusicRow
         item={item}
         index={index}
+        trackNumber={albumTrackNumbers?.get(item.id)}
         collectionRow={collectionRow}
         playing={playingTrackId === item.id}
         onSelect={selectItem}
@@ -287,6 +316,7 @@ export function MusicList({
     ),
     [
       collectionRow,
+      albumTrackNumbers,
       playingTrackId,
       selectItem,
       openDownload,
@@ -327,7 +357,7 @@ export function MusicList({
         }
         renderItem={renderItem}
         extraData={renderItem}
-        estimatedItemSize={tracks.length === items.length ? 62 : 73}
+        estimatedItemSize={albumTrackNumbers ? 55 : tracks.length === items.length ? 62 : 73}
         drawDistance={300}
         recycleItems
         maintainVisibleContentPosition={false}
