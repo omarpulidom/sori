@@ -267,6 +267,7 @@ export function TabLegendList<Item>({
   contentContainerStyle,
   style,
   fadeEdges = false,
+  ListHeaderComponent,
   ...props
 }: Pick<
   LegendListProps<Item>,
@@ -293,6 +294,7 @@ export function TabLegendList<Item>({
     <GestureDetector gesture={scrollGestures}>
       <AnimatedLegendList
         {...props}
+        ListHeaderComponent={ListHeaderComponent}
         style={[
           {
             flex: 1,
@@ -302,7 +304,7 @@ export function TabLegendList<Item>({
         contentContainerStyle={[
           contentContainerStyle,
           {
-            paddingTop: fadeEdges ? SCROLL_FADE_HEIGHT : 0,
+            paddingTop: fadeEdges && !ListHeaderComponent ? SCROLL_FADE_HEIGHT : 0,
             paddingBottom,
           },
         ]}
