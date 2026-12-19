@@ -431,7 +431,7 @@ function PlayerSheetContent({
                 onPress={() => toggleFavorite(track.id)}
               >
                 <Ionicons
-                  name={favorite ? 'star' : 'star-outline'}
+                  name={favorite ? 'heart' : 'heart-outline'}
                   size={25}
                   color={controlColor}
                 />
