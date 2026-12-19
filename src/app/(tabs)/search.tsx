@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useDeferredValue, useMemo, useState, useCallback } from 'react'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Keyboard, Pressable, Text, TextInput, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -20,8 +21,21 @@ const searchableItems = [
 const searchTransition = LinearTransition.duration(180)
 
 export default function SearchScreen() {
-  const [query, setQuery] = useState('')
-  const [searching, setSearching] = useState(false)
+  const { query: initialQuery } = useLocalSearchParams<{
+    query?: string
+  }>()
+  const [query, setQuery] = useState(initialQuery ?? '')
+  const [searching, setSearching] = useState(!!initialQuery)
+  useEffect(() => {
+    if (!initialQuery) return
+    setQuery(initialQuery)
+    setSearching(true)
+    router.setParams({
+      query: undefined,
+    })
+  }, [
+    initialQuery,
+  ])
   const recent = useSearchHistory((state) => state.recent)
   const remember = useSearchHistory((state) => state.remember)
   const clearRecent = useSearchHistory((state) => state.clear)

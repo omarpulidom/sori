@@ -125,7 +125,7 @@ const ArtworkContext = createContext<Pick<
 > | null>(null)
 const ARTWORK_SIZE = 192
 const BANNER_HANDOFF_START = 0.7
-export const ALBUM_ARTWORK_FADE = `linear-gradient(to bottom, ${Colors.background}00 68%, ${Colors.background}0f 74%, ${Colors.background}33 80%, ${Colors.background}6e 86%, ${Colors.background}b5 92%, ${Colors.background}e3 96%, ${Colors.background}fa 99%, ${Colors.background} 100%)`
+export const COLLECTION_ARTWORK_FADE = `linear-gradient(to bottom, ${Colors.background}00 68%, ${Colors.background}0f 74%, ${Colors.background}33 80%, ${Colors.background}6e 86%, ${Colors.background}b5 92%, ${Colors.background}e3 96%, ${Colors.background}fa 99%, ${Colors.background} 100%)`
 
 function ArtworkTransition({
   transition,
@@ -318,7 +318,7 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   bannerFade: {
-    backgroundImage: ALBUM_ARTWORK_FADE,
+    backgroundImage: COLLECTION_ARTWORK_FADE,
   },
 })
 

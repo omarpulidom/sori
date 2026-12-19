@@ -1,20 +1,8 @@
 import { Ionicons } from '@expo/vector-icons'
-import MaskedView from '@react-native-masked-view/masked-view'
-import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
-import { type ComponentType, type ReactElement, useCallback, useMemo, useState } from 'react'
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-  type ViewProps,
-} from 'react-native'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { useCallback, useMemo, useState } from 'react'
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
-  Extrapolation,
-  interpolate,
   useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
@@ -25,10 +13,14 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
-import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
+import {
+  CollectionHero,
+  CollectionHeroActions,
+  CollectionHeroToolbar,
+  useCollectionHeroMotion,
+} from '@/components/Elements/CollectionHero/CollectionHero'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
-import { ALBUM_ARTWORK_FADE } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { AlbumOptions } from '@/components/Elements/OptionsMenu/AlbumOptions'
 import {
   AddToPlaylistOptions,
@@ -55,17 +47,13 @@ import {
 import { GlossyStyles } from '@/components/glossyStyles'
 import { sortSongs } from '@/lib/musicSorting'
 import { useAlbumLibrary } from '@/store/albumLibrary'
+import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const ACTION_HEIGHT = 40
 const ACTION_GAP = 12
-const ArtworkMask = MaskedView as unknown as ComponentType<
-  ViewProps & {
-    maskElement: ReactElement
-  }
->
 
 type CollectionParams = {
   kind: string
@@ -114,101 +102,21 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
   const shuffleOrder = usePlayerStore((state) => state.shuffleOrder)
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
-  const focused = useIsFocused()
   const safeWidth = width - insets.left - insets.right
-  const coverSize = Math.min(230, width - insets.left - insets.right - 80)
   const menuTop = insets.top + 58
   const [menu, setMenu] = useState<
     'options' | 'download' | 'addToPlaylist' | 'editPlaylist' | null
   >(null)
-  const [albumStatusBarOnCover, setAlbumStatusBarOnCover] = useState(true)
   const albumFavorite = useAlbumLibrary((state) => !!album && state.favoriteIds.includes(album.id))
   const toggleAlbumFavorite = useAlbumLibrary((state) => state.toggleFavorite)
+  const artistFavorite = useArtistLibrary(
+    (state) => !!artist && state.favoriteIds.includes(artist.id),
+  )
+  const toggleArtistFavorite = useArtistLibrary((state) => state.toggleFavorite)
   const albumArtist = album && musicArtists.find((item) => item.albumIds.includes(album.id))
   const preferredLayout = useViewPreferences((state) => state.collectionLayout)
   const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
   const layout = artistDetail ? 'list' : artistSongs ? artistSongLayout : preferredLayout
-  const showAlbumListHeader = !!album && layout === 'list'
-  const albumToolbarOnArtwork = albumStatusBarOnCover
-  const albumToolbarIconColor = albumToolbarOnArtwork ? Colors.onPrimary : Colors.primary
-  const compactAlbum = height < 620
-  const albumCoverHeight =
-    insets.top + Math.min(safeWidth, height * (height < 510 ? 0.23 : compactAlbum ? 0.28 : 0.43))
-  const albumScrollOffset = useSharedValue(0)
-  const albumToolbarShadeHeight = insets.top + 88
-  const albumToolbarShadeProgress = useDerivedValue(() =>
-    interpolate(
-      albumCoverHeight - albumScrollOffset.value,
-      [
-        insets.top,
-        albumToolbarShadeHeight + albumCoverHeight * 0.2,
-      ],
-      [
-        0,
-        1,
-      ],
-      Extrapolation.CLAMP,
-    ),
-  )
-  const albumArtworkShadeOpacity = useAnimatedStyle(() => ({
-    opacity: albumToolbarShadeProgress.value,
-  }))
-  const albumListShadeOpacity = useAnimatedStyle(() => ({
-    opacity: 1 - albumToolbarShadeProgress.value,
-  }))
-  useAnimatedReaction(
-    () => showAlbumListHeader && albumToolbarShadeProgress.value >= 0.5,
-    (onArtwork, previous) => {
-      if (showAlbumListHeader && onArtwork !== previous)
-        scheduleOnRN(setAlbumStatusBarOnCover, onArtwork)
-    },
-  )
-  const albumBlurProgress = useDerivedValue(() =>
-    interpolate(
-      albumScrollOffset.value,
-      [
-        albumCoverHeight * 0.15,
-        albumCoverHeight * 0.68,
-      ],
-      [
-        0,
-        1,
-      ],
-      Extrapolation.CLAMP,
-    ),
-  )
-  const albumSharpArtworkOpacity = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      albumBlurProgress.value,
-      [
-        0,
-        0.55,
-      ],
-      [
-        1,
-        0,
-      ],
-      Extrapolation.CLAMP,
-    ),
-  }))
-  const albumSoftArtworkOpacity = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      albumBlurProgress.value,
-      [
-        0,
-        0.28,
-        0.55,
-        1,
-      ],
-      [
-        0,
-        1,
-        1,
-        0,
-      ],
-      Extrapolation.CLAMP,
-    ),
-  }))
   const artistId = artist?.id
 
   useFocusEffect(
@@ -289,6 +197,24 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       playlist,
     ],
   )
+  const playlistArtworks = useMemo(
+    () => (playlist ? baseTracks.slice(0, 3).map((track) => track.artwork) : undefined),
+    [
+      baseTracks,
+      playlist,
+    ],
+  )
+  const artwork = album?.artwork ?? artist?.artwork ?? playlistArtworks?.[0]
+  const showListHero = layout === 'list' && !!(album || artistDetail || playlist)
+  const heroMotion = useCollectionHeroMotion({
+    active: showListHero,
+    compactArtwork: !!playlist && !artwork,
+    hasArtwork: !!artwork,
+    width: safeWidth,
+    height,
+    topInset: insets.top,
+  })
+  const title = album?.title ?? artist?.name ?? playlist?.title ?? 'Colección'
   const sortKey = `${kind}:${id}${artistSongs ? ':songs' : ''}`
   const sortPreference = useViewPreferences((state) => state.collectionSorts[sortKey])
   const setCollectionSort = useViewPreferences((state) => state.setCollectionSort)
@@ -447,10 +373,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
 
   function selectLayout(nextLayout: CollectionLayout) {
     if (layout !== nextLayout) {
-      if (album) {
-        albumScrollOffset.value = 0
-        setAlbumStatusBarOnCover(true)
-      }
+      heroMotion.reset()
       scrollPosition.value = initialIndex
       leadingSpace.value = -1
       setFocusRequest(undefined)
@@ -466,14 +389,13 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
   }
 
   const playingTrackId = isPlaying && sameQueue ? currentTrack?.id : undefined
-  const artwork = album?.artwork ?? artist?.artwork
   const metadata = (
     <>
       <Text
         accessibilityRole='header'
         className='font-inter-semibold text-[27px] tracking-[-1px] text-primary'
       >
-        {album?.title ?? artist?.name ?? playlist?.title ?? 'Colección'}
+        {title}
       </Text>
       <Text className='font-inter-regular text-[13px] text-muted'>
         {album?.artist ?? (artist ? 'Canciones' : playlist ? 'Playlist' : '')}
@@ -551,247 +473,186 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
     </View>
   )
 
-  const albumHeader =
-    showAlbumListHeader && album ? (
-      <View className='bg-background'>
-        <View
-          className='overflow-hidden'
-          style={{
-            height: albumCoverHeight,
-          }}
-        >
-          <View pointerEvents='none' style={StyleSheet.absoluteFill}>
-            <Artwork
-              source={album.artwork}
-              size={safeWidth}
-              blurRadius={48}
-              style={StyleSheet.absoluteFill}
+  const listHeader = showListHero ? (
+    <CollectionHero
+      title={title}
+      artwork={artwork}
+      motion={heroMotion}
+      cover={
+        playlistArtworks ? (
+          <View
+            className='flex-1 items-center justify-center'
+            style={{
+              paddingTop: insets.top + 38,
+              paddingBottom: 18,
+            }}
+          >
+            <CollectionCover
+              collectionKey={`${kind}:${id}`}
+              size={Math.min(208, safeWidth * 0.6, heroMotion.coverHeight - insets.top - 56)}
+              playlistArtworks={playlistArtworks}
             />
           </View>
-          <Animated.View
-            pointerEvents='none'
-            style={[
-              StyleSheet.absoluteFill,
-              albumSoftArtworkOpacity,
-            ]}
+        ) : (
+          <CollectionCover
+            collectionKey={`${kind}:${id}`}
+            size={heroMotion.width}
+            bannerHeight={heroMotion.coverHeight}
+            artwork={artwork}
+          />
+        )
+      }
+      sectionHeader={
+        artistDetail && artist ? (
+          <Pressable
+            className='mx-[22px] flex-row justify-between items-center mt-[6px] mb-[8px]'
+            accessibilityRole='button'
+            accessibilityLabel={`Ver todas las canciones de ${artist.name}`}
+            onPress={() =>
+              router.push({
+                pathname: '/collection',
+                params: {
+                  kind: 'artist',
+                  id: artist.id,
+                  view: 'songs',
+                },
+              })
+            }
           >
-            <Artwork
-              source={album.artwork}
-              size={safeWidth}
-              blurRadius={16}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
-          <Animated.View
-            pointerEvents='none'
-            style={[
-              StyleSheet.absoluteFill,
-              albumSharpArtworkOpacity,
-            ]}
+            <Text className='font-inter-bold text-[20px] tracking-[-0.5px] text-primary'>
+              Top canciones
+            </Text>
+            <Ionicons name='chevron-forward' size={23} color={Colors.primary} />
+          </Pressable>
+        ) : undefined
+      }
+    >
+      {album &&
+        (albumArtist ? (
+          <Pressable
+            accessibilityRole='link'
+            accessibilityLabel={`Ir al artista ${album.artist}`}
+            className='flex-row items-center gap-[4px]'
+            onPress={() =>
+              router.push({
+                pathname: '/collection',
+                params: {
+                  kind: 'artist',
+                  id: albumArtist.id,
+                },
+              })
+            }
           >
-            <ArtworkMask
-              style={StyleSheet.absoluteFill}
-              maskElement={<View style={styles.albumArtworkMask} />}
-            >
-              <CollectionCover
-                collectionKey={`album:${album.id}`}
-                size={safeWidth}
-                bannerHeight={albumCoverHeight}
-                artwork={album.artwork}
-              />
-            </ArtworkMask>
-          </Animated.View>
-          <View pointerEvents='none' style={styles.albumArtworkFade} />
-        </View>
-        <View
-          className='self-center w-full max-w-[480px] items-center gap-[5px] px-[20px] pb-[14px]'
-          style={{
-            marginTop: compactAlbum ? -12 : -20,
-          }}
-        >
-          <Text
-            accessibilityRole='header'
-            className='text-center font-inter-bold text-primary tracking-[-1px]'
-            style={{
-              fontSize: compactAlbum ? 26 : 34,
-            }}
-            numberOfLines={compactAlbum ? 1 : 2}
-          >
-            {album.title}
-          </Text>
-          {albumArtist ? (
-            <Pressable
-              accessibilityRole='link'
-              accessibilityLabel={`Ir al artista ${album.artist}`}
-              className='flex-row items-center gap-[4px]'
-              onPress={() =>
-                router.push({
-                  pathname: '/collection',
-                  params: {
-                    kind: 'artist',
-                    id: albumArtist.id,
-                  },
-                })
-              }
-            >
-              <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-                {album.artist}
-              </Text>
-              <Ionicons name='chevron-forward' size={16} color={Colors.muted} />
-            </Pressable>
-          ) : (
             <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
               {album.artist}
             </Text>
-          )}
-          <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
-          <View className='self-stretch flex-row items-center justify-between gap-[8px] mt-[7px]'>
-            <Pressable
-              className='rounded-full disabled:opacity-40'
-              style={[
-                styles.albumIcon,
-                shuffleActive ? GlossyStyles.translucentDarkButton : GlossyStyles.translucentButton,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel='Reproducción aleatoria'
-              accessibilityState={{
-                selected: shuffleActive,
-              }}
-              disabled={!hasTracks}
-              onPress={toggleShuffle}
-            >
-              <Ionicons
-                name='shuffle'
-                size={22}
-                color={shuffleActive ? Colors.onPrimary : Colors.primary}
-              />
-            </Pressable>
-            <View className='flex-row h-[44px] w-[116px] rounded-full' style={GlossyStyles.button}>
-              <Pressable
-                className='flex-1 items-center justify-center'
-                accessibilityRole='button'
-                accessibilityLabel={albumFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-                accessibilityState={{
-                  selected: albumFavorite,
-                }}
-                onPress={() => toggleAlbumFavorite(album.id)}
-              >
-                <Ionicons
-                  name={albumFavorite ? 'heart' : 'heart-outline'}
-                  size={22}
-                  color={Colors.primary}
-                />
-              </Pressable>
-              <Pressable
-                className='flex-1 items-center justify-center'
-                accessibilityRole='button'
-                accessibilityLabel='Descargar álbum'
-                disabled={!hasTracks}
-                onPress={() => setMenu('download')}
-              >
-                <Ionicons
-                  name='arrow-down'
-                  size={22}
-                  color={hasTracks ? Colors.primary : Colors.muted}
-                />
-              </Pressable>
-            </View>
-            <Pressable
-              className='rounded-full disabled:opacity-40'
-              style={[
-                styles.albumIcon,
-                GlossyStyles.button,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel='Reproducir álbum'
-              disabled={!hasTracks}
-              onPress={playAll}
-            >
-              <Ionicons name='play' size={23} color={Colors.primary} />
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    ) : undefined
+            <Ionicons name='chevron-forward' size={16} color={Colors.muted} />
+          </Pressable>
+        ) : (
+          <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
+            {album.artist}
+          </Text>
+        ))}
+      {!artistDetail && (
+        <Text className='font-inter-regular text-[13px] text-muted'>
+          {album?.year ?? 'Playlist'}
+        </Text>
+      )}
+      {artist ? (
+        <CollectionHeroActions
+          center={[
+            {
+              icon: 'heart-outline',
+              selectedIcon: 'heart',
+              label: artistFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
+              selected: artistFavorite,
+              onPress: () => toggleArtistFavorite(artist.id),
+            },
+            {
+              icon: 'search-outline',
+              label: `Buscar música de ${artist.name}`,
+              onPress: () =>
+                router.push({
+                  pathname: '/(tabs)/search',
+                  params: {
+                    query: artist.name,
+                  },
+                }),
+            },
+          ]}
+          trailing={{
+            icon: 'play',
+            label: 'Reproducir Top canciones',
+            disabled: !hasTracks,
+            onPress: playAll,
+          }}
+        />
+      ) : (
+        <CollectionHeroActions
+          leading={{
+            icon: 'shuffle',
+            label: 'Reproducción aleatoria',
+            onPress: toggleShuffle,
+            selected: shuffleActive,
+            disabled: !hasTracks,
+            translucent: true,
+          }}
+          center={[
+            ...(album
+              ? [
+                  {
+                    icon: 'heart-outline' as const,
+                    selectedIcon: 'heart' as const,
+                    label: albumFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
+                    selected: albumFavorite,
+                    onPress: () => toggleAlbumFavorite(album.id),
+                  },
+                ]
+              : []),
+            {
+              icon: 'arrow-down',
+              label: album ? 'Descargar álbum' : 'Descargar playlist',
+              disabled: !hasTracks,
+              onPress: () => setMenu('download'),
+            },
+          ]}
+          trailing={{
+            icon: 'play',
+            label: album ? 'Reproducir álbum' : 'Reproducir playlist',
+            disabled: !hasTracks,
+            onPress: playAll,
+          }}
+        />
+      )}
+    </CollectionHero>
+  ) : undefined
 
   return (
     <View
       className='flex-1 bg-background'
       style={{
-        paddingTop: showAlbumListHeader ? 0 : insets.top,
+        paddingTop: showListHero ? 0 : insets.top,
         paddingRight: insets.right,
         paddingBottom: insets.bottom,
         paddingLeft: insets.left,
       }}
     >
-      {showAlbumListHeader && focused && (
-        <StatusBar style={albumToolbarOnArtwork ? 'light' : 'dark'} />
-      )}
       <View className='flex-1 relative'>
-        {showAlbumListHeader && (
-          <View
-            pointerEvents='none'
-            style={[
-              styles.albumToolbarShade,
-              {
-                height: albumToolbarShadeHeight,
-              },
-            ]}
-          >
-            <Animated.View
-              style={[
-                StyleSheet.absoluteFill,
-                styles.albumToolbarListShade,
-                albumListShadeOpacity,
-              ]}
-            />
-            <Animated.View
-              style={[
-                StyleSheet.absoluteFill,
-                styles.albumToolbarArtworkShade,
-                albumArtworkShadeOpacity,
-              ]}
-            />
-          </View>
+        {showListHero && (
+          <CollectionHeroToolbar
+            motion={heroMotion}
+            onBack={goBack}
+            options={
+              artistDetail
+                ? undefined
+                : {
+                    label: album ? 'Opciones del álbum' : 'Opciones de la colección',
+                    onPress: () => setMenu('options'),
+                  }
+            }
+          />
         )}
-        {showAlbumListHeader && (
-          <View
-            className='flex-row items-center justify-between px-[16px] py-[8px]'
-            style={[
-              styles.albumToolbar,
-              {
-                top: insets.top,
-              },
-            ]}
-            pointerEvents='box-none'
-          >
-            <Pressable
-              className='rounded-full'
-              style={[
-                styles.albumIcon,
-                GlossyStyles.translucentButton,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel='Volver'
-              onPress={goBack}
-            >
-              <Ionicons name='chevron-back' size={25} color={albumToolbarIconColor} />
-            </Pressable>
-            <Pressable
-              className='rounded-full'
-              style={[
-                styles.albumIcon,
-                GlossyStyles.translucentButton,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel='Opciones del álbum'
-              onPress={() => setMenu('options')}
-            >
-              <Ionicons name='ellipsis-horizontal' size={23} color={albumToolbarIconColor} />
-            </Pressable>
-          </View>
-        )}
-        {!showAlbumListHeader && (
+        {!showListHero && (
           <View
             className='flex-row items-center gap-[8px] px-[16px] pt-[12px] pb-[10px] z-30'
             pointerEvents='box-none'
@@ -847,59 +708,15 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                 playingTrackId,
                 trackMenuSource,
                 onPlay: playTrack,
-                fullWidthHeader: showAlbumListHeader,
-                clampScrollStart: showAlbumListHeader,
-                scrollOffset: showAlbumListHeader ? albumScrollOffset : undefined,
+                fullWidthHeader: showListHero,
+                clampScrollStart: showListHero,
+                scrollOffset: showListHero ? heroMotion.scrollOffset : undefined,
                 header:
-                  albumHeader ??
-                  (artistDetail && artist ? (
-                    <View className='items-start gap-[16px] pt-[12px] pb-[8px]'>
-                      <CollectionCover
-                        collectionKey={`${kind}:${id}`}
-                        size={Math.min(190, coverSize)}
-                        artwork={artist.artwork}
-                        circular
-                      />
-                      <Text
-                        accessibilityRole='header'
-                        className='font-inter-extrabold text-[30px] tracking-[-0.8px] text-primary'
-                      >
-                        {artist.name}
-                      </Text>
-                      <Pressable
-                        className='self-stretch flex-row justify-between items-center mt-[8px]'
-                        accessibilityRole='button'
-                        accessibilityLabel={`Ver todas las canciones de ${artist.name}`}
-                        onPress={() =>
-                          router.push({
-                            pathname: '/collection',
-                            params: {
-                              kind: 'artist',
-                              id: artist.id,
-                              view: 'songs',
-                            },
-                          })
-                        }
-                      >
-                        <Text className='font-inter-bold text-[20px] tracking-[-0.5px] text-primary'>
-                          Top canciones
-                        </Text>
-                        <Ionicons name='chevron-forward' size={23} color={Colors.primary} />
-                      </Pressable>
-                    </View>
-                  ) : artistSongs ? (
+                  listHeader ??
+                  (artistSongs ? (
                     <View className='pt-[12px] pb-[12px]'>{actions}</View>
                   ) : (
                     <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
-                      <CollectionCover
-                        collectionKey={`${kind}:${id}`}
-                        size={coverSize}
-                        artwork={artwork}
-                        playlistArtworks={
-                          playlist ? tracks.slice(0, 3).map((track) => track.artwork) : undefined
-                        }
-                        circular={!!artist}
-                      />
                       <View className='self-stretch gap-[5px]'>{metadata}</View>
                       {actions}
                     </View>
@@ -914,7 +731,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                   ),
               }}
             />
-            {!showAlbumListHeader && (
+            {!showListHero && (
               <View
                 pointerEvents='none'
                 className='absolute inset-x-0 top-0 h-[12px]'
@@ -999,7 +816,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
               <AlbumOptions
                 albumId={album.id}
                 tracks={tracks}
-                showFavorite={!showAlbumListHeader}
+                showFavorite={!showListHero}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onClose={() => setMenu(null)}
               />
@@ -1045,41 +862,3 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  albumArtworkMask: {
-    flex: 1,
-    backgroundImage:
-      'linear-gradient(to bottom, #000000 73%, #000000e8 79%, #000000a6 85%, #00000052 91%, #00000014 96%, #00000000 100%)',
-  },
-  albumArtworkFade: {
-    ...StyleSheet.absoluteFill,
-    backgroundImage: ALBUM_ARTWORK_FADE,
-  },
-  albumToolbarShade: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 29,
-  },
-  albumToolbarArtworkShade: {
-    backgroundImage:
-      'linear-gradient(to bottom, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.44) 58%, rgba(0, 0, 0, 0) 100%)',
-  },
-  albumToolbarListShade: {
-    backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}f2 58%, ${Colors.background}00 100%)`,
-  },
-  albumToolbar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    zIndex: 30,
-  },
-  albumIcon: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-})
