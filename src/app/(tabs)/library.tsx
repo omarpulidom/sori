@@ -5,6 +5,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { catalogTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
+import { SongListActions } from '@/components/Elements/CollectionHero/CollectionActions'
+import { DownloadUnavailable } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
@@ -15,6 +17,7 @@ import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOp
 import { GlossyStyles } from '@/components/glossyStyles'
 import { sortMusic, sortSongs } from '@/lib/musicSorting'
 import { useAlbumLibrary } from '@/store/albumLibrary'
+import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackLibrary } from '@/store/trackLibrary'
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
@@ -81,12 +84,12 @@ export default function LibraryScreen() {
     wheelRequested,
     wheelVisible,
   ])
-  const [optionsVisible, setOptionsVisible] = useState(false)
+  const [menu, setMenu] = useState<'options' | 'download' | null>(null)
   const librarySorts = useViewPreferences((state) => state.librarySorts)
   const setLibrarySort = useViewPreferences((state) => state.setLibrarySort)
   const sortSection = section === 'downloads' ? null : section
   function closeOptions() {
-    setOptionsVisible(false)
+    setMenu(null)
   }
   const playlists = usePlaylistStore((state) => state.playlists)
   const addedAtById = useAlbumLibrary((state) => state.addedAtById)
@@ -161,6 +164,19 @@ export default function LibraryScreen() {
       trackMembership,
     ],
   )
+  const shuffleActive = usePlayerStore(
+    (state) =>
+      section === 'songs' &&
+      songLayout === 'list' &&
+      state.shuffleOrder !== null &&
+      state.queue.length === sortedSongs.length &&
+      sortedSongs.every((track, index) => track.id === state.queue[index].id),
+  )
+  function toggleSongShuffle() {
+    const player = usePlayerStore.getState()
+    if (shuffleActive) player.clearShuffle()
+    else player.playShuffled(sortedSongs)
+  }
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const layoutSection = section === 'playlists' || section === 'albums' ? section : null
@@ -194,7 +210,7 @@ export default function LibraryScreen() {
           accessibilityLabel='Opciones de biblioteca'
           className='w-[40px] h-[40px] rounded-full items-center justify-center'
           style={GlossyStyles.translucentButton}
-          onPress={() => setOptionsVisible(true)}
+          onPress={() => setMenu('options')}
         >
           <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
         </Pressable>
@@ -233,7 +249,20 @@ export default function LibraryScreen() {
       </ScrollView>
       <View className='flex-1 relative'>
         {section === 'songs' ? (
-          songLayout === 'list' && <MusicList items={sortedSongs} />
+          songLayout === 'list' && (
+            <MusicList
+              items={sortedSongs}
+              header={
+                <SongListActions
+                  disabled={sortedSongs.length === 0}
+                  shuffleActive={shuffleActive}
+                  onShuffle={toggleSongShuffle}
+                  onDownload={() => setMenu('download')}
+                  onPlay={() => usePlayerStore.getState().playQueue(sortedSongs)}
+                />
+              }
+            />
+          )
         ) : (
           <TabScrollView
             key={`${section}-${isGrid}`}
@@ -311,7 +340,7 @@ export default function LibraryScreen() {
         )}
       </View>
       <OptionsMenu
-        visible={optionsVisible}
+        visible={menu === 'options'}
         onClose={closeOptions}
         anchor={{
           top: insets.top + 64,
@@ -352,6 +381,9 @@ export default function LibraryScreen() {
             />
           </>
         )}
+      </OptionsMenu>
+      <OptionsMenu visible={menu === 'download'} onClose={closeOptions}>
+        <DownloadUnavailable onClose={closeOptions} />
       </OptionsMenu>
     </SafeAreaView>
   )

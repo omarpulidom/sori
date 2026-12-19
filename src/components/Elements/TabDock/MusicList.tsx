@@ -206,11 +206,13 @@ const MusicRow = memo(function MusicRow({
 export function MusicList({
   items,
   collection,
+  header,
   footer,
   emptyMessage,
   onItemSelect,
 }: {
   items: MusicItem[]
+  header?: ReactElement
   footer?: ReactElement
   emptyMessage?: string
   onItemSelect?: (item: MusicItem) => void
@@ -383,6 +385,7 @@ export function MusicList({
             }
           : {
               fadeEdges: true,
+              ListHeaderComponent: header,
               ListFooterComponent: footer,
               contentContainerStyle: {
                 paddingHorizontal: 22,

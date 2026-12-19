@@ -2,14 +2,7 @@ import { Ionicons } from '@expo/vector-icons'
 import MaskedView from '@react-native-masked-view/masked-view'
 import { useIsFocused } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import {
-  type ComponentProps,
-  type ComponentType,
-  type ReactElement,
-  type ReactNode,
-  useCallback,
-  useState,
-} from 'react'
+import { type ComponentType, type ReactElement, type ReactNode, useCallback, useState } from 'react'
 import {
   type ImageSourcePropType,
   Pressable,
@@ -245,94 +238,6 @@ export function CollectionHero({
         {children}
       </View>
       {sectionHeader}
-    </View>
-  )
-}
-
-type CollectionHeroAction = {
-  icon: ComponentProps<typeof Ionicons>['name']
-  selectedIcon?: ComponentProps<typeof Ionicons>['name']
-  label: string
-  onPress: () => void
-  disabled?: boolean
-  selected?: boolean
-  translucent?: boolean
-}
-
-function HeroActionButton({
-  action,
-  grouped = false,
-}: {
-  action: CollectionHeroAction
-  grouped?: boolean
-}) {
-  const { icon, selectedIcon, label, onPress, disabled, selected, translucent } = action
-  const highlighted = translucent && selected
-  const style = grouped
-    ? undefined
-    : highlighted
-      ? GlossyStyles.translucentDarkButton
-      : translucent
-        ? GlossyStyles.translucentButton
-        : GlossyStyles.button
-
-  return (
-    <Pressable
-      className={
-        grouped
-          ? 'flex-1 items-center justify-center'
-          : 'w-[44px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
-      }
-      style={style}
-      accessibilityRole='button'
-      accessibilityLabel={label}
-      accessibilityState={{
-        selected,
-      }}
-      disabled={disabled}
-      onPress={onPress}
-    >
-      <Ionicons
-        name={selected && selectedIcon ? selectedIcon : icon}
-        size={icon === 'play' ? 23 : 22}
-        color={highlighted ? Colors.onPrimary : grouped && disabled ? Colors.muted : Colors.primary}
-      />
-    </Pressable>
-  )
-}
-
-export function CollectionHeroActions({
-  leading,
-  center,
-  trailing,
-}: {
-  leading?: CollectionHeroAction
-  center: readonly CollectionHeroAction[]
-  trailing?: CollectionHeroAction
-}) {
-  return (
-    <View className='self-stretch flex-row items-center gap-[8px] mt-[7px]'>
-      <View className='flex-1 items-start' pointerEvents='box-none'>
-        {leading && <HeroActionButton action={leading} />}
-      </View>
-      {center.length > 0 && (
-        <View
-          className='flex-row h-[44px] rounded-full'
-          style={[
-            GlossyStyles.button,
-            {
-              width: center.length === 1 ? 44 : center.length * 58,
-            },
-          ]}
-        >
-          {center.map((action) => (
-            <HeroActionButton key={action.icon} action={action} grouped />
-          ))}
-        </View>
-      )}
-      <View className='flex-1 items-end' pointerEvents='box-none'>
-        {trailing && <HeroActionButton action={trailing} />}
-      </View>
     </View>
   )
 }

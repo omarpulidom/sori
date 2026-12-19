@@ -15,8 +15,11 @@ import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import {
+  CollectionActions,
+  SongListActions,
+} from '@/components/Elements/CollectionHero/CollectionActions'
+import {
   CollectionHero,
-  CollectionHeroActions,
   CollectionHeroToolbar,
   useCollectionHeroMotion,
 } from '@/components/Elements/CollectionHero/CollectionHero'
@@ -559,7 +562,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
         </Text>
       )}
       {artist ? (
-        <CollectionHeroActions
+        <CollectionActions
           center={[
             {
               icon: 'heart-outline',
@@ -588,7 +591,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
           }}
         />
       ) : (
-        <CollectionHeroActions
+        <CollectionActions
           leading={{
             icon: 'shuffle',
             label: 'Reproducción aleatoria',
@@ -714,7 +717,13 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                 header:
                   listHeader ??
                   (artistSongs ? (
-                    <View className='pt-[12px] pb-[12px]'>{actions}</View>
+                    <SongListActions
+                      disabled={!hasTracks}
+                      shuffleActive={shuffleActive}
+                      onShuffle={toggleShuffle}
+                      onDownload={() => setMenu('download')}
+                      onPlay={playAll}
+                    />
                   ) : (
                     <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
                       <View className='self-stretch gap-[5px]'>{metadata}</View>

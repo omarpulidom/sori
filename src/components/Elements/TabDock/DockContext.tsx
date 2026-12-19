@@ -274,6 +274,7 @@ export function TabLegendList<Item>({
   | 'contentContainerStyle'
   | 'style'
   | 'ListEmptyComponent'
+  | 'ListHeaderComponent'
   | 'ListFooterComponent'
   | 'extraData'
   | 'estimatedItemSize'
