@@ -13,6 +13,7 @@ import {
 import { type ImageSourcePropType, StyleSheet, View } from 'react-native'
 import Animated, {
   Easing,
+  type SharedValue,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -36,11 +37,15 @@ type Measurable = {
   measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => void
 }
 
-type Artwork = {
-  rect: Rect
-  source: ImageSourcePropType
+type ArtworkAppearance = {
   radius: number
   borderWidth?: number
+  crossfadeToDestination?: boolean
+}
+
+type Artwork = ArtworkAppearance & {
+  rect: Rect
+  source: ImageSourcePropType
 }
 type Transition = {
   token: number
@@ -55,21 +60,42 @@ function collectionKey(collection: Collection) {
 }
 
 function measureArtwork(root: Measurable, node: Measurable, onMeasure: (rect: Rect) => void) {
-  root.measureInWindow((rootX, rootY) => {
-    node.measureInWindow((x, y, width, height) => {
-      if (width > 0 && height > 0)
-        onMeasure({
-          x: x - rootX,
-          y: y - rootY,
-          width,
-          height,
-        })
+  let origin: Pick<Rect, 'x' | 'y'> | undefined
+  let frame: Rect | undefined
+
+  function report() {
+    if (!origin || !frame) return
+    onMeasure({
+      x: frame.x - origin.x,
+      y: frame.y - origin.y,
+      width: frame.width,
+      height: frame.height,
     })
+  }
+
+  root.measureInWindow((x, y) => {
+    origin = {
+      x,
+      y,
+    }
+    report()
+  })
+  node.measureInWindow((x, y, width, height) => {
+    if (width > 0 && height > 0) {
+      frame = {
+        x,
+        y,
+        width,
+        height,
+      }
+      report()
+    }
   })
 }
 
 type TransitionContextValue = {
   activeKey: string | null
+  progress: SharedValue<number>
   movingSource: Measurable | null
   movingKey: string | null
   open: (
@@ -82,17 +108,14 @@ type TransitionContextValue = {
     key: string,
     source: ImageSourcePropType,
     node: Measurable,
-    appearance?: {
-      radius: number
-      borderWidth: number
-    },
+    appearance?: ArtworkAppearance,
   ) => void
   cancel: (key: string) => void
 }
 
 const TransitionContext = createContext<Pick<
   TransitionContextValue,
-  'activeKey' | 'arrive' | 'cancel'
+  'activeKey' | 'progress' | 'arrive' | 'cancel'
 > | null>(null)
 const ArtworkContext = createContext<Pick<
   TransitionContextValue,
@@ -100,17 +123,23 @@ const ArtworkContext = createContext<Pick<
 > | null>(null)
 const ARTWORK_SIZE = 192
 
+export function artworkHandoffOpacity(progress: number) {
+  'worklet'
+  return Math.max(0, Math.min(1, (progress - 0.45) / 0.55))
+}
+
 function ArtworkTransition({
   transition,
+  progress,
   onReady,
   onComplete,
 }: {
   transition: Transition
+  progress: SharedValue<number>
   onReady: (token: number) => void
   onComplete: (token: number) => void
 }) {
   const { from, to, token } = transition
-  const progress = useSharedValue(0)
   const differentArtwork = !!to && from.source !== to.source
 
   useEffect(() => {
@@ -143,6 +172,7 @@ function ArtworkTransition({
     const scale = Math.min(scaleX, scaleY)
 
     return {
+      opacity: end.crossfadeToDestination ? 1 - artworkHandoffOpacity(value) : 1,
       borderRadius: radius / scale,
       borderWidth: ((end.borderWidth ?? 2) * value) / scale,
       transform: [
@@ -161,6 +191,24 @@ function ArtworkTransition({
       ],
     }
   })
+  const artworkCropStyle = useAnimatedStyle(() => {
+    if (!to?.crossfadeToDestination) return {}
+
+    const value = progress.value
+    const width = from.rect.width + (to.rect.width - from.rect.width) * value
+    const height = from.rect.height + (to.rect.height - from.rect.height) * value
+    // Counteract the non-uniform scaling of the flight frame so the image stays proportional.
+    return {
+      transform: [
+        {
+          scaleX: Math.max(1, height / width),
+        },
+        {
+          scaleY: Math.max(1, width / height),
+        },
+      ],
+    }
+  })
   const destinationStyle = useAnimatedStyle(() => ({
     opacity: Math.max(0, Math.min(1, (progress.value - 0.4) / 0.6)),
   }))
@@ -173,28 +221,35 @@ function ArtworkTransition({
           artworkStyle,
         ]}
       >
-        <CachedArtwork
-          source={from.source}
-          size={ARTWORK_SIZE}
-          resizeMode='cover'
-          style={styles.image}
-          onLoad={() => onReady(token)}
-        />
-        {differentArtwork && to && (
-          <Animated.View
-            style={[
-              styles.image,
-              destinationStyle,
-            ]}
-          >
-            <CachedArtwork
-              source={to.source}
-              size={ARTWORK_SIZE}
-              resizeMode='cover'
-              style={styles.image}
-            />
-          </Animated.View>
-        )}
+        <Animated.View
+          style={[
+            styles.image,
+            artworkCropStyle,
+          ]}
+        >
+          <CachedArtwork
+            source={from.source}
+            size={ARTWORK_SIZE}
+            resizeMode='cover'
+            style={styles.image}
+            onLoad={() => onReady(token)}
+          />
+          {differentArtwork && to && (
+            <Animated.View
+              style={[
+                styles.image,
+                destinationStyle,
+              ]}
+            >
+              <CachedArtwork
+                source={to.source}
+                size={ARTWORK_SIZE}
+                resizeMode='cover'
+                style={styles.image}
+              />
+            </Animated.View>
+          )}
+        </Animated.View>
       </Animated.View>
     </View>
   )
@@ -229,6 +284,7 @@ const styles = StyleSheet.create({
 export function CollectionTransitionProvider({ children }: { children: ReactNode }) {
   const root = useRef<ComponentRef<typeof View>>(null)
   const reducedMotion = useReducedMotion()
+  const progress = useSharedValue(0)
   const [transition, setTransition] = useState<Transition | null>(null)
   const current = useRef<Transition | null>(null)
   const nextToken = useRef(0)
@@ -287,17 +343,21 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
         return
       }
 
-      preloadArtwork(source)
+      const isAlbum = collection.kind === 'album'
+      if (!isAlbum) preloadArtwork(source)
       const token = ++nextToken.current
       pending.current = token
-      timer.current = setTimeout(() => {
-        if (pending.current !== token) return
-        finish(token)
-        router.push({
-          pathname: '/collection',
-          params: collection,
-        })
-      }, 150)
+      timer.current = setTimeout(
+        () => {
+          if (pending.current !== token) return
+          finish(token)
+          router.push({
+            pathname: '/collection',
+            params: collection,
+          })
+        },
+        isAlbum ? 48 : 150,
+      )
 
       measureArtwork(rootNode, node, (rect) => {
         if (pending.current !== token) return
@@ -312,15 +372,18 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
             radius,
           },
         }
+        progress.value = 0
         current.current = flight
         setTransition(flight)
-        timer.current = setTimeout(() => navigate(token), 40)
+        if (isAlbum) navigate(token)
+        else timer.current = setTimeout(() => navigate(token), 40)
       })
     },
     [
       reducedMotion,
       finish,
       navigate,
+      progress,
     ],
   )
 
@@ -329,10 +392,7 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
       key: string,
       source: ImageSourcePropType,
       node: Measurable,
-      appearance?: {
-        radius: number
-        borderWidth: number
-      },
+      appearance?: ArtworkAppearance,
     ) => {
       const flight = current.current
       const rootNode = root.current
@@ -346,6 +406,7 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
             source,
             radius: appearance?.radius ?? Math.min(rect.width, rect.height) / 2,
             borderWidth: appearance?.borderWidth ?? 2,
+            crossfadeToDestination: appearance?.crossfadeToDestination,
           },
         }
         current.current = landed
@@ -375,11 +436,13 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
   const context = useMemo(
     () => ({
       activeKey,
+      progress,
       arrive,
       cancel,
     }),
     [
       activeKey,
+      progress,
       arrive,
       cancel,
     ],
@@ -406,6 +469,7 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
             <ArtworkTransition
               key={transition.token}
               transition={transition}
+              progress={progress}
               onReady={navigate}
               onComplete={finish}
             />
@@ -469,6 +533,6 @@ export function useCollectionArtwork() {
   return {
     artworkRef,
     openCollection,
-    isArtworkHidden,
+      isArtworkHidden,
   }
 }

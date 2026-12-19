@@ -2,11 +2,12 @@ import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { useIsFocused } from 'expo-router'
 import { type ComponentRef, useEffect, useRef, useState } from 'react'
 import { type ImageSourcePropType, View } from 'react-native'
+import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import {
   PlaylistCover,
   playlistCoverRadius,
 } from '@/components/Elements/RecentPlaylists/PlaylistCover'
-import { useCollectionTransition } from './CollectionTransition'
+import { artworkHandoffOpacity, useCollectionTransition } from './CollectionTransition'
 
 export function CollectionCover({
   collectionKey,
@@ -23,12 +24,18 @@ export function CollectionCover({
   playlistArtworks?: readonly ImageSourcePropType[]
   circular?: boolean
 }) {
-  const { activeKey, arrive, cancel } = useCollectionTransition()
+  const { activeKey, progress, arrive, cancel } = useCollectionTransition()
   const focused = useIsFocused()
   const transitioning = focused && activeKey === collectionKey
   const target = useRef<ComponentRef<typeof View>>(null)
   const [measured, setMeasured] = useState(false)
+  const [loadedArtwork, setLoadedArtwork] = useState<ImageSourcePropType>()
   const source = playlistArtworks?.[0] ?? artwork
+  const isBanner = bannerHeight !== undefined
+  const CoverFrame = isBanner ? Animated.View : View
+  const bannerOpacity = useAnimatedStyle(() => ({
+    opacity: isBanner && transitioning ? artworkHandoffOpacity(progress.value) : 1,
+  }))
   const radius = playlistArtworks
     ? playlistCoverRadius(size)
     : bannerHeight !== undefined
@@ -43,11 +50,13 @@ export function CollectionCover({
       cancel(collectionKey)
       return
     }
+    if (isBanner && loadedArtwork !== source) return
     const frame = requestAnimationFrame(() => {
       if (target.current)
         arrive(collectionKey, source, target.current, {
           radius,
           borderWidth: 0,
+          crossfadeToDestination: isBanner,
         })
     })
     return () => cancelAnimationFrame(frame)
@@ -55,6 +64,8 @@ export function CollectionCover({
     transitioning,
     measured,
     source,
+    isBanner,
+    loadedArtwork,
     radius,
     collectionKey,
     arrive,
@@ -70,7 +81,7 @@ export function CollectionCover({
   )
 
   return (
-    <View onLayout={() => setMeasured(true)}>
+    <CoverFrame onLayout={() => setMeasured(true)} style={isBanner ? bannerOpacity : undefined}>
       {playlistArtworks ? (
         <PlaylistCover
           artworks={playlistArtworks}
@@ -84,14 +95,15 @@ export function CollectionCover({
           source={artwork}
           size={size}
           resizeMode='cover'
+          onLoad={isBanner ? () => setLoadedArtwork(artwork) : undefined}
           style={{
             width: size,
             height: bannerHeight ?? size,
             borderRadius: radius,
-            opacity: transitioning ? 0 : 1,
+            opacity: transitioning && !isBanner ? 0 : 1,
           }}
         />
       ) : null}
-    </View>
+    </CoverFrame>
   )
 }
