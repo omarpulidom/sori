@@ -14,6 +14,7 @@ import { type ImageSourcePropType, StyleSheet, View } from 'react-native'
 import Animated, {
   Easing,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -95,7 +96,7 @@ function measureArtwork(root: Measurable, node: Measurable, onMeasure: (rect: Re
 
 type TransitionContextValue = {
   activeKey: string | null
-  progress: SharedValue<number>
+  handoffOpacity: SharedValue<number>
   movingSource: Measurable | null
   movingKey: string | null
   open: (
@@ -110,36 +111,39 @@ type TransitionContextValue = {
     node: Measurable,
     appearance?: ArtworkAppearance,
   ) => void
+  markBannerReady: (key: string) => void
   cancel: (key: string) => void
 }
 
 const TransitionContext = createContext<Pick<
   TransitionContextValue,
-  'activeKey' | 'progress' | 'arrive' | 'cancel'
+  'activeKey' | 'handoffOpacity' | 'arrive' | 'markBannerReady' | 'cancel'
 > | null>(null)
 const ArtworkContext = createContext<Pick<
   TransitionContextValue,
   'open' | 'movingSource' | 'movingKey'
 > | null>(null)
 const ARTWORK_SIZE = 192
-
-export function artworkHandoffOpacity(progress: number) {
-  'worklet'
-  return Math.max(0, Math.min(1, (progress - 0.45) / 0.55))
-}
+const BANNER_HANDOFF_START = 0.7
+export const ALBUM_ARTWORK_FADE = `linear-gradient(to bottom, ${Colors.background}00 68%, ${Colors.background}0f 74%, ${Colors.background}33 80%, ${Colors.background}6e 86%, ${Colors.background}b5 92%, ${Colors.background}e3 96%, ${Colors.background}fa 99%, ${Colors.background} 100%)`
 
 function ArtworkTransition({
   transition,
   progress,
+  handoffOpacity,
+  bannerReady,
   onReady,
   onComplete,
 }: {
   transition: Transition
   progress: SharedValue<number>
+  handoffOpacity: SharedValue<number>
+  bannerReady: SharedValue<boolean>
   onReady: (token: number) => void
   onComplete: (token: number) => void
 }) {
   const { from, to, token } = transition
+  const crossfadeToBanner = to?.crossfadeToDestination === true
   const differentArtwork = !!to && from.source !== to.source
 
   useEffect(() => {
@@ -147,19 +151,36 @@ function ArtworkTransition({
     progress.value = withTiming(
       1,
       {
-        duration: 160,
+        duration: crossfadeToBanner ? 120 : 160,
         easing: Easing.out(Easing.cubic),
       },
       (finished) => {
-        if (finished) scheduleOnRN(onComplete, token)
+        if (finished && !crossfadeToBanner) scheduleOnRN(onComplete, token)
       },
     )
   }, [
     to,
+    crossfadeToBanner,
     progress,
     token,
     onComplete,
   ])
+
+  useAnimatedReaction(
+    () => crossfadeToBanner && progress.value >= BANNER_HANDOFF_START && bannerReady.value,
+    (canCrossfade, previous) => {
+      if (!canCrossfade || previous) return
+      handoffOpacity.value = withTiming(
+        1,
+        {
+          duration: 80,
+        },
+        (finished) => {
+          if (finished) scheduleOnRN(onComplete, token)
+        },
+      )
+    },
+  )
 
   const artworkStyle = useAnimatedStyle(() => {
     const end = to ?? from
@@ -172,9 +193,11 @@ function ArtworkTransition({
     const scale = Math.min(scaleX, scaleY)
 
     return {
-      opacity: end.crossfadeToDestination ? 1 - artworkHandoffOpacity(value) : 1,
+      opacity: crossfadeToBanner ? 1 - handoffOpacity.value : 1,
       borderRadius: radius / scale,
-      borderWidth: ((end.borderWidth ?? 2) * value) / scale,
+      ...(!crossfadeToBanner && {
+        borderWidth: ((end.borderWidth ?? 2) * value) / scale,
+      }),
       transform: [
         {
           translateX: from.rect.x + (end.rect.x - from.rect.x) * value,
@@ -211,6 +234,12 @@ function ArtworkTransition({
   })
   const destinationStyle = useAnimatedStyle(() => ({
     opacity: Math.max(0, Math.min(1, (progress.value - 0.4) / 0.6)),
+  }))
+  const bannerFadeStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(
+      0,
+      Math.min(1, (progress.value - BANNER_HANDOFF_START) / (1 - BANNER_HANDOFF_START)),
+    ),
   }))
 
   return (
@@ -250,6 +279,15 @@ function ArtworkTransition({
             </Animated.View>
           )}
         </Animated.View>
+        {crossfadeToBanner && (
+          <Animated.View
+            style={[
+              StyleSheet.absoluteFill,
+              styles.bannerFade,
+              bannerFadeStyle,
+            ]}
+          />
+        )}
       </Animated.View>
     </View>
   )
@@ -279,12 +317,17 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  bannerFade: {
+    backgroundImage: ALBUM_ARTWORK_FADE,
+  },
 })
 
 export function CollectionTransitionProvider({ children }: { children: ReactNode }) {
   const root = useRef<ComponentRef<typeof View>>(null)
   const reducedMotion = useReducedMotion()
   const progress = useSharedValue(0)
+  const handoffOpacity = useSharedValue(0)
+  const bannerReady = useSharedValue(false)
   const [transition, setTransition] = useState<Transition | null>(null)
   const current = useRef<Transition | null>(null)
   const nextToken = useRef(0)
@@ -373,6 +416,8 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
           },
         }
         progress.value = 0
+        handoffOpacity.value = 0
+        bannerReady.value = false
         current.current = flight
         setTransition(flight)
         if (isAlbum) navigate(token)
@@ -384,6 +429,18 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
       finish,
       navigate,
       progress,
+      handoffOpacity,
+      bannerReady,
+    ],
+  )
+
+  const markBannerReady = useCallback(
+    (key: string) => {
+      const flight = current.current
+      if (flight && collectionKey(flight.collection) === key) bannerReady.value = true
+    },
+    [
+      bannerReady,
     ],
   )
 
@@ -436,14 +493,16 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
   const context = useMemo(
     () => ({
       activeKey,
-      progress,
+      handoffOpacity,
       arrive,
+      markBannerReady,
       cancel,
     }),
     [
       activeKey,
-      progress,
+      handoffOpacity,
       arrive,
+      markBannerReady,
       cancel,
     ],
   )
@@ -470,6 +529,8 @@ export function CollectionTransitionProvider({ children }: { children: ReactNode
               key={transition.token}
               transition={transition}
               progress={progress}
+              handoffOpacity={handoffOpacity}
+              bannerReady={bannerReady}
               onReady={navigate}
               onComplete={finish}
             />
@@ -533,6 +594,6 @@ export function useCollectionArtwork() {
   return {
     artworkRef,
     openCollection,
-      isArtworkHidden,
+    isArtworkHidden,
   }
 }

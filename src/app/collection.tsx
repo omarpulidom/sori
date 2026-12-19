@@ -28,6 +28,7 @@ import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
+import { ALBUM_ARTWORK_FADE } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { AlbumOptions } from '@/components/Elements/OptionsMenu/AlbumOptions'
 import {
   AddToPlaylistOptions,
@@ -1053,7 +1054,7 @@ const styles = StyleSheet.create({
   },
   albumArtworkFade: {
     ...StyleSheet.absoluteFill,
-    backgroundImage: `linear-gradient(to bottom, ${Colors.background}00 68%, ${Colors.background}0f 74%, ${Colors.background}33 80%, ${Colors.background}6e 86%, ${Colors.background}b5 92%, ${Colors.background}e3 96%, ${Colors.background}fa 99%, ${Colors.background} 100%)`,
+    backgroundImage: ALBUM_ARTWORK_FADE,
   },
   albumToolbarShade: {
     position: 'absolute',

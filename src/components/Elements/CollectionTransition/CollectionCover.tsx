@@ -7,7 +7,7 @@ import {
   PlaylistCover,
   playlistCoverRadius,
 } from '@/components/Elements/RecentPlaylists/PlaylistCover'
-import { artworkHandoffOpacity, useCollectionTransition } from './CollectionTransition'
+import { useCollectionTransition } from './CollectionTransition'
 
 export function CollectionCover({
   collectionKey,
@@ -24,7 +24,7 @@ export function CollectionCover({
   playlistArtworks?: readonly ImageSourcePropType[]
   circular?: boolean
 }) {
-  const { activeKey, progress, arrive, cancel } = useCollectionTransition()
+  const { activeKey, handoffOpacity, arrive, markBannerReady, cancel } = useCollectionTransition()
   const focused = useIsFocused()
   const transitioning = focused && activeKey === collectionKey
   const target = useRef<ComponentRef<typeof View>>(null)
@@ -34,7 +34,7 @@ export function CollectionCover({
   const isBanner = bannerHeight !== undefined
   const CoverFrame = isBanner ? Animated.View : View
   const bannerOpacity = useAnimatedStyle(() => ({
-    opacity: isBanner && transitioning ? artworkHandoffOpacity(progress.value) : 1,
+    opacity: isBanner && transitioning ? handoffOpacity.value : 1,
   }))
   const radius = playlistArtworks
     ? playlistCoverRadius(size)
@@ -50,26 +50,41 @@ export function CollectionCover({
       cancel(collectionKey)
       return
     }
-    if (isBanner && loadedArtwork !== source) return
-    const frame = requestAnimationFrame(() => {
+    const measureDestination = () => {
       if (target.current)
         arrive(collectionKey, source, target.current, {
           radius,
           borderWidth: 0,
           crossfadeToDestination: isBanner,
         })
-    })
+    }
+    if (isBanner) {
+      measureDestination()
+      return
+    }
+    const frame = requestAnimationFrame(measureDestination)
     return () => cancelAnimationFrame(frame)
   }, [
     transitioning,
     measured,
     source,
     isBanner,
-    loadedArtwork,
     radius,
     collectionKey,
     arrive,
     cancel,
+  ])
+
+  useEffect(() => {
+    if (isBanner && transitioning && source !== undefined && loadedArtwork === source)
+      markBannerReady(collectionKey)
+  }, [
+    isBanner,
+    transitioning,
+    source,
+    loadedArtwork,
+    collectionKey,
+    markBannerReady,
   ])
 
   useEffect(
