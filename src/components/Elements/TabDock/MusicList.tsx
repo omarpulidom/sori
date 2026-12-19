@@ -345,6 +345,7 @@ export function MusicList({
       <TrackOptionsMenu
         track={menuItem && isTrack(menuItem) ? menuItem : undefined}
         source={collection?.trackMenuSource}
+        showFavorite={false}
         onClose={() => setMenuSelection(null)}
       />
       <OptionsMenu visible={downloadVisible} onClose={() => setDownloadVisible(false)}>

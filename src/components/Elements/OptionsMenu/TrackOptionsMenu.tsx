@@ -22,12 +22,14 @@ export type TrackMenuSource = {
 function TrackOptions({
   track,
   source,
+  showFavorite,
   onChoosePlaylist,
   onClose,
   onNavigate,
 }: {
   track: PlayerTrack
   source?: TrackMenuSource
+  showFavorite: boolean
   onChoosePlaylist: () => void
   onClose: () => void
   onNavigate?: (collection: Collection) => void
@@ -71,22 +73,26 @@ function TrackOptions({
 
   return (
     <>
-      <View className='flex-row'>
-        <MenuAction
-          compact
-          icon={favorite ? 'heart' : 'heart-outline'}
-          label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-          onPress={() => toggleFavorite(track.id)}
-        />
-        {!inLibrary && (
-          <MenuAction
-            compact
-            icon='add-circle-outline'
-            label='Agregar a biblioteca'
-            onPress={() => setMembership(track.id, true)}
-          />
-        )}
-      </View>
+      {(showFavorite || !inLibrary) && (
+        <View className='flex-row'>
+          {showFavorite && (
+            <MenuAction
+              compact
+              icon={favorite ? 'heart' : 'heart-outline'}
+              label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              onPress={() => toggleFavorite(track.id)}
+            />
+          )}
+          {!inLibrary && (
+            <MenuAction
+              compact
+              icon='add-circle-outline'
+              label='Agregar a biblioteca'
+              onPress={() => setMembership(track.id, true)}
+            />
+          )}
+        </View>
+      )}
       <MenuDivider />
       <MenuAction icon='list-outline' label='Agregar a playlist' onPress={onChoosePlaylist} />
       <MenuDivider />
@@ -151,11 +157,13 @@ function TrackOptions({
 export function TrackOptionsMenu({
   track,
   source,
+  showFavorite = true,
   onClose,
   onNavigate,
 }: {
   track?: PlayerTrack
   source?: TrackMenuSource
+  showFavorite?: boolean
   onClose: () => void
   onNavigate?: (collection: Collection) => void
 }) {
@@ -200,6 +208,7 @@ export function TrackOptionsMenu({
             <TrackOptions
               track={track}
               source={source}
+              showFavorite={showFavorite}
               onChoosePlaylist={() => setChoosingPlaylist(true)}
               onClose={onClose}
               onNavigate={onNavigate}
