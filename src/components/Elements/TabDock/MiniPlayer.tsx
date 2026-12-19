@@ -12,6 +12,11 @@ import { usePlayerStore } from '@/store/player'
 import { PLAYER_HEIGHT } from './DockContext'
 
 type PlayerState = ReturnType<typeof usePlayerStore.getState>
+const TRACK_SWIPE_MAX_DURATION = 280
+const TRACK_SWIPE_MIN_DISTANCE = 36
+const TRACK_SWIPE_MIN_SPEED = 650
+const SCRUB_CONFIRM_MAX_SPEED = 500
+const SCRUB_CONFIRM_MIN_DURATION = 24
 
 function playbackFraction(state: PlayerState) {
   const durationMs = state.queue[state.trackIndex]?.durationMs ?? 0
@@ -33,7 +38,9 @@ export const MiniPlayer = memo(function MiniPlayer({
   const progress = useSharedValue(playbackFraction(usePlayerStore.getState()))
   const preview = useSharedValue(0)
   const scrubStart = useSharedValue(0)
+  const swipeStartedAt = useSharedValue(0)
   const scrubbing = useSharedValue(false)
+  const scrubConfirmed = useSharedValue(false)
   const trackId = track?.id
   const durationMs = track?.durationMs ?? 0
 
@@ -67,6 +74,13 @@ export const MiniPlayer = memo(function MiniPlayer({
     ],
   )
 
+  const commitTrackSwipe = useCallback((id: string, index: number, direction: number) => {
+    const state = usePlayerStore.getState()
+    if (state.trackIndex !== index || state.queue[index]?.id !== id) return
+    if (direction < 0) state.next()
+    else state.previous()
+  }, [])
+
   const scrubGesture = usePanGesture({
     enabled: trackId !== undefined && durationMs > 0,
     activeOffsetX: [
@@ -79,22 +93,59 @@ export const MiniPlayer = memo(function MiniPlayer({
     ],
     maxPointers: 1,
     shouldCancelWhenOutside: false,
-    onActivate: (event) => {
+    onBegin: () => {
+      swipeStartedAt.value = Date.now()
+    },
+    onActivate: () => {
       if (width.value <= 0) return
       scrubStart.value = progress.value
-      preview.value = Math.max(0, Math.min(1, scrubStart.value + event.translationX / width.value))
+      preview.value = progress.value
+      scrubConfirmed.value = false
       scrubbing.value = true
     },
     onUpdate: (event) => {
       if (!scrubbing.value || width.value <= 0) return
+      if (!scrubConfirmed.value) {
+        const elapsed = Math.max(1, Date.now() - swipeStartedAt.value)
+        const distance = Math.abs(event.translationX)
+        const speed = Math.max(Math.abs(event.velocityX), (distance / elapsed) * 1000)
+        if (
+          elapsed <= TRACK_SWIPE_MAX_DURATION &&
+          (elapsed < SCRUB_CONFIRM_MIN_DURATION || distance < 3 || speed >= SCRUB_CONFIRM_MAX_SPEED)
+        )
+          return
+        scrubConfirmed.value = true
+      }
       preview.value = Math.max(0, Math.min(1, scrubStart.value + event.translationX / width.value))
     },
     onDeactivate: (event) => {
       if (!scrubbing.value) return
       scrubbing.value = false
       if (event.canceled || trackId === undefined) return
-      progress.value = preview.value
-      scheduleOnRN(commitSeek, trackId, trackIndex, preview.value * durationMs)
+
+      const elapsed = Math.max(1, Date.now() - swipeStartedAt.value)
+      const distance = Math.abs(event.translationX)
+      const releaseSpeed = event.velocityX * Math.sign(event.translationX)
+      const averageSpeed = (distance / elapsed) * 1000
+      const trackSwipe =
+        !scrubConfirmed.value &&
+        elapsed <= TRACK_SWIPE_MAX_DURATION &&
+        distance >= TRACK_SWIPE_MIN_DISTANCE &&
+        releaseSpeed >= 0 &&
+        Math.max(releaseSpeed, averageSpeed) >= TRACK_SWIPE_MIN_SPEED
+
+      if (trackSwipe) {
+        scheduleOnRN(commitTrackSwipe, trackId, trackIndex, Math.sign(event.translationX))
+        return
+      }
+
+      if (width.value <= 0) return
+      const nextProgress = Math.max(
+        0,
+        Math.min(1, scrubStart.value + event.translationX / width.value),
+      )
+      progress.value = nextProgress
+      scheduleOnRN(commitSeek, trackId, trackIndex, nextProgress * durationMs)
     },
   })
 
