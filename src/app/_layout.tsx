@@ -8,11 +8,14 @@ import { Colors } from '@/components/colors'
 import { CollectionTransitionProvider } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
+import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
 
 void SplashScreen.preventAutoHideAsync()
 
 export default function RootLayout() {
   const [loaded, error] = useFonts(AppFonts)
+
+  useEffect(preloadInitialHomeAlbumArtwork, [])
 
   useEffect(() => {
     if (loaded || error) {

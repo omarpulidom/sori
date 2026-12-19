@@ -21,12 +21,16 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
 } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import { getInitialVinylIndex } from '@/assets/mock/recentVinyls'
 import { Colors } from '@/components/colors'
-import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import {
+  useHomeAlbumArtwork,
+  useHomeAlbumVisibility,
+} from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 
 const VINYL_TEXTURE = require('../../../assets/images/vinyl-record.png')
 const VINYL_SHADOW = require('../../../assets/images/vinyl-shadow.png')
-const INITIAL_INDEX = 1
 
 export type VinylAlbum = {
   id: string
@@ -54,7 +58,7 @@ const VinylItem = memo(function VinylItem({
   selected,
   onPress,
 }: VinylItemProps) {
-  const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
+  const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('vinyls')
   const collection = {
     kind: 'album' as const,
     id: album.id,
@@ -222,7 +226,7 @@ const VinylItem = memo(function VinylItem({
           }}
         >
           <Artwork
-            ref={artworkRef(collection)}
+            ref={artworkRef(collection, album.artwork)}
             size={coverSize}
             source={album.artwork}
             className='w-full h-full rounded-[2px]'
@@ -247,16 +251,35 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
   const coverSize = Math.round(Math.min(carouselWidth * 0.36, 194))
   const itemWidth = Math.round(Math.min(carouselWidth * 0.59, coverSize * 1.65))
   const horizontalInset = (carouselWidth - itemWidth) / 2
-  const initialIndex = Math.min(INITIAL_INDEX, Math.max(0, albums.length - 1))
+  const initialIndex = getInitialVinylIndex(albums.length)
   const [activeIndex, setActiveIndex] = useState(initialIndex)
   const scrollRef = useRef<ScrollViewInstance>(null)
   const measuredItemWidth = useRef(0)
   const scrollX = useSharedValue(initialIndex * itemWidth)
   const reducedMotion = useReducedMotion()
+  const { railRef, refresh } = useHomeAlbumVisibility('vinyls')
+  const attachScrollView = useCallback(
+    (view: ScrollViewInstance | null) => {
+      scrollRef.current = view
+      railRef(view)
+    },
+    [
+      railRef,
+    ],
+  )
 
-  const scrollHandler = useAnimatedScrollHandler({
-    onScroll: (event) => {
+  const scrollHandler = useAnimatedScrollHandler<{
+    lastActivityAt?: number
+  }>({
+    onScroll: (event, context) => {
       scrollX.value = event.contentOffset.x
+      if (refresh) {
+        const now = performance.now()
+        if (now - (context.lastActivityAt ?? -Infinity) >= 64) {
+          context.lastActivityAt = now
+          scheduleOnRN(refresh)
+        }
+      }
     },
   })
 
@@ -289,6 +312,7 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
   function settleScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const index = Math.round(event.nativeEvent.contentOffset.x / itemWidth)
     setActiveIndex(Math.max(0, Math.min(index, albums.length - 1)))
+    refresh?.()
   }
 
   if (!albums[activeIndex]) return null
@@ -333,7 +357,7 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
           />
         </View>
         <Animated.ScrollView
-          ref={scrollRef}
+          ref={attachScrollView}
           horizontal
           showsHorizontalScrollIndicator={false}
           decelerationRate='fast'
@@ -351,6 +375,7 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
             y: 0,
           }}
           onContentSizeChange={syncInitialOffset}
+          onLayout={refresh}
           onScroll={scrollHandler}
           onScrollEndDrag={settleScroll}
           onMomentumScrollEnd={settleScroll}

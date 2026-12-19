@@ -1,11 +1,15 @@
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
-import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import {
+  useHomeAlbumArtwork,
+  useHomeAlbumVisibility,
+} from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 import { usePlayerStore } from '@/store/player'
 
 export function RecentlyPlayed() {
-  const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
+  const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('recent')
+  const { railRef, refresh } = useHomeAlbumVisibility('recent')
   const { width } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(122, Math.max(90, width * 0.275)))
   const recent = usePlayerStore((state) => state.recentlyPlayed)
@@ -19,10 +23,14 @@ export function RecentlyPlayed() {
         recently played
       </Text>
       <ScrollView
+        ref={railRef}
         horizontal
         nestedScrollEnabled
         showsHorizontalScrollIndicator={false}
         className='grow-0'
+        onLayout={refresh}
+        onScroll={refresh}
+        scrollEventThrottle={64}
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingBottom: 4,
@@ -53,7 +61,7 @@ export function RecentlyPlayed() {
               onPress={() => openCollection(entry, artwork, artist ? cardWidth / 2 : 8)}
             >
               <Artwork
-                ref={artworkRef(entry)}
+                ref={artworkRef(entry, artwork)}
                 source={artwork}
                 size={cardWidth}
                 resizeMode='cover'

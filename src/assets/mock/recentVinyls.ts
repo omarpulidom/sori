@@ -1,5 +1,9 @@
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 
+export function getInitialVinylIndex(albumCount: number) {
+  return Math.min(1, Math.max(0, albumCount - 1))
+}
+
 export const recentVinyls: (VinylAlbum & {
   year: number
 })[] = [

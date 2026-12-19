@@ -18,6 +18,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 
 export const PLAYER_HEIGHT = 58
@@ -64,9 +65,10 @@ export function useTabDock() {
 type ScrollContext = {
   lastY: number
   travel: number
+  lastActivityAt?: number
 }
 
-function useDockScrollBehavior(fadeEdges: boolean) {
+function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void) {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()
   const focused = useSharedValue(false)
@@ -140,6 +142,13 @@ function useDockScrollBehavior(fadeEdges: boolean) {
       context.travel = 0
     },
     onScroll: (event, context) => {
+      if (onScrollActivity && focused.value) {
+        const now = performance.now()
+        if (now - (context.lastActivityAt ?? -Infinity) >= 64) {
+          context.lastActivityAt = now
+          scheduleOnRN(onScrollActivity)
+        }
+      }
       const maximum = Math.max(0, event.contentSize.height - event.layoutMeasurement.height)
       const y = Math.max(0, Math.min(event.contentOffset.y, maximum))
       const delta = y - (context.lastY ?? y)
@@ -218,12 +227,17 @@ export function TabScrollView({
   children,
   contentContainerClassName,
   fadeEdges = false,
+  onScrollActivity,
 }: {
   children: ReactNode
   contentContainerClassName?: string
   fadeEdges?: boolean
+  onScrollActivity?: () => void
 }) {
-  const { scrollGestures, scrollHandler, paddingBottom } = useDockScrollBehavior(fadeEdges)
+  const { scrollGestures, scrollHandler, paddingBottom } = useDockScrollBehavior(
+    fadeEdges,
+    onScrollActivity,
+  )
 
   const content = (
     <GestureDetector gesture={scrollGestures}>

@@ -66,12 +66,18 @@ const ArtworkMask = MaskedView as unknown as ComponentType<
   }
 >
 
+type CollectionParams = {
+  kind: string
+  id: string
+  view?: string
+}
+
 export default function CollectionScreen() {
-  const { kind, id, view } = useLocalSearchParams<{
-    kind: string
-    id: string
-    view?: string
-  }>()
+  const params = useLocalSearchParams<CollectionParams>()
+  return <CollectionContent key={`${params.kind}:${params.id}:${params.view ?? ''}`} {...params} />
+}
+
+function CollectionContent({ kind, id, view }: CollectionParams) {
   const album = kind === 'album' ? catalogAlbums.find((item) => item.id === id) : undefined
   const artist = kind === 'artist' ? musicArtists.find((item) => item.id === id) : undefined
   const artistSongs = !!artist && view === 'songs'

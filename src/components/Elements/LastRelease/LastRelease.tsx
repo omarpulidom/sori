@@ -5,12 +5,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { lastReleases, musicArtists } from '@/assets/mock/homeMusic'
 import { getAlbumTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
-import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import {
+  useHomeAlbumArtwork,
+  useHomeAlbumVisibility,
+} from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 
 export function LastRelease() {
-  const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
+  const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('releases')
+  const { railRef, refresh } = useHomeAlbumVisibility('releases')
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const cardWidth = Math.round(Math.min(370, Math.max(250, width * 0.83)))
@@ -29,10 +33,14 @@ export function LastRelease() {
         last releases
       </Text>
       <ScrollView
+        ref={railRef}
         horizontal
         nestedScrollEnabled
         showsHorizontalScrollIndicator={false}
         className='grow-0'
+        onLayout={refresh}
+        onScroll={refresh}
+        scrollEventThrottle={64}
         snapToInterval={cardWidth + 12}
         snapToAlignment='start'
         decelerationRate='fast'
@@ -75,7 +83,7 @@ export function LastRelease() {
                 onPress={() => openCollection(artistCollection, artist.artwork, 22)}
               >
                 <Artwork
-                  ref={artworkRef(artistCollection)}
+                  ref={artworkRef(artistCollection, artist.artwork)}
                   source={artist.artwork}
                   size={44}
                   className='w-[44px] h-[44px] rounded-full bg-surface'
@@ -96,7 +104,7 @@ export function LastRelease() {
                   onPress={() => openCollection(albumCollection, track.artwork, 7)}
                 >
                   <Artwork
-                    ref={artworkRef(albumCollection)}
+                    ref={artworkRef(albumCollection, track.artwork)}
                     source={track.artwork}
                     size={66}
                     className='w-[66px] h-[66px] rounded-[7px]'
