@@ -2,7 +2,14 @@ import { Ionicons } from '@expo/vector-icons'
 import { memo, useCallback, useEffect } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LayoutAnimationConfig,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+} from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 import { Artwork, ArtworkBackdrop } from '@/components/Elements/Artwork/Artwork'
@@ -17,6 +24,12 @@ const TRACK_SWIPE_MIN_DISTANCE = 36
 const TRACK_SWIPE_MIN_SPEED = 650
 const SCRUB_CONFIRM_MAX_SPEED = 500
 const SCRUB_CONFIRM_MIN_DURATION = 24
+const trackFadeIn = FadeIn.duration(150)
+const trackFadeOut = FadeOut.duration(150)
+const backdropTransition = {
+  duration: 150,
+  skipOnCacheHit: 'all',
+} as const
 
 function playbackFraction(state: PlayerState) {
   const durationMs = state.queue[state.trackIndex]?.durationMs ?? 0
@@ -34,6 +47,7 @@ export const MiniPlayer = memo(function MiniPlayer({
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const next = usePlayerStore((state) => state.next)
   const openPlayer = usePlayerSheet()
+  const reduceMotion = useReducedMotion()
   const width = useSharedValue(0)
   const progress = useSharedValue(playbackFraction(usePlayerStore.getState()))
   const preview = useSharedValue(0)
@@ -164,7 +178,10 @@ export const MiniPlayer = memo(function MiniPlayer({
             width.value = event.nativeEvent.layout.width
           }}
         >
-          <ArtworkBackdrop source={track.artwork} />
+          <ArtworkBackdrop
+            source={track.artwork}
+            transition={reduceMotion ? 0 : backdropTransition}
+          />
           <Animated.View
             pointerEvents='none'
             style={[
@@ -174,7 +191,7 @@ export const MiniPlayer = memo(function MiniPlayer({
           />
 
           <Pressable
-            className='flex-1 min-w-0 flex-row items-center gap-[8px] self-stretch'
+            className='flex-1 min-w-0 self-stretch'
             accessibilityRole='button'
             accessibilityLabel={`Abrir reproductor, ${track.title}, ${track.artist}`}
             accessibilityActions={[
@@ -200,24 +217,38 @@ export const MiniPlayer = memo(function MiniPlayer({
             requireToFail={scrubGesture}
             onPress={openPlayer}
           >
-            <View style={styles.artworkSlot}>
-              <Artwork
-                source={track.artwork}
-                size={38}
-                className='w-[38px] h-[38px] rounded-[8px] bg-darkBorder'
-              />
-            </View>
-            <View className='flex-1 min-w-0 gap-[2px]'>
-              <Text numberOfLines={1} className='font-inter-medium text-[14px] text-onPrimary'>
-                {track.title}
-              </Text>
-              <Text
-                numberOfLines={1}
-                className='font-inter-regular text-[12px]'
-                style={styles.artist}
-              >
-                {track.artist}
-              </Text>
+            <View style={styles.metadataViewport} collapsable={false} pointerEvents='none'>
+              <LayoutAnimationConfig skipEntering>
+                <Animated.View
+                  key={`${track.id}:${trackIndex}`}
+                  entering={trackFadeIn}
+                  exiting={trackFadeOut}
+                  style={styles.metadata}
+                >
+                  <View style={styles.artworkSlot}>
+                    <Artwork
+                      source={track.artwork}
+                      size={38}
+                      className='w-[38px] h-[38px] rounded-[8px] bg-darkBorder'
+                    />
+                  </View>
+                  <View className='flex-1 min-w-0 gap-[2px]'>
+                    <Text
+                      numberOfLines={1}
+                      className='font-inter-medium text-[14px] text-onPrimary'
+                    >
+                      {track.title}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      className='font-inter-regular text-[12px]'
+                      style={styles.artist}
+                    >
+                      {track.artist}
+                    </Text>
+                  </View>
+                </Animated.View>
+              </LayoutAnimationConfig>
             </View>
           </Pressable>
           <Pressable
@@ -270,6 +301,16 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  metadataViewport: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  metadata: {
+    ...StyleSheet.absoluteFill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   artworkSlot: {
     width: PLAYER_HEIGHT,

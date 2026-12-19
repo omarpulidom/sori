@@ -40,6 +40,7 @@ type ArtworkProps = {
   ref?: ComponentProps<typeof View>['ref']
   resizeMode?: 'cover' | 'contain' | 'stretch'
   blurRadius?: number
+  transition?: ImageProps['transition']
   onLoad?: ImageProps['onLoad']
 }
 
@@ -51,6 +52,7 @@ export const Artwork = memo(function Artwork({
   ref,
   resizeMode = 'cover',
   blurRadius,
+  transition = 0,
   onLoad,
 }: ArtworkProps) {
   return (
@@ -65,13 +67,19 @@ export const Artwork = memo(function Artwork({
     >
       <ExpoImage
         source={nativeSource(source)}
-        recyclingKey={typeof source === 'number' ? String(source) : JSON.stringify(source)}
+        recyclingKey={
+          transition
+            ? undefined
+            : typeof source === 'number'
+              ? String(source)
+              : JSON.stringify(source)
+        }
         contentFit={resizeMode === 'stretch' ? 'fill' : resizeMode}
         blurRadius={blurRadius}
         cachePolicy='memory-disk'
         allowDownscaling
         enforceEarlyResizing={size !== undefined}
-        transition={0}
+        transition={transition}
         style={StyleSheet.absoluteFill}
         onLoad={onLoad}
       />
@@ -82,13 +90,20 @@ export const Artwork = memo(function Artwork({
 export const ArtworkBackdrop = memo(function ArtworkBackdrop({
   source,
   blurRadius = 100,
+  transition,
 }: {
   source: ImageSourcePropType
   blurRadius?: number
+  transition?: ImageProps['transition']
 }) {
   return (
     <View pointerEvents='none' style={StyleSheet.absoluteFill}>
-      <Artwork source={source} blurRadius={blurRadius} style={StyleSheet.absoluteFill} />
+      <Artwork
+        source={source}
+        blurRadius={blurRadius}
+        transition={transition}
+        style={StyleSheet.absoluteFill}
+      />
       <View style={styles.backdropTint} />
     </View>
   )
