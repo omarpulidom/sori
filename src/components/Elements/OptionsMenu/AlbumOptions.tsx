@@ -7,11 +7,13 @@ import { MenuAction, MenuDivider } from './OptionsMenu'
 export function AlbumOptions({
   albumId,
   tracks,
+  showFavorite = true,
   onChoosePlaylist,
   onClose,
 }: {
   albumId: string
   tracks: PlayerTrack[]
+  showFavorite?: boolean
   onChoosePlaylist: () => void
   onClose: () => void
 }) {
@@ -24,22 +26,26 @@ export function AlbumOptions({
   return (
     <>
       <MenuDivider />
-      <View className='flex-row'>
-        <MenuAction
-          compact
-          icon={favorite ? 'heart' : 'heart-outline'}
-          label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-          onPress={() => toggleFavorite(albumId)}
-        />
-        {!inLibrary && (
-          <MenuAction
-            compact
-            icon='add-circle-outline'
-            label='Agregar a biblioteca'
-            onPress={() => addAlbum(albumId)}
-          />
-        )}
-      </View>
+      {(showFavorite || !inLibrary) && (
+        <View className='flex-row'>
+          {showFavorite && (
+            <MenuAction
+              compact
+              icon={favorite ? 'heart' : 'heart-outline'}
+              label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              onPress={() => toggleFavorite(albumId)}
+            />
+          )}
+          {!inLibrary && (
+            <MenuAction
+              compact
+              icon='add-circle-outline'
+              label='Agregar a biblioteca'
+              onPress={() => addAlbum(albumId)}
+            />
+          )}
+        </View>
+      )}
       <MenuAction
         icon='list-outline'
         label='Agregar a playlist'

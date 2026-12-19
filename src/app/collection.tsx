@@ -992,6 +992,7 @@ export default function CollectionScreen() {
               <AlbumOptions
                 albumId={album.id}
                 tracks={tracks}
+                showFavorite={!showAlbumListHeader}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onClose={() => setMenu(null)}
               />
