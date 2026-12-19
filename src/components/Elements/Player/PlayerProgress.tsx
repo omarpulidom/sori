@@ -26,6 +26,7 @@ function PlayerSlider({
   onChange,
   onPreview,
   previewStep = 1,
+  onArtwork,
 }: {
   value: number
   maximum: number
@@ -35,6 +36,7 @@ function PlayerSlider({
   onChange: (value: number) => void
   onPreview?: (value: number | null) => void
   previewStep?: number
+  onArtwork: boolean
 }) {
   const fraction = maximum > 0 ? Math.max(0, Math.min(1, value / maximum)) : 0
   const progress = useSharedValue(fraction)
@@ -122,14 +124,6 @@ function PlayerSlider({
   const fillStyle = useAnimatedStyle(() => ({
     width: width.value * progress.value,
   }))
-  const thumbStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateX: width.value * progress.value,
-      },
-    ],
-  }))
-
   return (
     <GestureDetector gesture={gesture}>
       <View
@@ -154,26 +148,26 @@ function PlayerSlider({
           commit(value + direction * accessibilityStep)
         }}
       >
-        <View style={styles.track}>
+        <View
+          style={[
+            styles.track,
+            onArtwork && styles.artworkTrack,
+          ]}
+        >
           <Animated.View
             style={[
               styles.fill,
+              onArtwork && styles.artworkFill,
               fillStyle,
             ]}
           />
         </View>
-        <Animated.View
-          style={[
-            styles.thumb,
-            thumbStyle,
-          ]}
-        />
       </View>
     </GestureDetector>
   )
 }
 
-export function PlayerProgress({ track }: { track: PlayerTrack }) {
+export function PlayerProgress({ track, onArtwork }: { track: PlayerTrack; onArtwork: boolean }) {
   const positionMs = usePlayerStore((state) => state.positionMs)
   const seek = usePlayerStore((state) => state.seek)
   const durationMs = track.durationMs
@@ -202,12 +196,21 @@ export function PlayerProgress({ track }: { track: PlayerTrack }) {
         onChange={seekTrack}
         onPreview={setPreviewMs}
         previewStep={1000}
+        onArtwork={onArtwork}
       />
       <View className='flex-row justify-between'>
-        <Text className='font-inter-regular text-[12px] text-muted'>
+        <Text
+          className='font-inter-regular text-[12px] text-muted'
+          style={onArtwork && styles.artworkTime}
+        >
           {formatTime(previewMs ?? positionMs)}
         </Text>
-        <Text className='font-inter-regular text-[12px] text-muted'>{formatTime(durationMs)}</Text>
+        <Text
+          className='font-inter-regular text-[12px] text-muted'
+          style={onArtwork && styles.artworkTime}
+        >
+          {formatTime(durationMs)}
+        </Text>
       </View>
     </View>
   )
@@ -216,7 +219,6 @@ export function PlayerProgress({ track }: { track: PlayerTrack }) {
 const styles = StyleSheet.create({
   touchArea: {
     height: 28,
-    marginHorizontal: 6,
     justifyContent: 'center',
   },
   track: {
@@ -230,12 +232,13 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: Colors.primary,
   },
-  thumb: {
-    position: 'absolute',
-    left: -6,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: Colors.primary,
+  artworkTrack: {
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  artworkFill: {
+    backgroundColor: '#ffffff',
+  },
+  artworkTime: {
+    color: 'rgba(255, 255, 255, 0.76)',
   },
 })

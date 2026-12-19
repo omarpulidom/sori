@@ -2,14 +2,19 @@ import { Ionicons } from '@expo/vector-icons'
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
+  type BottomSheetBackgroundProps,
   BottomSheetModal,
   BottomSheetView,
   TouchableOpacity,
   useBottomSheetGestureHandlers,
 } from '@gorhom/bottom-sheet'
+import MaskedView from '@react-native-masked-view/masked-view'
 import { router } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
 import {
+  type ComponentType,
   createContext,
+  type ReactElement,
   type ReactNode,
   useCallback,
   useContext,
@@ -18,8 +23,23 @@ import {
   useRef,
   useState,
 } from 'react'
-import { BackHandler, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import {
+  BackHandler,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type ViewProps,
+} from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
@@ -28,14 +48,22 @@ import type { Collection } from '@/components/Elements/CollectionTransition/Coll
 import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary } from '@/store/trackLibrary'
 import { PlayerProgress } from './PlayerProgress'
 import { PlayerQueue } from './PlayerQueue'
 
 const PlayerSheetContext = createContext<(() => void) | null>(null)
-const secondaryControlColor = '#929aa8'
-const HANDLE_HEIGHT = 56
+const HANDLE_HEIGHT = 32
+const SHEET_CORNER_RADIUS = 28
+const playerForeground = '#ffffff'
+// MaskedView's declarations reference the removed React Native NativeMethods type.
+const ArtworkMask = MaskedView as unknown as ComponentType<
+  ViewProps & {
+    maskElement: ReactElement
+  }
+>
 const snapPoints = [
   '100%',
 ]
@@ -55,6 +83,37 @@ function PlayerBackdrop(props: BottomSheetBackdropProps) {
   )
 }
 
+function PlayerBackground({ style }: BottomSheetBackgroundProps) {
+  const track = usePlayerStore((state) => state.queue[state.trackIndex])
+  const { height } = useWindowDimensions()
+
+  return (
+    <View
+      pointerEvents='none'
+      style={[
+        style,
+        styles.artworkBackground,
+      ]}
+    >
+      {track && (
+        <>
+          <Artwork source={track.artwork} blurRadius={65} style={StyleSheet.absoluteFill} />
+          <View style={styles.backgroundTint} />
+          <ArtworkMask
+            style={{
+              height: height * 0.71,
+            }}
+            maskElement={<View style={styles.artworkMask} />}
+          >
+            <Artwork source={track.artwork} style={StyleSheet.absoluteFill} />
+          </ArtworkMask>
+          <View style={styles.topShade} />
+        </>
+      )}
+    </View>
+  )
+}
+
 export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const sheet = useRef<BottomSheetModal>(null)
   const presented = useRef(false)
@@ -62,6 +121,25 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false)
   const [queueVisible, setQueueVisible] = useState(false)
   const insets = useSafeAreaInsets()
+  const animatedPosition = useSharedValue(0)
+  const sheetCorners = useAnimatedStyle(() => {
+    const radius = interpolate(
+      animatedPosition.value,
+      [
+        0,
+        SHEET_CORNER_RADIUS * 2,
+      ],
+      [
+        0,
+        SHEET_CORNER_RADIUS,
+      ],
+      Extrapolation.CLAMP,
+    )
+    return {
+      borderTopLeftRadius: radius,
+      borderTopRightRadius: radius,
+    }
+  })
 
   const open = useCallback(() => {
     if (presented.current || !sheet.current) return
@@ -112,28 +190,40 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
       >
         {children}
       </View>
+      {isOpen && <StatusBar style={queueVisible ? 'dark' : 'light'} />}
       <BottomSheetModal
         ref={sheet}
         name='player'
         index={0}
         snapPoints={snapPoints}
-        topInset={insets.top + 8}
         enableDynamicSizing={false}
+        enableOverDrag={false}
         enableContentPanningGesture={!queueVisible}
-        activeOffsetY={[
-          -8,
-          8,
-        ]}
+        activeOffsetY={8}
         failOffsetX={[
           -15,
           15,
         ]}
         enablePanDownToClose
         enableDismissOnClose
+        animatedPosition={animatedPosition}
+        style={[
+          styles.sheet,
+          sheetCorners,
+        ]}
         backdropComponent={PlayerBackdrop}
+        backgroundComponent={queueVisible ? undefined : PlayerBackground}
         backgroundStyle={styles.background}
-        handleStyle={styles.handle}
-        handleIndicatorStyle={styles.handleIndicator}
+        handleStyle={{
+          paddingTop: insets.top + 10,
+          paddingBottom: HANDLE_HEIGHT - 14,
+        }}
+        handleIndicatorStyle={[
+          styles.handleIndicator,
+          {
+            backgroundColor: queueVisible ? Colors.muted : 'rgba(255, 255, 255, 0.7)',
+          },
+        ]}
         onDismiss={handleDismiss}
       >
         <PlayerSheetContent
@@ -162,19 +252,10 @@ function PlayerSheetContent({
   onNavigate: (collection: Collection) => void
 }) {
   const insets = useSafeAreaInsets()
-  const { width, height, fontScale } = useWindowDimensions()
-  const contentHeight = Math.max(0, height - insets.top - 8 - HANDLE_HEIGHT)
-  const artworkGap = queueVisible ? 12 : 24
-  const controlGap = 16
-  const controlsHeight = 210 + Math.max(0, fontScale - 1) * 90
-  const coverSize = Math.max(
-    0,
-    Math.min(
-      280,
-      width - insets.left - insets.right - 48,
-      contentHeight - insets.bottom - 32 - artworkGap - controlGap * 3 - controlsHeight,
-    ),
-  )
+  const { height } = useWindowDimensions()
+  const contentHeight = Math.max(0, height - insets.top - HANDLE_HEIGHT)
+  const compact = height < 740 || queueVisible
+  const controlColor = queueVisible ? Colors.primary : playerForeground
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
@@ -184,6 +265,13 @@ function PlayerSheetContent({
     (state) => track !== undefined && state.favoriteIds.includes(track.id),
   )
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
+  const albumInLibrary = useAlbumLibrary(
+    (state) => track !== undefined && state.addedAtById[track.albumId] !== undefined,
+  )
+  const inLibrary = useTrackLibrary(
+    (state) => track !== undefined && (state.membershipById[track.id] ?? albumInLibrary),
+  )
+  const setMembership = useTrackLibrary((state) => state.setMembership)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const [lyricsVisible, setLyricsVisible] = useState(false)
   const { handlePanGestureHandler } = useBottomSheetGestureHandlers()
@@ -191,10 +279,7 @@ function PlayerSheetContent({
     () =>
       Gesture.Pan()
         .enabled(queueVisible)
-        .activeOffsetY([
-          -8,
-          8,
-        ])
+        .activeOffsetY(8)
         .failOffsetX([
           -15,
           15,
@@ -215,52 +300,29 @@ function PlayerSheetContent({
   if (!track) return null
 
   const trackMetadata = (
-    <View className='self-stretch flex-row items-center gap-[8px]' pointerEvents='box-none'>
+    <View style={queueVisible ? styles.queueMetadata : styles.trackMetadata} pointerEvents='none'>
       {queueVisible && (
-        <View pointerEvents='none'>
-          <Artwork source={track.artwork} size={56} className='w-[56px] h-[56px] rounded-[7px]' />
-        </View>
+        <Artwork source={track.artwork} size={56} className='w-[56px] h-[56px] rounded-[7px]' />
       )}
-      <View className='flex-1 min-w-0 gap-[4px]' pointerEvents='none'>
+      <View style={queueVisible ? styles.queueText : styles.trackText}>
         <Text
-          className={
-            queueVisible
-              ? 'font-inter-semibold text-[17px] text-primary'
-              : 'font-inter-semibold text-[21px] text-primary'
-          }
+          className='font-inter-semibold'
+          style={[
+            styles.trackTitle,
+            queueVisible && styles.queueTitle,
+          ]}
           numberOfLines={2}
         >
           {track.title}
         </Text>
-        <Text className='font-inter-regular text-[13px] text-muted' numberOfLines={1}>
+        <Text
+          className='font-inter-regular'
+          style={queueVisible ? styles.queueArtist : styles.trackArtist}
+          numberOfLines={1}
+        >
           {track.artist}
         </Text>
       </View>
-      <TouchableOpacity
-        style={[
-          styles.metadataButton,
-          GlossyStyles.button,
-        ]}
-        accessibilityRole='button'
-        accessibilityLabel={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-        accessibilityState={{
-          selected: favorite,
-        }}
-        onPress={() => toggleFavorite(track.id)}
-      >
-        <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={Colors.primary} />
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[
-          styles.metadataButton,
-          GlossyStyles.button,
-        ]}
-        accessibilityRole='button'
-        accessibilityLabel='Opciones de la canción'
-        onPress={() => setMenuTrack(track)}
-      >
-        <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
-      </TouchableOpacity>
     </View>
   )
 
@@ -269,11 +331,11 @@ function PlayerSheetContent({
       <BottomSheetView
         style={{
           height: contentHeight,
-          gap: artworkGap,
-          paddingLeft: insets.left + 24,
-          paddingRight: insets.right + 24,
-          paddingTop: 12,
-          paddingBottom: insets.bottom + 20,
+          gap: compact ? 12 : 20,
+          paddingLeft: insets.left + 28,
+          paddingRight: insets.right + 28,
+          paddingTop: 8,
+          paddingBottom: insets.bottom + (compact ? 8 : 18),
         }}
       >
         {queueVisible && (
@@ -282,96 +344,93 @@ function PlayerSheetContent({
           </GestureDetector>
         )}
         {queueVisible ? (
-          <View className='flex-1 min-h-0 self-stretch gap-[24px]' pointerEvents='box-none'>
+          <View className='flex-1 min-h-0 self-stretch gap-[16px]' pointerEvents='box-none'>
             {trackMetadata}
             <PlayerQueue />
           </View>
         ) : (
-          <View className='flex-1 min-h-0 items-center justify-center'>
-            <View
-              style={{
-                width: coverSize,
-                height: coverSize,
-                borderRadius: 7,
-                boxShadow:
-                  '0px 14px 34px rgba(24, 28, 39, 0.35), 0px 5px 12px rgba(24, 28, 39, 0.18)',
-              }}
-            >
-              <Artwork
-                source={track.artwork}
-                size={coverSize}
-                style={{
-                  width: coverSize,
-                  height: coverSize,
-                  borderRadius: 7,
-                }}
-              />
-            </View>
-          </View>
+          <View style={styles.artworkSpace} pointerEvents='none' />
         )}
+
         <View
-          className='self-stretch items-center'
+          style={[
+            styles.controls,
+            {
+              gap: compact ? 12 : 24,
+            },
+          ]}
           pointerEvents='box-none'
-          style={{
-            gap: controlGap,
-            flexShrink: 0,
-          }}
         >
           {!queueVisible && trackMetadata}
-          <PlayerProgress key={track.id} track={track} />
-          <View className='flex-row items-center gap-[27px]' pointerEvents='box-none'>
-            <TouchableOpacity
+
+          <View style={styles.actionRow} pointerEvents='box-none'>
+            <Pressable
               style={[
-                styles.transportButton,
-                GlossyStyles.button,
+                styles.actionButton,
+                GlossyStyles.translucentButton,
               ]}
-              accessibilityRole='button'
-              accessibilityLabel='Anterior'
-              onPress={previous}
-            >
-              <Ionicons name='play-skip-back' size={28} color={Colors.primary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.playButton,
-                GlossyStyles.button,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel={isPlaying ? 'Pausar' : 'Reproducir'}
-              onPress={togglePlaying}
-            >
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={29} color={Colors.primary} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.transportButton,
-                GlossyStyles.button,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel='Siguiente'
-              onPress={next}
-            >
-              <Ionicons name='play-skip-forward' size={28} color={Colors.primary} />
-            </TouchableOpacity>
-          </View>
-          <View className='flex-row items-center gap-[12px]' pointerEvents='box-none'>
-            <TouchableOpacity
-              style={styles.secondaryButton}
               accessibilityRole='button'
               accessibilityLabel='Letras'
               onPress={() => setLyricsVisible(true)}
             >
-              <Ionicons
-                name='chatbox-ellipses-outline'
-                size={19}
-                color={secondaryControlColor}
-                style={styles.secondaryIcon}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity
+              <Ionicons name='chatbox-ellipses-outline' size={23} color={controlColor} />
+            </Pressable>
+
+            <View
               style={[
-                styles.secondaryButton,
-                queueVisible && GlossyStyles.selected,
+                styles.actionGroup,
+                queueVisible ? GlossyStyles.button : GlossyStyles.translucentButton,
+              ]}
+              pointerEvents='box-none'
+            >
+              <Pressable
+                style={styles.groupButton}
+                accessibilityRole='button'
+                accessibilityLabel={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+                accessibilityState={{
+                  selected: favorite,
+                }}
+                onPress={() => toggleFavorite(track.id)}
+              >
+                <Ionicons
+                  name={favorite ? 'star' : 'star-outline'}
+                  size={25}
+                  color={controlColor}
+                />
+              </Pressable>
+              <Pressable
+                style={styles.groupButton}
+                accessibilityRole='button'
+                accessibilityLabel={
+                  inLibrary ? 'Eliminar de la biblioteca' : 'Agregar a biblioteca'
+                }
+                accessibilityState={{
+                  selected: inLibrary,
+                }}
+                onPress={() => setMembership(track.id, !inLibrary)}
+              >
+                <Ionicons
+                  name={inLibrary ? 'musical-note' : 'musical-note-outline'}
+                  size={24}
+                  color={controlColor}
+                />
+              </Pressable>
+              <Pressable
+                style={styles.groupButton}
+                accessibilityRole='button'
+                accessibilityLabel='Opciones de la canción'
+                onPress={() => setMenuTrack(track)}
+              >
+                <Ionicons name='ellipsis-horizontal' size={25} color={controlColor} />
+              </Pressable>
+            </View>
+
+            <Pressable
+              style={[
+                styles.actionButton,
+                queueVisible
+                  ? GlossyStyles.translucentSelectedButton
+                  : GlossyStyles.translucentButton,
               ]}
               accessibilityRole='button'
               accessibilityLabel={
@@ -382,12 +441,36 @@ function PlayerSheetContent({
               }}
               onPress={onToggleQueue}
             >
-              <Ionicons
-                name='list-outline'
-                size={20}
-                color={queueVisible ? Colors.primary : secondaryControlColor}
-                style={styles.secondaryIcon}
-              />
+              <Ionicons name='list' size={25} color={controlColor} />
+            </Pressable>
+          </View>
+
+          <PlayerProgress key={track.id} track={track} onArtwork={!queueVisible} />
+
+          <View style={styles.transportRow} pointerEvents='box-none'>
+            <TouchableOpacity
+              style={styles.transportButton}
+              accessibilityRole='button'
+              accessibilityLabel='Anterior'
+              onPress={previous}
+            >
+              <Ionicons name='play-back' size={36} color={controlColor} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.playButton}
+              accessibilityRole='button'
+              accessibilityLabel={isPlaying ? 'Pausar' : 'Reproducir'}
+              onPress={togglePlaying}
+            >
+              <Ionicons name={isPlaying ? 'pause' : 'play'} size={46} color={controlColor} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.transportButton}
+              accessibilityRole='button'
+              accessibilityLabel='Siguiente'
+              onPress={next}
+            >
+              <Ionicons name='play-forward' size={36} color={controlColor} />
             </TouchableOpacity>
           </View>
         </View>
@@ -411,60 +494,130 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  sheet: {
+    overflow: 'hidden',
+    borderCurve: 'continuous',
+  },
   background: {
     backgroundColor: Colors.background,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
+  },
+  artworkBackground: {
+    backgroundColor: '#202633',
+    overflow: 'hidden',
+  },
+  backgroundTint: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(15, 22, 32, 0.46)',
+  },
+  artworkMask: {
+    flex: 1,
+    backgroundImage: 'linear-gradient(to bottom, #000000 0%, #000000 70%, rgba(0, 0, 0, 0) 100%)',
+  },
+  topShade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 120,
+    backgroundImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0))',
   },
   handleIndicator: {
     width: 36,
     height: 4,
-    backgroundColor: Colors.muted,
     borderRadius: 2,
   },
-  handle: {
-    paddingTop: 14,
-    paddingBottom: HANDLE_HEIGHT - 4 - 14,
+  artworkSpace: {
+    flex: 1,
+    minHeight: 0,
   },
-  transportButton: {
+  controls: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 480,
+    flexShrink: 0,
+  },
+  trackMetadata: {
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  trackText: {
+    width: '100%',
+    gap: 5,
+    alignItems: 'center',
+  },
+  trackTitle: {
+    fontSize: 22,
+    color: playerForeground,
+    textAlign: 'center',
+  },
+  trackArtist: {
+    fontSize: 17,
+    color: 'rgba(255, 255, 255, 0.86)',
+    textAlign: 'center',
+  },
+  queueMetadata: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  queueText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  queueTitle: {
+    fontSize: 17,
+    color: Colors.primary,
+    textAlign: 'left',
+  },
+  queueArtist: {
+    fontSize: 13,
+    color: Colors.muted,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  actionButton: {
     width: 48,
     height: 48,
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  metadataButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  actionGroup: {
+    height: 48,
+    borderRadius: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+    paddingHorizontal: 6,
+    flexShrink: 1,
+    flexBasis: 156,
+  },
+  groupButton: {
+    flex: 1,
+    height: 46,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  transportRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 26,
   },
-  secondaryButton: {
-    minWidth: 48,
-    height: 34,
-    paddingHorizontal: 14,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-    borderRadius: 17,
+  transportButton: {
+    width: 62,
+    height: 62,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  secondaryIcon: {
-    textShadowColor: secondaryControlColor,
-    textShadowOffset: {
-      width: 0,
-      height: 0,
-    },
-    textShadowRadius: 0.7,
   },
   playButton: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 68,
+    height: 68,
     alignItems: 'center',
     justifyContent: 'center',
   },

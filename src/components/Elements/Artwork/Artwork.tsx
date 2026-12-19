@@ -1,5 +1,5 @@
 import { Image as ExpoImage, type ImageProps } from 'expo-image'
-import { memo, type ComponentProps } from 'react'
+import { type ComponentProps, memo } from 'react'
 import {
   Image,
   type ImageSourcePropType,
@@ -39,6 +39,7 @@ type ArtworkProps = {
   style?: ComponentProps<typeof View>['style']
   ref?: ComponentProps<typeof View>['ref']
   resizeMode?: 'cover' | 'contain' | 'stretch'
+  blurRadius?: number
   onLoad?: ImageProps['onLoad']
 }
 
@@ -49,6 +50,7 @@ export const Artwork = memo(function Artwork({
   style,
   ref,
   resizeMode = 'cover',
+  blurRadius,
   onLoad,
 }: ArtworkProps) {
   return (
@@ -65,6 +67,7 @@ export const Artwork = memo(function Artwork({
         source={nativeSource(source)}
         recyclingKey={typeof source === 'number' ? String(source) : JSON.stringify(source)}
         contentFit={resizeMode === 'stretch' ? 'fill' : resizeMode}
+        blurRadius={blurRadius}
         cachePolicy='memory-disk'
         allowDownscaling
         enforceEarlyResizing={size !== undefined}
