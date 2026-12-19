@@ -1,9 +1,21 @@
 import { Directory, Paths } from 'expo-file-system'
-import { Alert, ScrollView, Text } from 'react-native'
+import { Alert, ScrollView, Text, View } from 'react-native'
 import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { MenuAction, MenuDivider } from './OptionsMenu'
+
+export function DownloadUnavailable({ onClose }: { onClose: () => void }) {
+  return (
+    <View className='p-[12px] gap-[12px]'>
+      <Text className='font-inter-semibold text-[16px] text-primary'>Descargas</Text>
+      <Text className='font-inter-regular text-[13px] text-muted'>
+        Las descargas estarán disponibles cuando se conecte una fuente de audio.
+      </Text>
+      <MenuAction icon='checkmark' label='Listo' onPress={onClose} />
+    </View>
+  )
+}
 
 export function CollectionQueueActions({
   tracks,

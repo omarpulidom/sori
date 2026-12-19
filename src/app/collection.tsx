@@ -1,4 +1,3 @@
-import { Pressable as GesturePressable } from '@/components/Elements/Pressable'
 import { Ionicons } from '@expo/vector-icons'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
@@ -17,14 +16,18 @@ import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
 import { AlbumOptions } from '@/components/Elements/OptionsMenu/AlbumOptions'
-import { AddToPlaylistOptions } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
-import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import {
+  AddToPlaylistOptions,
+  DownloadUnavailable,
+} from '@/components/Elements/OptionsMenu/CollectionMenuActions'
+import { MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import {
   EditPlaylistOptions,
   PlaylistOptions,
 } from '@/components/Elements/OptionsMenu/PlaylistOptions'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import type { TrackMenuSource } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import { Pressable as GesturePressable } from '@/components/Elements/Pressable'
 import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -676,13 +679,7 @@ export default function CollectionScreen() {
             onClose={() => setMenu(null)}
           />
         ) : menu === 'download' ? (
-          <View className='p-[12px] gap-[12px]'>
-            <Text className='font-inter-semibold text-[16px] text-primary'>Descargas</Text>
-            <Text className='font-inter-regular text-[13px] text-muted'>
-              Las descargas estarán disponibles cuando se conecte una fuente de audio.
-            </Text>
-            <MenuAction icon='checkmark' label='Listo' onPress={() => setMenu(null)} />
-          </View>
+          <DownloadUnavailable onClose={() => setMenu(null)} />
         ) : null}
       </OptionsMenu>
     </View>
