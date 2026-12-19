@@ -59,6 +59,7 @@ const CURVE_HEADER_TITLE_INSET = 64
 const CURVE_HEADER_TRAILING_INSET = 24
 const CURVE_HEADER_TITLE_TOP = 12
 const CURVE_HEADER_TEXT_SLOT_HEIGHT = 56
+const CURVE_METADATA_GAP = 5
 
 type CollectionParams = {
   kind: string
@@ -258,6 +259,8 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
     width: 0,
     height: 0,
   })
+  const yearHeight = useSharedValue(0)
+  const [yearVisible, setYearVisible] = useState(false)
   const hasTracks = tracks.length > 0
   const wheelArtwork = layout === 'wheel' && hasTracks ? artwork : undefined
   const useHeroMetadataInCurve = layout === 'wheel' && !!(album || playlist)
@@ -279,11 +282,12 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
     const actionsExpansion =
       ready && hasTracks && leadingSpace.value >= COLLECTION_ACTION_SIZE + 8 ? atStart : 0
     const expandedTop = headerHeight.value + Math.max(0, (leadingSpace.value - blockHeight) / 2)
+    const compactHeight = Math.max(1, height - yearHeight.value)
     const compactScale =
       useHeroMetadataInCurve && width > 0 && height > 0 && headerHeight.value > 0
         ? Math.min(
             1,
-            (headerHeight.value - CURVE_HEADER_TITLE_TOP * 2) / height,
+            (headerHeight.value - CURVE_HEADER_TITLE_TOP * 2) / compactHeight,
             (width - (CURVE_HEADER_TITLE_INSET - CURVE_HEADER_TRAILING_INSET)) / width,
           )
         : 1
@@ -317,6 +321,16 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       ],
     }
   })
+
+  const yearStyle = useAnimatedStyle(() => ({
+    opacity: expandedLayout.value.expansion,
+  }))
+  useAnimatedReaction(
+    () => expandedLayout.value.expansion > 0,
+    (visible, previous) => {
+      if (visible !== previous) scheduleOnRN(setYearVisible, visible)
+    },
+  )
 
   const actionsStyle = useAnimatedStyle(() => {
     const { expansion, expandedTop, scale, height, canExpand, actionsExpansion } =
@@ -417,40 +431,37 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       </Text>
     </>
   )
-  const collectionDetails = (
-    <>
-      {album &&
-        (albumArtist ? (
-          <Pressable
-            accessibilityRole='link'
-            accessibilityLabel={`Ir al artista ${album.artist}`}
-            className='flex-row items-center gap-[4px]'
-            onPress={() =>
-              router.push({
-                pathname: '/collection',
-                params: {
-                  kind: 'artist',
-                  id: albumArtist.id,
-                },
-              })
-            }
-          >
-            <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-              {album.artist}
-            </Text>
-            <Ionicons name='chevron-forward' size={16} color={Colors.muted} />
-          </Pressable>
-        ) : (
-          <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-            {album.artist}
-          </Text>
-        ))}
-      {!artistDetail && (
-        <Text className='font-inter-regular text-[13px] text-muted'>
-          {album?.year ?? 'Playlist'}
+  const collectionSubtitle = album ? (
+    albumArtist ? (
+      <Pressable
+        accessibilityRole='link'
+        accessibilityLabel={`Ir al artista ${album.artist}`}
+        className='flex-row items-center gap-[4px]'
+        onPress={() =>
+          router.push({
+            pathname: '/collection',
+            params: {
+              kind: 'artist',
+              id: albumArtist.id,
+            },
+          })
+        }
+      >
+        <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
+          {album.artist}
         </Text>
-      )}
-    </>
+        <Ionicons name='chevron-forward' size={16} color={Colors.muted} />
+      </Pressable>
+    ) : (
+      <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
+        {album.artist}
+      </Text>
+    )
+  ) : playlist ? (
+    <Text className='font-inter-regular text-[13px] text-muted'>Playlist</Text>
+  ) : null
+  const collectionYear = album && (
+    <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
   )
   const songActions = {
     disabled: !hasTracks,
@@ -557,7 +568,8 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
         ) : undefined
       }
     >
-      {collectionDetails}
+      {collectionSubtitle}
+      {collectionYear}
       {artist ? (
         <CollectionActions
           className='mt-[7px]'
@@ -652,9 +664,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
             {layout === 'wheel' || artistSongs ? (
               <Animated.View
                 className={
-                  useHeroMetadataInCurve
-                    ? 'absolute items-start gap-[5px]'
-                    : 'flex-1 gap-[5px] pt-[2px]'
+                  useHeroMetadataInCurve ? 'absolute items-start' : 'flex-1 gap-[5px] pt-[2px]'
                 }
                 pointerEvents={useHeroMetadataInCurve ? 'box-none' : 'none'}
                 onLayout={(event) => {
@@ -669,6 +679,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                     top: CURVE_HEADER_TITLE_TOP,
                     left: CURVE_HEADER_TITLE_INSET,
                     right: CURVE_HEADER_TRAILING_INSET,
+                    gap: CURVE_METADATA_GAP,
                   },
                   titleStyle,
                 ]}
@@ -676,7 +687,19 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                 {useHeroMetadataInCurve ? (
                   <>
                     <CollectionHeroTitle title={title} compact={heroMotion.compact} align='left' />
-                    {collectionDetails}
+                    {collectionSubtitle}
+                    {album && (
+                      <Animated.View
+                        onLayout={(event) => {
+                          yearHeight.value = event.nativeEvent.layout.height + CURVE_METADATA_GAP
+                        }}
+                        style={yearStyle}
+                        accessibilityElementsHidden={!yearVisible}
+                        importantForAccessibility={yearVisible ? 'auto' : 'no-hide-descendants'}
+                      >
+                        {collectionYear}
+                      </Animated.View>
+                    )}
                   </>
                 ) : (
                   metadata
