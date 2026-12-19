@@ -335,7 +335,11 @@ export default function LibraryScreen() {
             accessibilityElementsHidden={!wheelVisible}
             importantForAccessibility={wheelVisible ? 'auto' : 'no-hide-descendants'}
           >
-            <TabTrackWheel tracks={sortedSongs} active={wheelVisible} />
+            <TabTrackWheel
+              tracks={sortedSongs}
+              active={wheelVisible}
+              onDownload={() => setMenu('download')}
+            />
           </View>
         )}
       </View>

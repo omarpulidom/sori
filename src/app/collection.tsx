@@ -15,7 +15,9 @@ import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import {
+  COLLECTION_ACTION_SIZE,
   CollectionActions,
+  SongActions,
   SongListActions,
 } from '@/components/Elements/CollectionHero/CollectionActions'
 import {
@@ -36,18 +38,13 @@ import {
 } from '@/components/Elements/OptionsMenu/PlaylistOptions'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import type { TrackMenuSource } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
-import { Pressable as GesturePressable } from '@/components/Elements/Pressable'
 import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
 import { CurveArtworkBackdrop } from '@/components/Elements/TrackWheel/CurveArtworkBackdrop'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
-import {
-  TRACK_ACTION_HEIGHT,
-  TRACK_ACTION_WIDTH,
-  TrackWheel,
-} from '@/components/Elements/TrackWheel/TrackWheel'
+import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { sortSongs } from '@/lib/musicSorting'
 import { useAlbumLibrary } from '@/store/albumLibrary'
@@ -56,7 +53,6 @@ import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
-const ACTION_HEIGHT = 40
 const ACTION_GAP = 12
 
 type CollectionParams = {
@@ -269,12 +265,12 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       leadingSpace.value >= 0
     const expandedScale = width > 0 ? Math.min(1.2, (width + 80) / width) : 1
     const expandedHeight = height * expandedScale
-    const blockHeight = expandedHeight + ACTION_GAP + ACTION_HEIGHT
+    const blockHeight = expandedHeight + ACTION_GAP + COLLECTION_ACTION_SIZE
     const canExpand = ready && hasTracks && leadingSpace.value >= blockHeight + 16
     const atStart = 1 - Math.min(1, Math.max(0, scrollPosition.value))
     const expansion = canExpand ? atStart : 0
     const actionsExpansion =
-      ready && hasTracks && leadingSpace.value >= ACTION_HEIGHT + 8 ? atStart : 0
+      ready && hasTracks && leadingSpace.value >= COLLECTION_ACTION_SIZE + 8 ? atStart : 0
     const expandedTop = headerHeight.value + Math.max(0, (leadingSpace.value - blockHeight) / 2)
 
     return {
@@ -407,76 +403,56 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       </Text>
     </>
   )
-  const actions = (
-    <View
-      pointerEvents='box-none'
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        alignSelf: 'stretch',
-      }}
-    >
-      <View className='flex-row items-center gap-[10px]' pointerEvents='box-none'>
-        <GesturePressable
-          className='rounded-full items-center justify-center disabled:opacity-40'
-          style={[
-            shuffleActive ? GlossyStyles.translucentDarkButton : GlossyStyles.translucentButton,
-            {
-              width: ACTION_HEIGHT,
-              height: ACTION_HEIGHT,
-            },
-          ]}
-          disabled={!hasTracks}
-          accessibilityRole='button'
-          accessibilityLabel='Reproducción aleatoria'
-          accessibilityState={{
-            selected: shuffleActive,
-          }}
-          onPress={toggleShuffle}
-        >
-          <Ionicons
-            name='shuffle'
-            size={22}
-            color={shuffleActive ? Colors.onPrimary : Colors.primary}
-          />
-        </GesturePressable>
-        <GesturePressable
-          className='rounded-full items-center justify-center disabled:opacity-40'
-          style={[
-            GlossyStyles.translucentButton,
-            {
-              width: ACTION_HEIGHT,
-              height: ACTION_HEIGHT,
-            },
-          ]}
-          disabled={!hasTracks}
-          accessibilityRole='button'
-          accessibilityLabel='Descargar colección'
-          onPress={() => setMenu('download')}
-        >
-          <Ionicons name='arrow-down' size={21} color={Colors.primary} />
-        </GesturePressable>
-      </View>
-      <GesturePressable
-        className='rounded-full items-center justify-center disabled:opacity-40'
-        style={[
-          GlossyStyles.darkButton,
+  const songActions = {
+    disabled: !hasTracks,
+    shuffleActive,
+    onShuffle: toggleShuffle,
+    onDownload: () => setMenu('download'),
+    onPlay: playAll,
+  }
+
+  const collectionActions =
+    album || playlist ? (
+      <CollectionActions
+        leading={[
           {
-            width: TRACK_ACTION_WIDTH,
-            height: TRACK_ACTION_HEIGHT,
-            flexShrink: 0,
+            icon: 'shuffle',
+            label: 'Reproducción aleatoria',
+            onPress: toggleShuffle,
+            selected: shuffleActive,
+            disabled: !hasTracks,
+            translucent: true,
           },
         ]}
-        disabled={!hasTracks}
-        accessibilityRole='button'
-        accessibilityLabel='Reproducir colección'
-        onPress={playAll}
-      >
-        <Ionicons name='play' size={24} color={Colors.onPrimary} />
-      </GesturePressable>
-    </View>
-  )
+        center={[
+          ...(album
+            ? [
+                {
+                  icon: 'heart-outline' as const,
+                  selectedIcon: 'heart' as const,
+                  label: albumFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
+                  selected: albumFavorite,
+                  onPress: () => toggleAlbumFavorite(album.id),
+                },
+              ]
+            : []),
+          {
+            icon: 'arrow-down',
+            label: album ? 'Descargar álbum' : 'Descargar playlist',
+            disabled: !hasTracks,
+            onPress: () => setMenu('download'),
+          },
+        ]}
+        trailing={{
+          icon: 'play',
+          label: album ? 'Reproducir álbum' : 'Reproducir playlist',
+          disabled: !hasTracks,
+          onPress: playAll,
+        }}
+      />
+    ) : (
+      <SongActions {...songActions} />
+    )
 
   const listHeader = showListHero ? (
     <CollectionHero
@@ -565,6 +541,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       )}
       {artist ? (
         <CollectionActions
+          className='mt-[7px]'
           center={[
             {
               icon: 'heart-outline',
@@ -593,43 +570,9 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
           }}
         />
       ) : (
-        <CollectionActions
-          leading={[
-            {
-              icon: 'shuffle',
-              label: 'Reproducción aleatoria',
-              onPress: toggleShuffle,
-              selected: shuffleActive,
-              disabled: !hasTracks,
-              translucent: true,
-            },
-          ]}
-          center={[
-            ...(album
-              ? [
-                  {
-                    icon: 'heart-outline' as const,
-                    selectedIcon: 'heart' as const,
-                    label: albumFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
-                    selected: albumFavorite,
-                    onPress: () => toggleAlbumFavorite(album.id),
-                  },
-                ]
-              : []),
-            {
-              icon: 'arrow-down',
-              label: album ? 'Descargar álbum' : 'Descargar playlist',
-              disabled: !hasTracks,
-              onPress: () => setMenu('download'),
-            },
-          ]}
-          trailing={{
-            icon: 'play',
-            label: album ? 'Reproducir álbum' : 'Reproducir playlist',
-            disabled: !hasTracks,
-            onPress: playAll,
-          }}
-        />
+        <View className='self-stretch mt-[7px]' pointerEvents='box-none'>
+          {collectionActions}
+        </View>
       )}
     </CollectionHero>
   ) : undefined
@@ -724,17 +667,11 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                 header:
                   listHeader ??
                   (artistSongs ? (
-                    <SongListActions
-                      disabled={!hasTracks}
-                      shuffleActive={shuffleActive}
-                      onShuffle={toggleShuffle}
-                      onDownload={() => setMenu('download')}
-                      onPlay={playAll}
-                    />
+                    <SongListActions {...songActions} />
                   ) : (
                     <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
                       <View className='self-stretch gap-[5px]'>{metadata}</View>
-                      {actions}
+                      {collectionActions}
                     </View>
                   )),
                 footer:
@@ -800,7 +737,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
             accessibilityElementsHidden={!actionsVisible}
             importantForAccessibility={actionsVisible ? 'auto' : 'no-hide-descendants'}
           >
-            {actions}
+            {collectionActions}
           </Animated.View>
         )}
       </View>
@@ -833,7 +770,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
               <AlbumOptions
                 albumId={album.id}
                 tracks={tracks}
-                showFavorite={!showListHero}
+                showFavorite={!showListHero && !actionsVisible}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onClose={() => setMenu(null)}
               />
