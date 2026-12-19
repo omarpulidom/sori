@@ -8,7 +8,6 @@ function ReleaseShelf({ title, albums }: { title: string; albums: CatalogAlbum[]
   const insets = useSafeAreaInsets()
   const availableWidth = width - insets.left - insets.right
   const cardSize = Math.round(Math.min(156, Math.max(116, availableWidth * 0.35)))
-  const trailingInset = albums.length > 1 ? Math.max(22, availableWidth - cardSize - 22) : 22
 
   return (
     <View className='gap-[12px]'>
@@ -27,8 +26,7 @@ function ReleaseShelf({ title, albums }: { title: string; albums: CatalogAlbum[]
         snapToAlignment='start'
         decelerationRate='fast'
         contentContainerStyle={{
-          paddingLeft: 22,
-          paddingRight: trailingInset,
+          paddingHorizontal: 22,
           gap: 12,
           paddingBottom: 4,
         }}
