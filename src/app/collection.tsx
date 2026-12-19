@@ -592,14 +592,16 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
         />
       ) : (
         <CollectionActions
-          leading={{
-            icon: 'shuffle',
-            label: 'Reproducción aleatoria',
-            onPress: toggleShuffle,
-            selected: shuffleActive,
-            disabled: !hasTracks,
-            translucent: true,
-          }}
+          leading={[
+            {
+              icon: 'shuffle',
+              label: 'Reproducción aleatoria',
+              onPress: toggleShuffle,
+              selected: shuffleActive,
+              disabled: !hasTracks,
+              translucent: true,
+            },
+          ]}
           center={[
             ...(album
               ? [

@@ -58,17 +58,19 @@ function HeroActionButton({
 
 export function CollectionActions({
   leading,
-  center,
+  center = [],
   trailing,
 }: {
-  leading?: CollectionAction
-  center: readonly CollectionAction[]
+  leading?: readonly CollectionAction[]
+  center?: readonly CollectionAction[]
   trailing?: CollectionAction
 }) {
   return (
     <View className='self-stretch flex-row items-center gap-[8px] mt-[7px]'>
-      <View className='flex-1 items-start' pointerEvents='box-none'>
-        {leading && <HeroActionButton action={leading} />}
+      <View className='flex-1 flex-row items-center gap-[10px]' pointerEvents='box-none'>
+        {leading?.map((action) => (
+          <HeroActionButton key={action.icon} action={action} />
+        ))}
       </View>
       {center.length > 0 && (
         <View
@@ -108,20 +110,21 @@ export function SongListActions({
   return (
     <View className='pt-[12px] pb-[12px]'>
       <CollectionActions
-        leading={{
-          icon: 'shuffle',
-          label: 'Reproducción aleatoria',
-          onPress: onShuffle,
-          selected: shuffleActive,
-          disabled,
-          translucent: true,
-        }}
-        center={[
+        leading={[
+          {
+            icon: 'shuffle',
+            label: 'Reproducción aleatoria',
+            onPress: onShuffle,
+            selected: shuffleActive,
+            disabled,
+            translucent: true,
+          },
           {
             icon: 'arrow-down',
             label: 'Descargar canciones',
             onPress: onDownload,
             disabled,
+            translucent: true,
           },
         ]}
         trailing={{
