@@ -369,7 +369,7 @@ export default function CollectionScreen() {
         <GesturePressable
           className='rounded-full items-center justify-center disabled:opacity-40'
           style={[
-            shuffleActive ? GlossyStyles.darkButton : GlossyStyles.button,
+            shuffleActive ? GlossyStyles.translucentDarkButton : GlossyStyles.translucentButton,
             {
               width: ACTION_HEIGHT,
               height: ACTION_HEIGHT,
@@ -392,7 +392,7 @@ export default function CollectionScreen() {
         <GesturePressable
           className='rounded-full items-center justify-center disabled:opacity-40'
           style={[
-            GlossyStyles.button,
+            GlossyStyles.translucentButton,
             {
               width: ACTION_HEIGHT,
               height: ACTION_HEIGHT,
@@ -446,7 +446,7 @@ export default function CollectionScreen() {
         >
           <Pressable
             className='w-[40px] h-[40px] rounded-full items-center justify-center'
-            style={GlossyStyles.button}
+            style={GlossyStyles.translucentButton}
             accessibilityRole='button'
             accessibilityLabel='Volver'
             onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
@@ -474,7 +474,7 @@ export default function CollectionScreen() {
           {!artistDetail && (
             <Pressable
               className='w-[40px] h-[40px] rounded-full items-center justify-center'
-              style={GlossyStyles.button}
+              style={GlossyStyles.translucentButton}
               accessibilityRole='button'
               accessibilityLabel='Opciones de la colección'
               onPress={() => setMenu('options')}

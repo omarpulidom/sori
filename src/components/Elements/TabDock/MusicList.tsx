@@ -79,7 +79,7 @@ const MusicRow = memo(function MusicRow({
       <Pressable
         className='rounded-full items-center justify-center'
         style={[
-          GlossyStyles.button,
+          collectionRow ? GlossyStyles.button : GlossyStyles.translucentButton,
           {
             width: collectionRow ? TRACK_ACTION_WIDTH : 34,
             height: collectionRow ? TRACK_ACTION_HEIGHT : 34,

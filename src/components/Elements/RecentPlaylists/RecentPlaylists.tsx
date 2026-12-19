@@ -101,7 +101,7 @@ export function RecentPlaylists() {
                   accessibilityLabel={`Reproducir ${playlist.title}`}
                   hitSlop={5}
                   className='w-[24px] h-[24px] items-center justify-center rounded-full'
-                  style={GlossyStyles.darkButton}
+                  style={GlossyStyles.translucentDarkButton}
                   onPress={() => playPlaylist(playlist)}
                 >
                   <Ionicons name='play' size={13} color={Colors.onPrimary} />

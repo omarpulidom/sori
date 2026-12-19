@@ -113,7 +113,7 @@ export function CollectionRow({
       {!gridSize && (
         <View
           className='w-[34px] h-[34px] rounded-full items-center justify-center'
-          style={GlossyStyles.button}
+          style={GlossyStyles.translucentButton}
         >
           <Ionicons name='chevron-forward' size={19} color={Colors.muted} />
         </View>

@@ -193,7 +193,7 @@ export default function LibraryScreen() {
           accessibilityRole='button'
           accessibilityLabel='Opciones de biblioteca'
           className='w-[40px] h-[40px] rounded-full items-center justify-center'
-          style={GlossyStyles.button}
+          style={GlossyStyles.translucentButton}
           onPress={() => setOptionsVisible(true)}
         >
           <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />

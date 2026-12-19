@@ -124,7 +124,7 @@ export default function SearchScreen() {
             >
               <Pressable
                 className='w-[44px] h-[44px] rounded-full items-center justify-center'
-                style={GlossyStyles.button}
+                style={GlossyStyles.translucentButton}
                 accessibilityRole='button'
                 accessibilityLabel='Cerrar búsqueda'
                 onPress={closeSearch}

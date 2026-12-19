@@ -47,4 +47,34 @@ export const GlossyStyles = StyleSheet.create({
     boxShadow:
       '0px 2px 5px rgba(24, 28, 39, 0.22), inset 0px 1px 2px rgba(255, 255, 255, 0.20), inset 0px -1px 2px rgba(0, 0, 0, 0.32)',
   },
+  translucentButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.30)',
+    borderTopColor: 'rgba(255, 255, 255, 0.48)',
+    backgroundImage:
+      'linear-gradient(to bottom, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.10) 52%, rgba(255, 255, 255, 0.19) 100%)',
+    boxShadow:
+      '0px 3px 7px rgba(0, 0, 0, 0.22), inset 0px 1px 3px rgba(0, 0, 0, 0.12), inset 0px -1px 2px rgba(255, 255, 255, 0.30)',
+  },
+  translucentDarkButton: {
+    backgroundColor: 'rgba(24, 28, 39, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    borderTopColor: 'rgba(255, 255, 255, 0.40)',
+    backgroundImage:
+      'linear-gradient(to bottom, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.10) 52%, rgba(255, 255, 255, 0.19) 100%)',
+    boxShadow:
+      '0px 3px 7px rgba(0, 0, 0, 0.22), inset 0px 1px 3px rgba(0, 0, 0, 0.12), inset 0px -1px 2px rgba(255, 255, 255, 0.24)',
+  },
+  translucentSelectedButton: {
+    backgroundColor: 'rgba(104, 113, 129, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.40)',
+    borderTopColor: 'rgba(104, 113, 129, 0.24)',
+    backgroundImage:
+      'linear-gradient(to bottom, rgba(104, 113, 129, 0.14) 0%, rgba(255, 255, 255, 0.10) 52%, rgba(255, 255, 255, 0.19) 100%)',
+    boxShadow:
+      '0px 3px 7px rgba(0, 0, 0, 0.18), inset 0px 1px 3px rgba(0, 0, 0, 0.14), inset 0px -1px 2px rgba(255, 255, 255, 0.30)',
+  },
 })

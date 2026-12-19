@@ -119,7 +119,7 @@ export function LastRelease() {
                 </Pressable>
                 <Pressable
                   className='w-[42px] h-[44px] items-center justify-center rounded-full'
-                  style={GlossyStyles.button}
+                  style={GlossyStyles.translucentButton}
                   accessibilityRole='button'
                   accessibilityLabel={`${playing ? 'Pausar' : 'Reproducir'} ${track.title}`}
                   onPress={() => (playing ? togglePlaying() : playQueue(tracks))}
