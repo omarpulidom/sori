@@ -19,7 +19,7 @@ import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 
 const ROW_HEIGHT = 64
-const HANDLE_WIDTH = 32
+const HANDLE_WIDTH = 36
 const foregroundColor = '#ffffff'
 const secondaryColor = 'rgba(255, 255, 255, 0.76)'
 const keyExtractor = (entry: QueueEntry) => entry.key
@@ -42,27 +42,6 @@ function QueueRowContent({ entry, position, onPlay, onRemove, onMove }: QueueRow
   const { track } = entry
   return (
     <View className='flex-row items-center gap-[8px]' style={styles.row}>
-      <View
-        style={styles.handle}
-        accessible={onMove !== undefined}
-        accessibilityRole='adjustable'
-        accessibilityLabel={`Reordenar ${track.title}`}
-        accessibilityActions={[
-          {
-            name: 'increment',
-            label: 'Mover hacia abajo',
-          },
-          {
-            name: 'decrement',
-            label: 'Mover hacia arriba',
-          },
-        ]}
-        onAccessibilityAction={(event) =>
-          onMove?.(position, position + (event.nativeEvent.actionName === 'increment' ? 1 : -1))
-        }
-      >
-        <Ionicons name='reorder-three-outline' size={24} color={secondaryColor} />
-      </View>
       <Pressable
         className='flex-1 min-w-0 flex-row items-center gap-[10px]'
         accessibilityRole='button'
@@ -83,18 +62,41 @@ function QueueRowContent({ entry, position, onPlay, onRemove, onMove }: QueueRow
             style={styles.secondaryText}
             numberOfLines={1}
           >
-            {track.artist} · {track.albumTitle}
+            {track.artist}
           </Text>
         </View>
       </Pressable>
-      <Pressable
-        style={styles.removeButton}
-        accessibilityRole='button'
-        accessibilityLabel={`Quitar ${track.title} de la cola`}
-        onPress={() => onRemove?.(entry)}
-      >
-        <Ionicons name='close' size={19} color={secondaryColor} />
-      </Pressable>
+      <View className='flex-row items-center gap-[2px]'>
+        <Pressable
+          style={styles.removeButton}
+          accessibilityRole='button'
+          accessibilityLabel={`Quitar ${track.title} de la cola`}
+          onPress={() => onRemove?.(entry)}
+        >
+          <Ionicons name='close' size={23} color={secondaryColor} />
+        </Pressable>
+        <View
+          style={styles.handle}
+          accessible={onMove !== undefined}
+          accessibilityRole='adjustable'
+          accessibilityLabel={`Reordenar ${track.title}`}
+          accessibilityActions={[
+            {
+              name: 'increment',
+              label: 'Mover hacia abajo',
+            },
+            {
+              name: 'decrement',
+              label: 'Mover hacia arriba',
+            },
+          ]}
+          onAccessibilityAction={(event) =>
+            onMove?.(position, position + (event.nativeEvent.actionName === 'increment' ? 1 : -1))
+          }
+        >
+          <Ionicons name='reorder-three-outline' size={24} color={secondaryColor} />
+        </View>
+      </View>
     </View>
   )
 }
@@ -502,11 +504,11 @@ const styles = StyleSheet.create({
     width: HANDLE_WIDTH,
     alignItems: 'center',
     justifyContent: 'center',
-    height: ROW_HEIGHT,
+    height: 44,
   },
   removeButton: {
-    width: 30,
-    height: 34,
+    width: 36,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -522,7 +524,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     bottom: 0,
-    left: 0,
+    right: 0,
     width: HANDLE_WIDTH,
     zIndex: 3,
   },
