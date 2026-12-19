@@ -521,7 +521,6 @@ export function PlayerQueue() {
             pointerEvents='none'
             style={[
               styles.dragOverlay,
-              GlossyStyles.darkSurface,
               overlayStyle,
             ]}
           >
@@ -571,7 +570,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: ROW_HEIGHT,
-    borderRadius: 12,
     zIndex: 2,
   },
   dragRail: {
