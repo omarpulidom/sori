@@ -41,6 +41,7 @@ import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
+import { CurveArtworkBackdrop } from '@/components/Elements/TrackWheel/CurveArtworkBackdrop'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import {
   TRACK_ACTION_HEIGHT,
@@ -257,6 +258,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
     height: 0,
   })
   const hasTracks = tracks.length > 0
+  const wheelArtwork = layout === 'wheel' && hasTracks ? artwork : undefined
   const expandedLayout = useDerivedValue(() => {
     const { width, height } = titleLayout.value
     const ready =
@@ -643,6 +645,9 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       }}
     >
       <View className='flex-1 relative'>
+        {wheelArtwork && (
+          <CurveArtworkBackdrop artwork={wheelArtwork} width={safeWidth} topInset={insets.top} />
+        )}
         {showListHero && (
           <CollectionHeroToolbar
             motion={heroMotion}
@@ -767,6 +772,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
             initialIndex={initialIndex}
             scrollPosition={scrollPosition}
             leadingSpace={leadingSpace}
+            topEdgeFade={!wheelArtwork}
             focusRequest={focusRequest}
             playingTrackId={playingTrackId}
             trackMenuSource={trackMenuSource}

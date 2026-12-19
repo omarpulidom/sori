@@ -338,6 +338,7 @@ export function TrackWheel({
   initialIndex = 0,
   scrollPosition: externalScrollPosition,
   leadingSpace,
+  topEdgeFade = true,
   focusRequest,
   playingTrackId,
   trackMenuSource,
@@ -349,6 +350,7 @@ export function TrackWheel({
   initialIndex?: number
   scrollPosition?: SharedValue<number>
   leadingSpace?: SharedValue<number>
+  topEdgeFade?: boolean
   focusRequest?: {
     index: number
   }
@@ -809,14 +811,16 @@ export function TrackWheel({
           )}
         </View>
       </GestureDetector>
-      <View
-        pointerEvents='none'
-        className='absolute inset-x-0 top-0 z-20'
-        style={{
-          height: fadeHeight,
-          backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
-        }}
-      />
+      {topEdgeFade && (
+        <View
+          pointerEvents='none'
+          className='absolute inset-x-0 top-0 z-20'
+          style={{
+            height: fadeHeight,
+            backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
+          }}
+        />
+      )}
       <View
         pointerEvents='none'
         className='absolute inset-x-0 bottom-0 z-20'
