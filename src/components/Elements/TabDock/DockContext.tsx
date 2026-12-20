@@ -25,6 +25,11 @@ export const PLAYER_HEIGHT = 58
 export const TAB_HEIGHT = 64
 export const DOCK_GAP = 8
 export const DOCK_BOTTOM = 8
+export const DOCK_HEIGHT = PLAYER_HEIGHT + DOCK_GAP + TAB_HEIGHT
+
+export function getDockBottomOffset(bottomInset: number) {
+  return Math.max(bottomInset, 12) + DOCK_BOTTOM
+}
 const SCROLL_FADE_HEIGHT = 20
 
 type DockContextValue = {
@@ -182,8 +187,7 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
 
   const bottomInset = fadeEdges ? Math.max(insets.bottom, 12) : insets.bottom
   const bottomSpacing = 22
-  const paddingBottom =
-    bottomInset + PLAYER_HEIGHT + TAB_HEIGHT + DOCK_GAP + DOCK_BOTTOM + bottomSpacing
+  const paddingBottom = bottomInset + DOCK_HEIGHT + DOCK_BOTTOM + bottomSpacing
   return {
     scrollGestures,
     scrollHandler,

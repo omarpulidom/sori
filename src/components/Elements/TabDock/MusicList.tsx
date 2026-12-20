@@ -265,6 +265,7 @@ export function MusicList({
     fullWidthHeader?: boolean
     clampScrollStart?: boolean
     scrollOffset?: SharedValue<number>
+    bottomPadding?: number
     playingTrackId?: string
     onPlay: (index: number) => void
     trackMenuSource?: TrackMenuSource
@@ -445,7 +446,7 @@ export function MusicList({
               showsVerticalScrollIndicator: false,
               contentContainerStyle: {
                 paddingHorizontal: COLLECTION_LIST_INSET,
-                paddingBottom: 16,
+                paddingBottom: 16 + (collection.bottomPadding ?? 0),
               },
               style: {
                 flex: 1,

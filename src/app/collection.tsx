@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import {
+  type Href,
   router,
   useFocusEffect,
   useIsFocused,
@@ -63,8 +64,12 @@ import {
   type ReorderableTrackEntry,
   ReorderableTrackList,
 } from '@/components/Elements/ReorderableTrackList'
-import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
-import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
+import {
+  DOCK_HEIGHT,
+  getDockBottomOffset,
+  TAB_HEIGHT,
+} from '@/components/Elements/TabDock/DockContext'
+import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
 import { CurveArtworkBackdrop } from '@/components/Elements/TrackWheel/CurveArtworkBackdrop'
@@ -417,6 +422,9 @@ function CollectionContent({
   }>()
   const [actionsVisible, setActionsVisible] = useState(false)
   const currentTrack = queue[trackIndex]
+  const dockBottom = getDockBottomOffset(insets.bottom)
+  const dockHeight = dockBottom + DOCK_HEIGHT
+  const visibleDockHeight = dockBottom + (currentTrack ? DOCK_HEIGHT : TAB_HEIGHT)
   const baseTracks = useMemo(
     () =>
       localPlaylist
@@ -814,10 +822,10 @@ function CollectionContent({
   }
 
   async function finishPlaylistEdit() {
-    if (!playlistEdit || editBusy) return
+    if (!playlistEdit || editBusy) return false
     if (!playlistEdit.title.trim()) {
       Alert.alert('Escribe un nombre para la playlist.')
-      return
+      return false
     }
     Keyboard.dismiss()
     setEditBusy(true)
@@ -841,6 +849,7 @@ function CollectionContent({
       }
       setPlaylistEdit(undefined)
       heroMotion.reset()
+      return true
     } catch (cause) {
       if (newArtwork) {
         try {
@@ -850,12 +859,21 @@ function CollectionContent({
         }
       }
       Alert.alert(cause instanceof Error ? cause.message : 'No se pudo guardar la playlist.')
+      return false
     } finally {
       setEditBusy(false)
     }
   }
 
-  usePreventRemove(editingPlaylist, () => void finishPlaylistEdit())
+  const disableEditPrevention = usePreventRemove(editingPlaylist, () => void finishPlaylistEdit())
+
+  async function navigateFromCollection(href: Href) {
+    if (editingPlaylist) {
+      if (!(await finishPlaylistEdit())) return
+      disableEditPrevention()
+    }
+    router.dismissTo(href)
+  }
 
   function goBack() {
     if (editingPlaylist) {
@@ -1162,11 +1180,15 @@ function CollectionContent({
       style={{
         paddingTop: showListHero ? 0 : insets.top,
         paddingRight: insets.right,
-        paddingBottom: insets.bottom,
         paddingLeft: insets.left,
       }}
     >
-      <View className='flex-1 relative'>
+      <View
+        className='flex-1 relative'
+        style={{
+          paddingBottom: layout === 'wheel' ? dockBottom + TAB_HEIGHT + 8 : 0,
+        }}
+      >
         {wheelArtwork && (
           <CurveArtworkBackdrop artwork={wheelArtwork} width={safeWidth} topInset={insets.top} />
         )}
@@ -1290,6 +1312,8 @@ function CollectionContent({
               </View>
             }
             collectionScrollOffset={heroMotion.scrollOffset}
+            bottomPadding={dockHeight}
+            bottomObstruction={visibleDockHeight}
           />
         ) : layout === 'list' ? (
           <View className='flex-1 relative'>
@@ -1310,6 +1334,7 @@ function CollectionContent({
               }
               collection={{
                 playingTrackId,
+                bottomPadding: dockHeight,
                 trackMenuSource,
                 onPlay: playTrack,
                 fullWidthHeader: showListHero,
@@ -1387,7 +1412,13 @@ function CollectionContent({
               onPlay={playTrack}
             />
             {(remoteError || remotePageStatus) && (
-              <View className='absolute inset-x-0 bottom-0 bg-background' pointerEvents='box-none'>
+              <View
+                className='absolute inset-x-0 bg-background'
+                style={{
+                  bottom: visibleDockHeight + 8,
+                }}
+                pointerEvents='box-none'
+              >
                 {remoteError && (
                   <CatalogStatus
                     message='No se pudo actualizar la colección'
@@ -1433,14 +1464,7 @@ function CollectionContent({
           </Animated.View>
         )}
       </View>
-      <View
-        className='self-center w-full max-w-[558px] px-[14px] mt-[8px] mb-[8px]'
-        style={{
-          height: PLAYER_HEIGHT,
-        }}
-      >
-        <MiniPlayer />
-      </View>
+      <CollectionDock onNavigate={(href) => void navigateFromCollection(href)} />
       <OptionsMenu
         visible={menu !== null}
         onClose={() => setMenu(null)}

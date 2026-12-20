@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons'
+import { type Href, router, useRootNavigationState } from 'expo-router'
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { useState } from 'react'
 import { Text, useWindowDimensions, View } from 'react-native'
-import { Pressable } from '@/components/Elements/Pressable'
 import Animated, {
   Easing,
   interpolate,
@@ -12,26 +12,40 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated'
+import { type EdgeInsets, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
+import { Pressable } from '@/components/Elements/Pressable'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { cn } from '@/lib/cn'
-import { DOCK_BOTTOM, DOCK_GAP, PLAYER_HEIGHT, TAB_HEIGHT, useTabDock } from './DockContext'
+import { usePlayerStore } from '@/store/player'
+import {
+  DOCK_GAP,
+  DOCK_HEIGHT,
+  DockProvider,
+  getDockBottomOffset,
+  PLAYER_HEIGHT,
+  TAB_HEIGHT,
+  useTabDock,
+} from './DockContext'
 import { MiniPlayer } from './MiniPlayer'
 
 const TABS = [
   {
     name: 'index',
+    href: '/',
     label: 'Inicio',
     icon: 'home-outline',
   },
   {
     name: 'library',
+    href: '/(tabs)/library',
     label: 'Biblioteca',
     icon: 'albums-outline',
   },
   {
     name: 'search',
+    href: '/(tabs)/search',
     label: 'Buscar',
     icon: 'search-outline',
   },
@@ -42,13 +56,68 @@ type TabName = (typeof TABS)[number]['name']
 const CIRCLE_SIZE = 58
 
 export function FloatingTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+  function selectTab(name: TabName) {
+    const route = state.routes.find((route) => route.name === name)
+    if (!route?.key) return
+    const event = emitter.emit({
+      type: 'tabPress',
+      target: route.key,
+      canPreventDefault: true,
+    })
+    if (!event.defaultPrevented) {
+      navigateToTab(route.key)
+      return true
+    }
+    return false
+  }
+
+  return (
+    <FloatingDock
+      activeName={state.routes[state.index]?.name}
+      insets={insets}
+      onSelectTab={selectTab}
+    />
+  )
+}
+
+export function CollectionDock({ onNavigate }: { onNavigate?: (href: Href) => void }) {
+  const state = useRootNavigationState()
+  const tabs = state?.routes.findLast((route) => route.name === '(tabs)')?.state
+  const insets = useSafeAreaInsets()
+  const activeName = tabs?.routes[tabs.index ?? 0]?.name
+
+  function selectTab(name: TabName) {
+    const tab = TABS.find((item) => item.name === name)
+    if (!tab) return false
+    if (onNavigate) onNavigate(tab.href)
+    else router.dismissTo(tab.href)
+    return true
+  }
+
+  return (
+    <DockProvider>
+      <FloatingDock activeName={activeName} onSelectTab={selectTab} insets={insets} />
+    </DockProvider>
+  )
+}
+
+function FloatingDock({
+  activeName,
+  onSelectTab,
+  insets,
+}: {
+  activeName?: string
+  onSelectTab: (name: TabName) => boolean | undefined
+  insets: EdgeInsets
+}) {
   const { width } = useWindowDimensions()
   const availableWidth = width - insets.left - insets.right
   const dockWidth = Math.min(availableWidth - 28, 530)
   const compactPlayerWidth = dockWidth - (CIRCLE_SIZE + DOCK_GAP) * 2
   const { compact, progress } = useTabDock()
+  const hasPlayer = usePlayerStore((state) => !!state.queue[state.trackIndex])
   const [isCompact, setIsCompact] = useState(false)
-  const activeTab = TABS.find((tab) => tab.name === state.routes[state.index]?.name) ?? TABS[0]
+  const activeTab = TABS.find((tab) => tab.name === activeName) ?? TABS[0]
   const compactTab = activeTab.name === 'search' ? TABS[0] : activeTab
   const activeIndex = TABS.indexOf(activeTab)
   const tabWidth = useSharedValue((dockWidth - 11) / TABS.length)
@@ -174,17 +243,7 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
   }))
 
   function selectTab(name: TabName) {
-    const route = state.routes.find((route) => route.name === name)
-    if (!route?.key) return
-    const event = emitter.emit({
-      type: 'tabPress',
-      target: route.key,
-      canPreventDefault: true,
-    })
-    if (!event.defaultPrevented) {
-      navigateToTab(route.key)
-      compact.value = 0
-    }
+    if (onSelectTab(name)) compact.value = 0
   }
 
   return (
@@ -193,8 +252,8 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
       className='absolute self-center z-[100]'
       style={{
         width: dockWidth,
-        height: PLAYER_HEIGHT + DOCK_GAP + TAB_HEIGHT,
-        bottom: Math.max(insets.bottom, 12) + DOCK_BOTTOM,
+        height: DOCK_HEIGHT,
+        bottom: getDockBottomOffset(insets.bottom),
       }}
     >
       <Animated.View
@@ -316,40 +375,44 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
         </Pressable>
       </Animated.View>
 
-      <Animated.View
-        style={[
-          {
-            position: 'absolute',
-            bottom: TAB_HEIGHT + DOCK_GAP,
-            left: 0,
-            width: dockWidth,
-            height: PLAYER_HEIGHT,
-          },
-          expandedPlayerStyle,
-        ]}
-        pointerEvents={isCompact ? 'none' : 'auto'}
-        accessibilityElementsHidden={isCompact}
-        importantForAccessibility={isCompact ? 'no-hide-descendants' : 'auto'}
-      >
-        <MiniPlayer />
-      </Animated.View>
-      <Animated.View
-        style={[
-          {
-            position: 'absolute',
-            bottom: 0,
-            left: CIRCLE_SIZE + DOCK_GAP,
-            width: compactPlayerWidth,
-            height: PLAYER_HEIGHT,
-          },
-          compactPlayerStyle,
-        ]}
-        pointerEvents={isCompact ? 'auto' : 'none'}
-        accessibilityElementsHidden={!isCompact}
-        importantForAccessibility={isCompact ? 'auto' : 'no-hide-descendants'}
-      >
-        <MiniPlayer nextHidden />
-      </Animated.View>
+      {hasPlayer && (
+        <>
+          <Animated.View
+            style={[
+              {
+                position: 'absolute',
+                bottom: TAB_HEIGHT + DOCK_GAP,
+                left: 0,
+                width: dockWidth,
+                height: PLAYER_HEIGHT,
+              },
+              expandedPlayerStyle,
+            ]}
+            pointerEvents={isCompact ? 'none' : 'auto'}
+            accessibilityElementsHidden={isCompact}
+            importantForAccessibility={isCompact ? 'no-hide-descendants' : 'auto'}
+          >
+            <MiniPlayer />
+          </Animated.View>
+          <Animated.View
+            style={[
+              {
+                position: 'absolute',
+                bottom: 0,
+                left: CIRCLE_SIZE + DOCK_GAP,
+                width: compactPlayerWidth,
+                height: PLAYER_HEIGHT,
+              },
+              compactPlayerStyle,
+            ]}
+            pointerEvents={isCompact ? 'auto' : 'none'}
+            accessibilityElementsHidden={!isCompact}
+            importantForAccessibility={isCompact ? 'auto' : 'no-hide-descendants'}
+          >
+            <MiniPlayer nextHidden />
+          </Animated.View>
+        </>
+      )}
     </View>
   )
 }

@@ -14,8 +14,8 @@ import {
   useCollectionHeroMotion,
 } from '@/components/Elements/CollectionHero/CollectionHero'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
-import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
-import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
+import { DOCK_HEIGHT, getDockBottomOffset } from '@/components/Elements/TabDock/DockContext'
+import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlaylistStore } from '@/store/playlists'
 import { CatalogRow, catalogLabels, openCatalogItem } from './CatalogRow'
@@ -103,7 +103,6 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
       edges={[
         'left',
         'right',
-        'bottom',
       ]}
     >
       <View className='flex-1 relative'>
@@ -113,6 +112,7 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
           recycleItems
           keyExtractor={(entry, index) => `${entry.kind}:${entry.id}:${index}`}
           showsVerticalScrollIndicator={false}
+          contentInsetAdjustmentBehavior='never'
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           ListHeaderComponent={
@@ -197,7 +197,7 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
             )
           }
           contentContainerStyle={{
-            paddingBottom: 20,
+            paddingBottom: 20 + DOCK_HEIGHT + getDockBottomOffset(insets.bottom),
           }}
         />
         <CollectionHeroToolbar
@@ -205,14 +205,7 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
           onBack={() => (router.canGoBack() ? router.back() : router.replace('/search'))}
         />
       </View>
-      <View
-        className='self-center w-full max-w-[558px] px-[14px] my-[8px]'
-        style={{
-          height: PLAYER_HEIGHT,
-        }}
-      >
-        <MiniPlayer />
-      </View>
+      <CollectionDock />
     </SafeAreaView>
   )
 }

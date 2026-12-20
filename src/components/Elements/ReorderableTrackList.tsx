@@ -178,6 +178,8 @@ export function ReorderableTrackList({
   footer,
   toolbar,
   collectionScrollOffset,
+  bottomPadding = 0,
+  bottomObstruction = 0,
 }: {
   rows: ReorderableTrackEntry[]
   onPlay?: (entry: ReorderableTrackEntry) => void
@@ -190,6 +192,8 @@ export function ReorderableTrackList({
   footer?: ReactNode
   toolbar?: (dragging: boolean) => ReactNode
   collectionScrollOffset?: SharedValue<number>
+  bottomPadding?: number
+  bottomObstruction?: number
 }) {
   const removalLabel = dark ? 'de la cola' : 'de la playlist'
   const rowCount = rows.length
@@ -292,7 +296,10 @@ export function ReorderableTrackList({
 
   const updateTarget = useCallback(() => {
     'worklet'
-    const top = Math.max(0, Math.min(Math.max(0, viewportHeight.value - rowHeight), dragTop.value))
+    const top = Math.max(
+      0,
+      Math.min(Math.max(0, viewportHeight.value - bottomObstruction - rowHeight), dragTop.value),
+    )
     dragTarget.value = Math.max(
       0,
       Math.min(
@@ -301,6 +308,7 @@ export function ReorderableTrackList({
       ),
     )
   }, [
+    bottomObstruction,
     dragTarget,
     dragTop,
     headerHeight,
@@ -352,7 +360,7 @@ export function ReorderableTrackList({
     if (!dragging.value || viewportHeight.value <= 0) return
     const threshold = 40
     const top = dragTop.value
-    const bottom = viewportHeight.value - top - rowHeight
+    const bottom = viewportHeight.value - bottomObstruction - top - rowHeight
     const direction =
       top < threshold
         ? -Math.min(1, (threshold - top) / threshold)
@@ -362,7 +370,11 @@ export function ReorderableTrackList({
     if (direction === 0) return
     const maxOffset = Math.max(
       0,
-      headerHeight.value + rowCount * rowHeight + footerHeight.value - viewportHeight.value,
+      headerHeight.value +
+        rowCount * rowHeight +
+        footerHeight.value +
+        bottomPadding -
+        viewportHeight.value,
     )
     const nextOffset = Math.max(
       0,
@@ -391,7 +403,10 @@ export function ReorderableTrackList({
       {
         translateY: Math.max(
           0,
-          Math.min(Math.max(0, viewportHeight.value - rowHeight), dragTop.value),
+          Math.min(
+            Math.max(0, viewportHeight.value - bottomObstruction - rowHeight),
+            dragTop.value,
+          ),
         ),
       },
     ],
@@ -402,7 +417,7 @@ export function ReorderableTrackList({
     bottom: Math.min(
       viewportHeight.value,
       Math.max(
-        0,
+        bottomObstruction,
         viewportHeight.value - (headerHeight.value + rowCount * rowHeight - scrollOffset.value),
       ),
     ),
@@ -458,6 +473,9 @@ export function ReorderableTrackList({
           renderItem={renderItem}
           getFixedItemSize={fixedItemSize}
           estimatedItemSize={rowHeight}
+          contentContainerStyle={{
+            paddingBottom: bottomPadding,
+          }}
           drawDistance={180}
           recycleItems
           maintainVisibleContentPosition={false}
