@@ -29,3 +29,7 @@ android
 # EAS
 build-*.ipa
 build-*.apk
+
+# Markdown
+*.md
+!/README.md
