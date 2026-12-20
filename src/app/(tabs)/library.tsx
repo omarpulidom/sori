@@ -33,7 +33,7 @@ import {
   readArtistItem,
   readTrackItem,
 } from '@/lib/musicData'
-import { sortMusic, sortSongs } from '@/lib/musicSorting'
+import { type SortSection, sortMusic, sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -66,6 +66,41 @@ const SECTIONS = [
 ] as const
 
 type Section = (typeof SECTIONS)[number]['key'] | 'all'
+
+type SectionControls = {
+  action?: 'search' | 'createPlaylist'
+  layout?: LayoutSection | 'songs'
+  sort?: SortSection
+  options?: boolean
+}
+
+const SECTION_CONTROLS: Record<Section, SectionControls> = {
+  playlists: {
+    action: 'createPlaylist',
+    layout: 'playlists',
+    sort: 'playlists',
+  },
+  artists: {
+    sort: 'artists',
+  },
+  albums: {
+    action: 'search',
+    layout: 'albums',
+    sort: 'albums',
+  },
+  songs: {
+    action: 'search',
+    layout: 'songs',
+    sort: 'songs',
+  },
+  downloads: {
+    action: 'search',
+    options: true,
+  },
+  all: {
+    action: 'search',
+  },
+}
 
 function librarySearchKey(value: string) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
@@ -124,7 +159,9 @@ export default function LibraryScreen() {
   const [menu, setMenu] = useState<'options' | 'download' | 'createPlaylist' | null>(null)
   const librarySorts = useViewPreferences((state) => state.librarySorts)
   const setLibrarySort = useViewPreferences((state) => state.setLibrarySort)
-  const sortSection = section === 'downloads' || section === 'all' ? null : section
+  const controls = SECTION_CONTROLS[section]
+  const sortSection = controls.sort
+  const hasOptions = !!(controls.options || controls.layout || sortSection)
   function closeOptions() {
     setMenu(null)
   }
@@ -339,8 +376,8 @@ export default function LibraryScreen() {
   }
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const layoutSection = section === 'playlists' || section === 'albums' ? section : null
-  const isGrid = layoutSection !== null && layouts[layoutSection] === 'grid'
+  const layoutSection = controls.layout === 'songs' ? undefined : controls.layout
+  const isGrid = layoutSection !== undefined && layouts[layoutSection] === 'grid'
   const availableWidth = width - insets.left - insets.right - 44
   const columns = Math.max(2, Math.floor((availableWidth + 12) / 170))
   const gridSize = isGrid ? Math.floor((availableWidth - (columns - 1) * 12) / columns) : undefined
@@ -348,6 +385,16 @@ export default function LibraryScreen() {
     setLayout(target, layout)
     closeOptions()
   }
+  function selectSection(nextSection: Section) {
+    if (searching && SECTION_CONTROLS[nextSection].action !== 'search') {
+      Keyboard.dismiss()
+      setQuery('')
+      setSearching(false)
+    }
+    closeOptions()
+    setSection(nextSection)
+  }
+
   function toggleSearch() {
     if (searching) {
       Keyboard.dismiss()
@@ -386,30 +433,47 @@ export default function LibraryScreen() {
         >
           biblioteca
         </Text>
-        <Pressable
-          accessibilityRole='button'
-          accessibilityLabel={searching ? 'Cerrar búsqueda en biblioteca' : 'Buscar en biblioteca'}
-          className='w-[40px] h-[40px] rounded-full items-center justify-center'
-          style={GlossyStyles.translucentButton}
-          onPress={toggleSearch}
-        >
-          <Ionicons
-            name={searching ? 'close' : 'search-outline'}
-            size={22}
-            color={Colors.primary}
-          />
-        </Pressable>
-        <Pressable
-          accessibilityRole='button'
-          accessibilityLabel='Opciones de biblioteca'
-          className='w-[40px] h-[40px] rounded-full items-center justify-center'
-          style={GlossyStyles.translucentButton}
-          onPress={() => setMenu('options')}
-        >
-          <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
-        </Pressable>
+        {controls.action === 'search' && (
+          <Pressable
+            accessibilityRole='button'
+            accessibilityLabel={
+              searching ? 'Cerrar búsqueda en biblioteca' : 'Buscar en biblioteca'
+            }
+            className='w-[40px] h-[40px] rounded-full items-center justify-center'
+            style={GlossyStyles.translucentButton}
+            onPress={toggleSearch}
+          >
+            <Ionicons
+              name={searching ? 'close' : 'search-outline'}
+              size={22}
+              color={Colors.primary}
+            />
+          </Pressable>
+        )}
+        {controls.action === 'createPlaylist' && (
+          <Pressable
+            accessibilityRole='button'
+            accessibilityLabel='Nueva playlist'
+            className='w-[40px] h-[40px] rounded-full items-center justify-center'
+            style={GlossyStyles.translucentButton}
+            onPress={() => setMenu('createPlaylist')}
+          >
+            <Ionicons name='add' size={26} color={Colors.primary} />
+          </Pressable>
+        )}
+        {hasOptions && (
+          <Pressable
+            accessibilityRole='button'
+            accessibilityLabel='Opciones de biblioteca'
+            className='w-[40px] h-[40px] rounded-full items-center justify-center'
+            style={GlossyStyles.translucentButton}
+            onPress={() => setMenu('options')}
+          >
+            <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
+          </Pressable>
+        )}
       </View>
-      {searching && (
+      {searching && controls.action === 'search' && (
         <View
           className='mx-[22px] mb-[10px] flex-row items-center gap-[10px] rounded-full px-[14px] py-[8px]'
           style={GlossyStyles.button}
@@ -480,7 +544,7 @@ export default function LibraryScreen() {
               accessibilityState={{
                 selected,
               }}
-              onPress={() => setSection(item.key)}
+              onPress={() => selectSection(item.key)}
             >
               <Text
                 className={
@@ -550,23 +614,6 @@ export default function LibraryScreen() {
           >
             {section === 'playlists' && (
               <>
-                {!query.trim() && !favoriteOnly && (
-                  <Pressable
-                    className='flex-row items-center gap-[12px] py-[10px] mb-[4px]'
-                    accessibilityRole='button'
-                    onPress={() => setMenu('createPlaylist')}
-                  >
-                    <View
-                      className='w-[44px] h-[44px] rounded-full items-center justify-center'
-                      style={GlossyStyles.button}
-                    >
-                      <Ionicons name='add' size={26} color={Colors.primary} />
-                    </View>
-                    <Text className='font-inter-semibold text-[15px] text-primary'>
-                      Nueva playlist
-                    </Text>
-                  </Pressable>
-                )}
                 <View
                   className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}
                 >
@@ -667,7 +714,7 @@ export default function LibraryScreen() {
           width: 220,
         }}
       >
-        {section === 'songs' ? (
+        {controls.layout === 'songs' ? (
           <SongLayoutOptions
             layout={songLayout}
             onSelect={(layout) => {
@@ -685,14 +732,14 @@ export default function LibraryScreen() {
               onPress={() => selectLayout(layoutSection, layout.key)}
             />
           ))
-        ) : !sortSection ? (
+        ) : controls.options && !sortSection ? (
           <Text className='font-inter-medium text-[13px] text-muted px-[12px] py-[12px]'>
             Sin opciones disponibles
           </Text>
         ) : null}
         {sortSection && (
           <>
-            {(layoutSection || section === 'songs') && <MenuDivider />}
+            {controls.layout && <MenuDivider />}
             <SortOptions
               section={sortSection}
               preference={librarySorts[sortSection]}
