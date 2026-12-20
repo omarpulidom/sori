@@ -9,6 +9,7 @@ type PlayerState = {
   trackIndex: number
   positionMs: number
   isPlaying: boolean
+  playRequested?: boolean
   shuffleOrder: number[] | null
   repeatMode: 'off' | 'all' | 'one'
   recentlyPlayed: RecentMusicEntry[]

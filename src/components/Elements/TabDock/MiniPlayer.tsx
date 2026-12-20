@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import { memo, useCallback, useEffect } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
   FadeIn,
@@ -43,7 +43,8 @@ export const MiniPlayer = memo(function MiniPlayer({
 }) {
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
   const trackIndex = usePlayerStore((state) => state.trackIndex)
-  const isPlaying = usePlayerStore((state) => state.isPlaying)
+  const playRequested = usePlayerStore((state) => state.playRequested ?? state.isPlaying)
+  const isLoading = usePlayerStore((state) => state.playRequested === true && !state.isPlaying)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const next = usePlayerStore((state) => state.next)
   const openPlayer = usePlayerSheet()
@@ -253,12 +254,25 @@ export const MiniPlayer = memo(function MiniPlayer({
           </Pressable>
           <Pressable
             accessibilityRole='button'
-            accessibilityLabel={isPlaying ? 'Pausar' : 'Reproducir'}
+            accessibilityLabel={
+              isLoading ? 'Cargando audio, pausar' : playRequested ? 'Pausar' : 'Reproducir'
+            }
+            accessibilityState={{
+              busy: isLoading,
+            }}
             requireToFail={scrubGesture}
             onPress={togglePlaying}
             style={styles.control}
           >
-            <Ionicons name={isPlaying ? 'pause' : 'play'} color={Colors.onPrimary} size={25} />
+            {isLoading ? (
+              <ActivityIndicator size='small' color={Colors.onPrimary} />
+            ) : (
+              <Ionicons
+                name={playRequested ? 'pause' : 'play'}
+                color={Colors.onPrimary}
+                size={25}
+              />
+            )}
           </Pressable>
           {!nextHidden && (
             <Pressable
