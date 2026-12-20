@@ -98,11 +98,12 @@ export function sortSongs<
     artist: string
     addedAt?: number
   },
->(tracks: T[], preference: SortPreference | undefined): T[] {
+>(tracks: T[], preference: SortPreference | undefined, useListOrderForMissingDates = true): T[] {
   return sortMusic(tracks, preference, (track, index, criterion) => {
     if (criterion === 'title') return track.title
     if (criterion === 'artist') return track.artist
-    if (criterion === 'addedAt') return track.addedAt ?? tracks.length - index
+    if (criterion === 'addedAt')
+      return track.addedAt ?? (useListOrderForMissingDates ? tracks.length - index : undefined)
     return undefined
   })
 }

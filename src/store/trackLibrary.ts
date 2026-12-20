@@ -13,15 +13,25 @@ export const useTrackLibrary = create<TrackLibrary>()(
   withMusicPersistence<TrackLibrary, TrackLibraryData>(
     (set) => ({
       membershipById: {},
+      addedAtById: {},
       favoriteIds: [],
       setMembership: (id, inLibrary, item) => {
         if (item) getMusicRepository().rememberCatalogItem(item)
-        set((state) => ({
-          membershipById: {
-            ...state.membershipById,
-            [id]: inLibrary,
-          },
-        }))
+        set((state) => {
+          if (state.membershipById[id] === inLibrary) return state
+          const addedAtById = {
+            ...state.addedAtById,
+          }
+          if (inLibrary) addedAtById[id] = Date.now()
+          else delete addedAtById[id]
+          return {
+            membershipById: {
+              ...state.membershipById,
+              [id]: inLibrary,
+            },
+            addedAtById,
+          }
+        })
       },
       toggleFavorite: (id, item) => {
         if (item) getMusicRepository().rememberCatalogItem(item)
@@ -37,8 +47,9 @@ export const useTrackLibrary = create<TrackLibrary>()(
     }),
     {
       read: () => getMusicRepository().readTrackLibrary(),
-      select: ({ membershipById, favoriteIds }) => ({
+      select: ({ membershipById, addedAtById, favoriteIds }) => ({
         membershipById,
+        addedAtById,
         favoriteIds,
       }),
       write: (next) => getMusicRepository().writeTrackLibrary(next),

@@ -26,12 +26,10 @@ import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOp
 import { GlossyStyles } from '@/components/glossyStyles'
 import {
   catalogAlbum,
-  catalogTrack,
-  getAlbumTracks,
+  getLibraryTracks,
   getPlaylistTracks,
   readAlbumItem,
   readArtistItem,
-  readTrackItem,
 } from '@/lib/musicData'
 import { type SortSection, sortMusic, sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
@@ -172,6 +170,7 @@ export default function LibraryScreen() {
   const artistMembership = useArtistLibrary((state) => state.addedAtById)
   const artistFavorites = useArtistLibrary((state) => state.favoriteIds)
   const trackMembership = useTrackLibrary((state) => state.membershipById)
+  const trackAddedAt = useTrackLibrary((state) => state.addedAtById)
   const trackFavorites = useTrackLibrary((state) => state.favoriteIds)
   const allPlaylists = useMemo(
     () =>
@@ -267,36 +266,30 @@ export default function LibraryScreen() {
       favoriteOnly,
     ],
   )
-  const allSongs = useMemo(() => {
-    const tracks = new Map<string, ReturnType<typeof catalogTrack>>()
-    if (!favoriteOnly) {
-      for (const id of Object.keys(addedAtById)) {
-        for (const track of getAlbumTracks(id)) {
-          if (trackMembership[track.id] !== false) tracks.set(track.id, track)
-        }
-      }
-    }
-    const ids = favoriteOnly
-      ? trackFavorites
-      : Object.keys(trackMembership).filter((id) => trackMembership[id])
-    for (const id of ids) {
-      if (tracks.has(id)) continue
-      const item = readTrackItem(id)
-      if (item) tracks.set(id, catalogTrack(item))
-    }
-    return sortSongs(
-      [
-        ...tracks.values(),
-      ],
+  const allSongs = useMemo(
+    () =>
+      sortSongs(
+        getLibraryTracks(
+          addedAtById,
+          {
+            membershipById: trackMembership,
+            addedAtById: trackAddedAt,
+            favoriteIds: trackFavorites,
+          },
+          favoriteOnly,
+        ),
+        librarySorts.songs,
+        false,
+      ),
+    [
       librarySorts.songs,
-    )
-  }, [
-    librarySorts.songs,
-    addedAtById,
-    trackMembership,
-    trackFavorites,
-    favoriteOnly,
-  ])
+      addedAtById,
+      trackMembership,
+      trackAddedAt,
+      trackFavorites,
+      favoriteOnly,
+    ],
+  )
   const sortedPlaylists = useMemo(
     () => allPlaylists.filter((playlist) => matchesLibrarySearch(query, playlist.title)),
     [

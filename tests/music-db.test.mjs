@@ -1,11 +1,12 @@
 import { Database } from 'bun:sqlite'
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStore } from 'zustand/vanilla'
 import { withMusicPersistence } from '../src/lib/musicDb/persistence'
 import { MusicRepository } from '../src/lib/musicDb/repository'
+import { sortSongs } from '../src/lib/musicSorting'
 
 const connections = []
 const temporaryDirs = []
@@ -94,6 +95,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readTrackLibrary()).toEqual({
     membershipById: {},
+    addedAtById: {},
     favoriteIds: [],
   })
   expect(repository.readPlaylists()).toEqual({
@@ -104,7 +106,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readCatalogItems('album')).toEqual([])
   expect(repository.readCatalogItems('song')).toEqual([])
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(4)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(5)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -129,6 +131,7 @@ test('catalog metadata, ordered album tracks, library and playlists persist acro
     membershipById: {
       [remoteTrackId]: false,
     },
+    addedAtById: {},
     favoriteIds: [
       remoteTrackId,
     ],
@@ -259,7 +262,7 @@ test('playlist edits preserve occurrence IDs and roll back an invalid track', ()
   expect(repository.readPlaylists()).toMatchObject(changed)
 })
 
-test('a locally created playlist keeps edited metadata, cover and manual order after schema migration', () => {
+test('a locally created playlist keeps edited metadata, cover and manual order after reopen', () => {
   const directory = mkdtempSync(join(tmpdir(), 'sori-playlist-test-'))
   temporaryDirs.push(directory)
   const filename = join(directory, 'music.db')
@@ -308,15 +311,10 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
     ],
   }
   repository.writePlaylists(edited, initial)
-  db.exec('ALTER TABLE playlists ADD COLUMN description TEXT; PRAGMA user_version = 3')
-  db.query('UPDATE playlists SET description = ? WHERE id = ?').run(
-    'Legacy',
-    edited.playlists[0].id,
-  )
   db.close()
   connections.splice(connections.indexOf(db), 1)
   const { db: reopenedDb, repository: reopened } = connect(filename)
-  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(4)
+  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(5)
   expect(
     reopenedDb
       .query('PRAGMA table_info(playlists)')
@@ -388,4 +386,166 @@ test('Zustand publishes changes only after the database write succeeds', () => {
   fail = true
   expect(() => store.getState().increment()).toThrow()
   expect(store.getState().count).toBe(2)
+})
+
+test('production library and playlist actions retain dates, edits and manual order after restart', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'sori-store-restart-'))
+  temporaryDirs.push(directory)
+  const filename = join(directory, 'music.db')
+  const { db, repository } = connect(filename)
+  let activeRepository = repository
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => activeRepository,
+  }))
+  const { useTrackLibrary } = await import('../src/store/trackLibrary')
+  const { useAlbumLibrary } = await import('../src/store/albumLibrary')
+  const { usePlaylistStore } = await import('../src/store/playlists')
+  const { getLibraryTracks } = await import('../src/lib/musicData')
+  const standalone = {
+    ...remoteTrack,
+    id: 'standalone',
+    title: 'Standalone',
+    album: undefined,
+  }
+  const standaloneId = 'youtube-music:standalone'
+  const favorite = {
+    ...remoteTrack,
+    id: 'favorite-only',
+    title: 'Favorite',
+    album: undefined,
+  }
+  const favoriteId = 'youtube-music:favorite-only'
+  const secondAlbum = {
+    ...remoteAlbum,
+    id: 'MPREsecond',
+    title: 'Second album',
+  }
+  const shared = {
+    ...remoteTrack,
+    id: 'shared',
+    title: 'Shared',
+  }
+  const sharedId = 'youtube-music:shared'
+  const dates = spyOn(Date, 'now').mockReturnValue(1000)
+  try {
+    repository.rememberAlbum(remoteAlbum, [
+      remoteTrack,
+      shared,
+    ])
+    useAlbumLibrary.getState().addAlbum(remoteAlbum.id, remoteAlbum)
+    dates.mockReturnValue(1500)
+    repository.rememberAlbum(secondAlbum, [
+      shared,
+    ])
+    useAlbumLibrary.getState().addAlbum(secondAlbum.id, secondAlbum)
+    dates.mockReturnValue(2000)
+    useTrackLibrary.getState().setMembership(standaloneId, true, standalone)
+    dates.mockReturnValue(2500)
+    useTrackLibrary.getState().setMembership(standaloneId, true, standalone)
+    expect(useTrackLibrary.getState().addedAtById[standaloneId]).toBe(2000)
+    useTrackLibrary.getState().toggleFavorite(favoriteId, favorite)
+    useTrackLibrary.getState().toggleFavorite(sharedId, shared)
+    const addedAscending = {
+      criterion: 'addedAt',
+      direction: 'asc',
+    }
+    const addedDescending = {
+      criterion: 'addedAt',
+      direction: 'desc',
+    }
+    const libraryTracks = () =>
+      getLibraryTracks(useAlbumLibrary.getState().addedAtById, useTrackLibrary.getState(), false)
+    expect(libraryTracks().find((track) => track.id === sharedId).addedAt).toBe(1000)
+    expect(sortSongs(libraryTracks(), addedDescending, false)[0].id).toBe(standaloneId)
+    const favorites = getLibraryTracks(
+      useAlbumLibrary.getState().addedAtById,
+      useTrackLibrary.getState(),
+      true,
+    )
+    expect(sortSongs(favorites, addedAscending, false).map((track) => track.id)).toEqual([
+      sharedId,
+      favoriteId,
+    ])
+    expect(sortSongs(favorites, addedDescending, false).map((track) => track.id)).toEqual([
+      sharedId,
+      favoriteId,
+    ])
+    useTrackLibrary.getState().setMembership(standaloneId, false, standalone)
+    expect(repository.readTrackLibrary().addedAtById[standaloneId]).toBeUndefined()
+    dates.mockReturnValue(2800)
+    useTrackLibrary.getState().setMembership(standaloneId, true, standalone)
+    expect(repository.readTrackLibrary().addedAtById[standaloneId]).toBe(2800)
+    useTrackLibrary.getState().setMembership(remoteTrackId, false, remoteTrack)
+    expect(libraryTracks().some((track) => track.id === remoteTrackId)).toBe(false)
+    dates.mockReturnValue(3000)
+    useTrackLibrary.getState().setMembership(remoteTrackId, true, remoteTrack)
+    expect(libraryTracks().find((track) => track.id === remoteTrackId).addedAt).toBe(3000)
+
+    dates.mockReturnValue(4000)
+    const id = usePlaylistStore.getState().createPlaylist(
+      {
+        title: 'Nueva playlist',
+      },
+      [
+        remoteTrack,
+        standalone,
+        shared,
+      ],
+    )
+    const originalEntries = repository.readPlaylistEntries(id)
+    expect(usePlaylistStore.getState().playlists[0].title).toBe('Nueva playlist')
+    dates.mockReturnValue(5000)
+    usePlaylistStore.getState().updatePlaylist(id, {
+      title: 'Selección editada',
+      artworkUri: 'playlist-cover:cover.jpg',
+    })
+    dates.mockReturnValue(6000)
+    usePlaylistStore.getState().moveTrack(id, 2, 0)
+    const expected = usePlaylistStore.getState().playlists[0]
+    expect(expected.trackIds).toEqual([
+      sharedId,
+      remoteTrackId,
+      standaloneId,
+    ])
+    expect(expected.updatedAt).toBe(6000)
+
+    db.close()
+    connections.splice(connections.indexOf(db), 1)
+    const reopened = connect(filename)
+    activeRepository = reopened.repository
+    // Import the store modules again to run their initializers against the reopened database.
+    const { usePlaylistStore: restoredPlaylists } = await import(
+      '../src/store/playlists.ts?reopened'
+    )
+    const { useTrackLibrary: restoredTracks } = await import(
+      '../src/store/trackLibrary.ts?reopened'
+    )
+    const { useAlbumLibrary: restoredAlbums } = await import(
+      '../src/store/albumLibrary.ts?reopened'
+    )
+    expect(restoredPlaylists.getState().playlists[0]).toMatchObject(expected)
+    expect(activeRepository.readPlaylistEntries(id).map((entry) => entry.id)).toEqual([
+      originalEntries[2].id,
+      originalEntries[0].id,
+      originalEntries[1].id,
+    ])
+    const restored = getLibraryTracks(
+      restoredAlbums.getState().addedAtById,
+      restoredTracks.getState(),
+      false,
+    )
+    expect(sortSongs(restored, addedDescending, false).map((track) => track.id)).toEqual([
+      remoteTrackId,
+      standaloneId,
+      sharedId,
+    ])
+    expect(restoredTracks.getState().addedAtById).toEqual({
+      [remoteTrackId]: 3000,
+      [standaloneId]: 2800,
+    })
+    expect(reopened.db.query('PRAGMA integrity_check').get().integrity_check).toBe('ok')
+    expect(reopened.db.query('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally {
+    dates.mockRestore()
+  }
 })

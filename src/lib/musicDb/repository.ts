@@ -178,6 +178,19 @@ export class MusicRepository {
   readTrackLibrary(): TrackLibraryData {
     const rows = this.readSaved('saved_tracks')
     return {
+      addedAtById: Object.fromEntries(
+        this.db
+          .getAllSync<{
+            track_id: string
+            added_at: number
+          }>(
+            'SELECT track_id, added_at FROM saved_tracks WHERE membership = 1 AND added_at IS NOT NULL',
+          )
+          .map((row) => [
+            row.track_id,
+            row.added_at,
+          ]),
+      ),
       membershipById: Object.fromEntries(
         rows.flatMap((row) =>
           row.value === null
@@ -197,6 +210,22 @@ export class MusicRepository {
   writeTrackLibrary(next: TrackLibraryData) {
     this.db.withTransactionSync(() => {
       this.syncSaved('saved_tracks', savedRows(next.membershipById, next.favoriteIds))
+      const datedRows = this.db.getAllSync<{
+        track_id: string
+        added_at: number | null
+      }>('SELECT track_id, added_at FROM saved_tracks')
+      for (const row of datedRows) {
+        const date =
+          next.membershipById[row.track_id] === true
+            ? (next.addedAtById[row.track_id] ?? null)
+            : null
+        if (date !== row.added_at)
+          this.db.runSync(
+            'UPDATE saved_tracks SET added_at = ? WHERE track_id = ?',
+            date,
+            row.track_id,
+          )
+      }
     })
   }
 

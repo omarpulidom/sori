@@ -1,7 +1,12 @@
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { getMusicRepository } from '@/lib/musicDb/database'
-import { MUSIC_TRACK_PREFIX, type MusicPlaylist, musicTrackId } from '@/lib/musicDb/models'
+import {
+  MUSIC_TRACK_PREFIX,
+  type MusicPlaylist,
+  musicTrackId,
+  type TrackLibraryData,
+} from '@/lib/musicDb/models'
 
 export type PlayerTrack = VinylAlbum & {
   albumId: string
@@ -75,6 +80,49 @@ export function readTrackItem(id: string) {
 
 export function getAlbumTracks(albumId: string): PlayerTrack[] {
   return getMusicRepository().readAlbumCatalogTracks(albumId).map(catalogTrack)
+}
+
+export function getLibraryTracks(
+  albumDates: Record<string, number>,
+  library: TrackLibraryData,
+  favoriteOnly: boolean,
+) {
+  const tracks = new Map<
+    string,
+    PlayerTrack & {
+      addedAt?: number
+    }
+  >()
+  const favorites = new Set(library.favoriteIds)
+  for (const [albumId, date] of Object.entries(albumDates)) {
+    for (const track of getAlbumTracks(albumId)) {
+      if (library.membershipById[track.id] === false) continue
+      if (favoriteOnly && !favorites.has(track.id)) continue
+      const previousDate = tracks.get(track.id)?.addedAt
+      const albumDate = previousDate === undefined ? date : Math.min(previousDate, date)
+      tracks.set(track.id, {
+        ...track,
+        addedAt: albumDate,
+      })
+    }
+  }
+
+  const ids = favoriteOnly
+    ? library.favoriteIds
+    : Object.keys(library.membershipById).filter((id) => library.membershipById[id])
+  for (const id of ids) {
+    const existing = tracks.get(id)
+    const item = existing?.catalogItem ?? readTrackItem(id)
+    if (!item) continue
+    const addedAt = library.addedAtById[id] ?? existing?.addedAt
+    tracks.set(id, {
+      ...catalogTrack(item),
+      addedAt,
+    })
+  }
+  return [
+    ...tracks.values(),
+  ]
 }
 
 export function getPlaylistTracks(playlist?: Pick<MusicPlaylist, 'trackIds'>): PlayerTrack[] {

@@ -68,6 +68,7 @@ export type AlbumLibraryData = {
 
 export type TrackLibraryData = {
   membershipById: Partial<Record<string, boolean>>
+  addedAtById: Record<string, number>
   favoriteIds: string[]
 }
 
