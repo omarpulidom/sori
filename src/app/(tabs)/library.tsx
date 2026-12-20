@@ -16,8 +16,8 @@ import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { SongListActions } from '@/components/Elements/CollectionHero/CollectionActions'
 import { DownloadUnavailable } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
-import { PlaylistEditor } from '@/components/Elements/OptionsMenu/PlaylistEditor'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
+import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -156,7 +156,7 @@ export default function LibraryScreen() {
     wheelRequested,
     wheelVisible,
   ])
-  const [menu, setMenu] = useState<'options' | 'download' | 'createPlaylist' | null>(null)
+  const [menu, setMenu] = useState<'options' | 'download' | null>(null)
   const librarySorts = useViewPreferences((state) => state.librarySorts)
   const setLibrarySort = useViewPreferences((state) => state.setLibrarySort)
   const controls = SECTION_CONTROLS[section]
@@ -166,7 +166,7 @@ export default function LibraryScreen() {
     setMenu(null)
   }
   const playlists = usePlaylistStore((state) => state.playlists)
-  const createPlaylist = usePlaylistStore((state) => state.createPlaylist)
+  const openPlaylistCreation = usePlaylistCreation()
   const addedAtById = useAlbumLibrary((state) => state.addedAtById)
   const favoriteAlbums = useAlbumLibrary((state) => state.favoriteIds)
   const artistMembership = useArtistLibrary((state) => state.addedAtById)
@@ -453,7 +453,18 @@ export default function LibraryScreen() {
             accessibilityLabel='Nueva playlist'
             className='w-[40px] h-[40px] rounded-full items-center justify-center'
             style={GlossyStyles.translucentButton}
-            onPress={() => setMenu('createPlaylist')}
+            onPress={() =>
+              openPlaylistCreation({
+                onCreated: (id) =>
+                  router.push({
+                    pathname: '/collection',
+                    params: {
+                      kind: 'playlist',
+                      id,
+                    },
+                  }),
+              })
+            }
           >
             <Ionicons name='add' size={26} color={Colors.primary} />
           </Pressable>
@@ -747,23 +758,6 @@ export default function LibraryScreen() {
       </OptionsMenu>
       <OptionsMenu visible={menu === 'download'} onClose={closeOptions}>
         <DownloadUnavailable onClose={closeOptions} />
-      </OptionsMenu>
-      <OptionsMenu visible={menu === 'createPlaylist'} onClose={closeOptions}>
-        {menu === 'createPlaylist' && (
-          <PlaylistEditor
-            onSave={(details) => {
-              const id = createPlaylist(details)
-              closeOptions()
-              router.push({
-                pathname: '/collection',
-                params: {
-                  kind: 'playlist',
-                  id,
-                },
-              })
-            }}
-          />
-        )}
       </OptionsMenu>
     </SafeAreaView>
   )

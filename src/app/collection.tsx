@@ -60,6 +60,7 @@ import { MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/Opti
 import { PlaylistOptions } from '@/components/Elements/OptionsMenu/PlaylistOptions'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import type { TrackMenuSource } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import { PlaylistCoverEditButton } from '@/components/Elements/RecentPlaylists/PlaylistCover'
 import {
   type ReorderableTrackEntry,
   ReorderableTrackList,
@@ -1063,16 +1064,7 @@ function CollectionContent({
                 height: playlistCoverSize,
               }}
             >
-              <Pressable
-                className='absolute bottom-[12px] right-[12px] w-[44px] h-[44px] rounded-full items-center justify-center'
-                style={GlossyStyles.button}
-                accessibilityRole='button'
-                accessibilityLabel='Cambiar portada'
-                disabled={editBusy}
-                onPress={editPlaylistCover}
-              >
-                <Ionicons name='pencil' size={20} color={Colors.primary} />
-              </Pressable>
+              <PlaylistCoverEditButton onPress={editPlaylistCover} disabled={editBusy} />
             </View>
           </View>
         ) : undefined

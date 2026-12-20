@@ -1,8 +1,9 @@
-import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
 import type { ComponentProps } from 'react'
-import { type ImageSourcePropType, View } from 'react-native'
+import { type ImageSourcePropType, Pressable, View } from 'react-native'
 import { Colors } from '@/components/colors'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import { GlossyStyles } from '@/components/glossyStyles'
 
 export function playlistCoverRadius(size: number) {
   return Math.min(11, Math.round((size * 11) / 140))
@@ -87,5 +88,26 @@ export function PlaylistCover({
         />
       )}
     </View>
+  )
+}
+
+export function PlaylistCoverEditButton({
+  onPress,
+  disabled,
+}: {
+  onPress: () => void
+  disabled?: boolean
+}) {
+  return (
+    <Pressable
+      className='absolute bottom-[12px] right-[12px] w-[44px] h-[44px] rounded-full items-center justify-center disabled:opacity-40'
+      style={GlossyStyles.button}
+      accessibilityRole='button'
+      accessibilityLabel='Cambiar portada'
+      disabled={disabled}
+      onPress={onPress}
+    >
+      <Ionicons name='pencil' size={20} color={Colors.primary} />
+    </Pressable>
   )
 }
