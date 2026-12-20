@@ -198,7 +198,9 @@ export default function SearchScreen() {
         )}
       </View>
       <MusicList
+        key={term ? `results:${debounced}:${kind}` : 'recent'}
         items={items}
+        recycleItems={!!term}
         scrollResetKey={`${term}:${kind}`}
         topFadeHeight={6}
         emptyContent={

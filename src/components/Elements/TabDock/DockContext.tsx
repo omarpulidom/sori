@@ -291,6 +291,7 @@ export function TabLegendList<Item>({
   | 'extraData'
   | 'estimatedItemSize'
   | 'getFixedItemSize'
+  | 'getItemType'
   | 'drawDistance'
   | 'recycleItems'
   | 'maintainVisibleContentPosition'

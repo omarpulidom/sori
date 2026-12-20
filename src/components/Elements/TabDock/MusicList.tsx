@@ -66,6 +66,10 @@ function isTrack(item: MusicItem): item is PlayerTrack {
   return 'albumId' in item
 }
 
+function musicItemType(item: MusicItem) {
+  return isTrack(item) ? 'track' : 'collection'
+}
+
 function itemCollection(item: MusicItem): Collection {
   const catalog = item.catalogItem
   return {
@@ -266,6 +270,7 @@ export function MusicList({
   scrollResetKey,
   onChooseCatalogSong,
   addedCatalogIds,
+  recycleItems = true,
 }: {
   items: MusicItem[]
   header?: ReactElement
@@ -278,6 +283,7 @@ export function MusicList({
   scrollResetKey?: string
   onChooseCatalogSong?: (item: CatalogItem) => void
   addedCatalogIds?: ReadonlySet<string>
+  recycleItems?: boolean
   collection?: {
     header: ReactElement
     footer: ReactElement
@@ -484,6 +490,7 @@ export function MusicList({
         onEndReached={onEndReached}
         keyboardShouldPersistTaps='handled'
         keyExtractor={keyExtractor}
+        getItemType={musicItemType}
         ListEmptyComponent={
           emptyContent ?? (
             <Text className='font-inter-regular text-muted text-center p-[20px]'>
@@ -497,7 +504,7 @@ export function MusicList({
           albumTrackNumbers ? 55 : tracks.length === items.length ? TRACK_ROW_HEIGHT : 73
         }
         drawDistance={300}
-        recycleItems
+        recycleItems={recycleItems}
         maintainVisibleContentPosition={false}
       />
       <MusicItemMenu
