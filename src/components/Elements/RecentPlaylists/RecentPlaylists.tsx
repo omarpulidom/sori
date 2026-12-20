@@ -21,6 +21,7 @@ export function RecentPlaylists() {
   const recent = [
     ...playlists,
   ]
+    .filter((playlist) => !playlist.removedFromLibrary)
     .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
     .slice(0, RECENT_PLAYLIST_LIMIT)
 

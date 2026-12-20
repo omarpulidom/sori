@@ -11,8 +11,16 @@ import {
 const pendingPrefetches = new Map<string, Promise<boolean>>()
 
 export function preloadArtwork(source: ImageSourcePropType) {
-  if (typeof source !== 'number') return Promise.resolve(false)
-  const uri = Image.resolveAssetSource(source)?.uri
+  return typeof source === 'number' ? preloadArtworkSource(source) : Promise.resolve(false)
+}
+
+export function preloadArtworkSource(source: ImageSourcePropType) {
+  const uri =
+    typeof source === 'number'
+      ? Image.resolveAssetSource(source)?.uri
+      : Array.isArray(source)
+        ? (source as ImageURISource[])[0]?.uri
+        : (source as ImageURISource).uri
   if (!uri) return Promise.resolve(false)
   const pending = pendingPrefetches.get(uri)
   if (pending) return pending

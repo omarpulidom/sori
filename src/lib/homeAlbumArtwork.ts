@@ -1,10 +1,11 @@
 import type { ImageSourcePropType } from 'react-native'
 import { getInitialVinylIndex, recentVinyls } from '@/assets/mock/recentVinyls'
-import { preloadArtwork } from '@/components/Elements/Artwork/Artwork'
+import { preloadArtworkSource } from '@/components/Elements/Artwork/Artwork'
 
 export type HomeAlbum = {
   id: string
   artwork: ImageSourcePropType
+  catalogParam?: string
 }
 
 export const initialHomeAlbum = recentVinyls[getInitialVinylIndex(recentVinyls.length)]
@@ -18,7 +19,7 @@ export function hasRequestedHomeArtwork(id: string) {
 export function preloadHomeArtwork(album: HomeAlbum) {
   if (artworkInFlight) return artworkInFlight
   attemptedArtwork.add(album.id)
-  const request = preloadArtwork(album.artwork).finally(() => {
+  const request = preloadArtworkSource(album.artwork).finally(() => {
     artworkInFlight = undefined
   })
   artworkInFlight = request

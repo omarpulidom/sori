@@ -5,6 +5,12 @@ import Innertube, {
   Parser,
   YTNodes,
 } from 'youtubei.js/react-native'
+import {
+  artistCreditNames,
+  artistNameKey,
+  type MusicReleaseAudience,
+  releaseMatchesAudience,
+} from '@/lib/musicReleaseAudience'
 import { registerCatalogParsers } from './Catalog.Parser'
 import {
   type CatalogArtistReleaseSources,
@@ -631,4 +637,200 @@ export class CatalogService {
       ),
     })
   }
+
+  static async newReleases(
+    audience: MusicReleaseAudience,
+    signal?: AbortSignal,
+  ): Promise<CatalogItem[]> {
+    const artistIds = new Set(audience.artistIds)
+    const artistNames = new Set(audience.artistNames)
+    const unresolvedNames = new Set(audience.unresolvedArtistNames)
+    if (!artistIds.size && !artistNames.size && !audience.albumIds.length) return []
+    signal?.throwIfAborted()
+    const catalog = await getSession()
+    signal?.throwIfAborted()
+    const explore = await catalog.music.getExplore()
+    signal?.throwIfAborted()
+    const shelf = explore.sections.find((section) =>
+      /álbumes y singles nuevos|new albums and singles|nuevos álbumes|novedades/i.test(
+        section.header?.title.toString() ?? '',
+      ),
+    )
+    const releases = normalizeItems(shelf?.contents ?? [], 'album')
+    const more =
+      shelf instanceof YTNodes.MusicCarouselShelf
+        ? shelf.header?.more_content?.endpoint?.payload
+        : undefined
+    const moreRef = CatalogBrowseReferenceSchema.safeParse({
+      id: more?.browseId,
+      params: more?.params,
+    })
+    if (moreRef.success) {
+      const response = await catalog.session.actions.execute('/browse', {
+        client: 'YTMUSIC',
+        browseId: moreRef.data.id,
+        params: moreRef.data.params,
+      })
+      signal?.throwIfAborted()
+      if (response.success)
+        releases.push(...browsePage(Parser.parseResponse(response.data), 'album').items)
+    }
+    const candidates = [
+      ...new Map(
+        releases.map((item) => [
+          item.id,
+          item,
+        ]),
+      ).values(),
+    ]
+
+    // Saved remote albums currently persist IDs. Resolve their credits when needed
+    // so they qualify even after the search cache has expired.
+    for (let i = 0; i < audience.albumIds.length; i += 4) {
+      signal?.throwIfAborted()
+      const details = await Promise.allSettled(
+        audience.albumIds.slice(i, i + 4).map((id) =>
+          CatalogService.detail(
+            {
+              provider: 'youtube-music',
+              kind: 'album',
+              id,
+              title: id,
+            },
+            signal,
+          ),
+        ),
+      )
+      signal?.throwIfAborted()
+      for (const result of details) {
+        if (result.status !== 'fulfilled') continue
+        for (const artist of result.value.item.artists ?? []) {
+          artistIds.add(artist.id)
+          artistNames.add(artistNameKey(artist.title))
+          unresolvedNames.delete(artistNameKey(artist.title))
+        }
+        for (const name of artistCreditNames(result.value.item.subtitle)) artistNames.add(name)
+      }
+    }
+
+    // Some release cards provide the artist name without an artist identifier.
+    const unresolvedArtists = audience.unresolvedArtistIds.filter(
+      (id) => !candidates.some((item) => item.artists?.some((artist) => artist.id === id)),
+    )
+    const artistDetails = new Map<string, CatalogDetail>()
+    for (let i = 0; i < unresolvedArtists.length; i += 4) {
+      signal?.throwIfAborted()
+      const details = await Promise.allSettled(
+        unresolvedArtists.slice(i, i + 4).map((id) =>
+          CatalogService.detail(
+            {
+              provider: 'youtube-music',
+              kind: 'artist',
+              id,
+              title: id,
+            },
+            signal,
+          ),
+        ),
+      )
+      signal?.throwIfAborted()
+      for (const result of details) {
+        if (result.status !== 'fulfilled') continue
+        const artist = result.value.item
+        artistDetails.set(artist.id, result.value)
+        artistNames.add(artistNameKey(artist.title))
+        unresolvedNames.delete(artistNameKey(artist.title))
+      }
+    }
+
+    const matches = candidates.filter((item) =>
+      releaseMatchesAudience(item, artistIds, artistNames),
+    )
+    if (matches.length < 6) {
+      const names = [
+        ...unresolvedNames,
+      ]
+      for (let i = 0; i < names.length; i += 4) {
+        signal?.throwIfAborted()
+        const results = await Promise.allSettled(
+          names.slice(i, i + 4).map(async (name) => {
+            const artists = await CatalogService.search(name, 'artist', signal)
+            return artists.find((artist) => artistNameKey(artist.title) === name)
+          }),
+        )
+        signal?.throwIfAborted()
+        for (const result of results) {
+          if (result.status === 'fulfilled' && result.value) artistIds.add(result.value.id)
+        }
+      }
+      const ids = [
+        ...artistIds,
+      ]
+      const fallback: CatalogItem[] = []
+      for (let i = 0; i < ids.length; i += 4) {
+        signal?.throwIfAborted()
+        const details = await Promise.allSettled(
+          ids.slice(i, i + 4).map(
+            (id) =>
+              artistDetails.get(id) ??
+              CatalogService.detail(
+                {
+                  provider: 'youtube-music',
+                  kind: 'artist',
+                  id,
+                  title: id,
+                },
+                signal,
+              ),
+          ),
+        )
+        signal?.throwIfAborted()
+        for (const result of details) {
+          if (result.status !== 'fulfilled') continue
+          const { item: artist, items } = result.value
+          artistNames.add(artistNameKey(artist.title))
+          fallback.push(
+            ...items
+              .filter((item) => item.kind === 'album')
+              .sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
+              .slice(0, 2)
+              .map((item) => ({
+                ...item,
+                artists: [
+                  {
+                    id: artist.id,
+                    title: artist.title,
+                  },
+                  ...(item.artists ?? []).filter((credit) => credit.id !== artist.id),
+                ],
+              })),
+          )
+        }
+      }
+      const seen = new Set(matches.map((item) => item.id))
+      for (const item of fallback.sort((a, b) => (b.year ?? 0) - (a.year ?? 0))) {
+        if (seen.has(item.id)) continue
+        seen.add(item.id)
+        matches.push(item)
+      }
+    }
+
+    return CatalogPageSchema.parse({
+      items: matches.slice(0, 6).map((item) => {
+        const artist = item.artists?.find(
+          (credit) => artistIds.has(credit.id) || artistNames.has(artistNameKey(credit.title)),
+        )
+        return artist
+          ? {
+              ...item,
+              artists: [
+                artist,
+                ...(item.artists ?? []).filter((credit) => credit.id !== artist.id),
+              ],
+            }
+          : item
+      }),
+    }).items
+  }
+
 }

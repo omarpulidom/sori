@@ -6,6 +6,7 @@ import type {
   CatalogPage,
   CatalogSearchKind,
 } from './Catalog.Schemas'
+import type { MusicReleaseAudience } from '@/lib/musicReleaseAudience'
 import { CatalogService } from './Catalog.Service'
 
 const catalogCache = {
@@ -136,6 +137,25 @@ export class CatalogHooks {
       getNextPageParam: nextCursor,
       enabled: false,
       ...catalogCache,
+    })
+  }
+
+  static useNewReleases(audience: MusicReleaseAudience) {
+    return useQuery({
+      queryKey: [
+        'catalog',
+        'youtube-music',
+        'personalized-new-releases',
+        audience,
+      ],
+      queryFn: ({ signal }) => CatalogService.newReleases(audience, signal),
+      enabled: !!(
+        audience.artistIds.length ||
+        audience.artistNames.length ||
+        audience.albumIds.length
+      ),
+      ...catalogCache,
+      staleTime: 30 * 60 * 1000,
     })
   }
 

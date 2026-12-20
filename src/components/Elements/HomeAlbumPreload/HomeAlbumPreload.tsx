@@ -22,12 +22,12 @@ import {
   useTabDock,
 } from '@/components/Elements/TabDock/DockContext'
 import {
-  hasRequestedHomeArtwork,
   type HomeAlbum,
+  hasRequestedHomeArtwork,
   initialHomeAlbum,
   preloadHomeArtwork,
 } from '@/lib/homeAlbumArtwork'
-import { rankVisibleAlbums, type Rect } from '@/lib/homeAlbumVisibility'
+import { type Rect, rankVisibleAlbums } from '@/lib/homeAlbumVisibility'
 
 type Rail = 'vinyls' | 'recent' | 'releases'
 type Measurable = Pick<ComponentRef<typeof View>, 'measureInWindow'>
@@ -93,7 +93,8 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const prefetchDetail = useCallback((id: string) => {
+  const prefetchDetail = useCallback((album: HomeAlbum) => {
+    const { id, catalogParam } = album
     if (prefetchedId.current === id) return
     prefetchedId.current = id
     router.prefetch({
@@ -101,6 +102,7 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
       params: {
         kind: 'album',
         id,
+        catalogItem: catalogParam,
       },
     })
   }, [])
@@ -131,7 +133,7 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
         Promise.all(
           [
             ...targets.current.values(),
-          ].map(async ({ id, artwork, rail, view }) => {
+          ].map(async ({ id, artwork, catalogParam, rail, view }) => {
             const [frame, railFrame] = await Promise.all([
               measure(view),
               railFrames.get(rail),
@@ -140,6 +142,7 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
               ? {
                   id,
                   artwork,
+                  catalogParam,
                   frame,
                   rail: railFrame,
                 }
@@ -159,7 +162,7 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
         },
       )
       ranked.current = visibleAlbums
-      if (visibleAlbums[0]) prefetchDetail(visibleAlbums[0].id)
+      if (visibleAlbums[0]) prefetchDetail(visibleAlbums[0])
       queueArtwork()
     },
     [
@@ -186,7 +189,7 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
       focused.current = true
       if (firstFocus.current) {
         firstFocus.current = false
-        if (initialHomeAlbum) prefetchDetail(initialHomeAlbum.id)
+        if (initialHomeAlbum) prefetchDetail(initialHomeAlbum)
       }
       refresh()
       return () => {
@@ -271,15 +274,19 @@ export function useHomeAlbumVisibility(rail?: Rail) {
 export function useHomeAlbumArtwork(rail: Rail) {
   const { artworkRef, ...transition } = useCollectionArtwork()
   const context = useContext(HomeAlbumPreloadContext)
-  const refs = useMemo(
-    () =>
-      new Map<
+  const cache = useMemo(
+    () => ({
+      context,
+      rail,
+      refs: new Map<
         string,
         {
           artwork: ImageSourcePropType
+          catalogParam?: string
           ref: (view: Measurable | null) => void
         }
       >(),
+    }),
     [
       context,
       rail,
@@ -288,23 +295,27 @@ export function useHomeAlbumArtwork(rail: Rail) {
 
   function homeArtworkRef(collection: Collection, artwork: ImageSourcePropType) {
     const transitionRef = artworkRef(collection)
-    if (collection.kind !== 'album' || !context) return transitionRef
-    const cached = refs.get(collection.id)
-    if (cached?.artwork === artwork) return cached.ref
+    const activeContext = cache.context
+    if (collection.kind !== 'album' || !activeContext) return transitionRef
+    const cached = cache.refs.get(collection.id)
+    if (cached?.artwork === artwork && cached.catalogParam === collection.catalogItem)
+      return cached.ref
 
     const ref = (view: Measurable | null) => {
       transitionRef(view)
-      context.registerArtwork(
-        rail,
+      activeContext.registerArtwork(
+        cache.rail,
         {
           id: collection.id,
           artwork,
+          catalogParam: collection.catalogItem,
         },
         view,
       )
     }
-    refs.set(collection.id, {
+    cache.refs.set(collection.id, {
       artwork,
+      catalogParam: collection.catalogItem,
       ref,
     })
     return ref
