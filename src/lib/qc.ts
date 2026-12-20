@@ -1,5 +1,5 @@
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
-import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
+import { isCancelledError, MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { persistQueryClient } from '@tanstack/react-query-persist-client'
 import { clientStorage } from './mmkv'
 
@@ -29,6 +29,11 @@ function LogErrors(e: Error) {
 persistQueryClient({
   queryClient,
   persister: clientPersister,
+  dehydrateOptions: {
+    shouldDehydrateQuery: (query) =>
+      query.state.status === 'success' && query.state.fetchStatus === 'idle',
+    shouldRedactErrors: (error) => !isCancelledError(error),
+  },
 })
 
 function WARNING_CLEAR_QUERY_CLIENT() {
