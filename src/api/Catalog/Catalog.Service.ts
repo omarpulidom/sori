@@ -1,4 +1,6 @@
+import { fetch as expoFetch } from 'expo/fetch'
 import Innertube, {
+  Constants,
   GridContinuation,
   MusicPlaylistShelfContinuation,
   MusicShelfContinuation,
@@ -14,6 +16,8 @@ import {
 import { registerCatalogParsers } from './Catalog.Parser'
 import {
   type CatalogArtistReleaseSources,
+  type CatalogAudioSource,
+  CatalogAudioSourceSchema,
   type CatalogBrowseReference,
   CatalogBrowseReferenceSchema,
   type CatalogDetail,
@@ -21,12 +25,14 @@ import {
   type CatalogItem,
   CatalogItemSchema,
   type CatalogKind,
+  CatalogMediaUriSchema,
   type CatalogPage,
   CatalogPageSchema,
   type CatalogSearchKind,
 } from './Catalog.Schemas'
 
 let session: Promise<Innertube> | undefined
+let playbackMetadataSession: Promise<Innertube> | undefined
 
 const catalogFetch: typeof fetch = async (input, init) => {
   const controller = new AbortController()
@@ -48,21 +54,29 @@ const catalogFetch: typeof fetch = async (input, init) => {
   }
 }
 
-function createSession() {
+function createSession(retrievePlayer: boolean) {
   registerCatalogParsers()
   return Innertube.create({
     lang: 'es',
     location: 'MX',
     device_category: 'mobile',
-    retrieve_player: false,
+    retrieve_player: retrievePlayer,
     enable_session_cache: false,
     fail_fast: true,
     fetch: catalogFetch,
   })
 }
 
-function getSession() {
-  session ??= createSession().catch((error: unknown) => {
+function getSession(retrievePlayer = false) {
+  if (retrievePlayer) {
+    playbackMetadataSession ??= createSession(true).catch((error: unknown) => {
+      playbackMetadataSession = undefined
+      throw error
+    })
+    return playbackMetadataSession
+  }
+
+  session ??= createSession(false).catch((error: unknown) => {
     session = undefined
     throw error
   })
@@ -299,6 +313,39 @@ function browsePage(page: ReturnType<typeof Parser.parseResponse>, kind: 'song' 
   }
 }
 
+async function verifyAudioAccess(uri: string, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal?.addEventListener('abort', abort, {
+    once: true,
+  })
+  const timeout = setTimeout(abort, 15000)
+  try {
+    const response = await expoFetch(uri, {
+      headers: {
+        ...Constants.STREAM_HEADERS,
+        Range: 'bytes=0-1',
+      },
+      credentials: 'omit',
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      throw new Error(`El servidor de audio rechazó la URL (HTTP ${response.status})`)
+    }
+    const contentType = response.headers.get('content-type')?.split(';')[0]?.trim()
+    if (contentType !== 'audio/mp4' && contentType !== 'application/octet-stream') {
+      throw new Error('El servidor no devolvió audio AAC/MP4')
+    }
+  } finally {
+    // Only inspect the response headers, even if the server ignores Range.
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', abort)
+    controller.abort()
+  }
+  signal?.throwIfAborted()
+}
+
 export class CatalogService {
   static async search(query: string, kind: CatalogKind, signal?: AbortSignal) {
     return (await CatalogService.searchPage(query, kind, undefined, signal)).items
@@ -385,15 +432,26 @@ export class CatalogService {
 
   static async detail(item: CatalogItem, signal?: AbortSignal): Promise<CatalogDetail> {
     signal?.throwIfAborted()
-    const catalog = await getSession()
+    const catalog = await getSession(item.kind === 'song')
     signal?.throwIfAborted()
     let items: CatalogItem[] = []
+    let providerStatus: string | undefined
+    let providerReason: string | undefined
+    let reportedAudioFormats: string[] | undefined
+    let directAudioFormats: string[] | undefined
+    let audioOnlyAvailability: string | undefined
     let detail = item
     let releaseSources: CatalogArtistReleaseSources | undefined
 
     switch (item.kind) {
       case 'song': {
         const track = await catalog.music.getInfo(item.id)
+        if (__DEV__) {
+          console.log(
+            '[Catalog] Configuración de reproducción cargada:',
+            Boolean(catalog.session.player?.signature_timestamp),
+          )
+        }
         const { basic_info: info } = track
         detail = {
           ...item,
@@ -401,6 +459,26 @@ export class CatalogService {
           durationMs:
             info.duration === undefined ? item.durationMs : Math.round(info.duration * 1000),
         }
+        providerStatus = track.playability_status?.status
+        providerReason = track.playability_status?.reason
+        const audioFormats =
+          track.streaming_data?.adaptive_formats.filter(
+            (format) => format.has_audio && !format.has_video,
+          ) ?? []
+        reportedAudioFormats = [
+          ...new Set(audioFormats.map((format) => format.mime_type)),
+        ]
+        directAudioFormats = [
+          ...new Set(
+            audioFormats
+              .filter(
+                (format) => format.url && !format.drm_families?.length && !format.fair_play_key_uri,
+              )
+              .map((format) => format.mime_type),
+          ),
+        ]
+        audioOnlyAvailability =
+          track.playability_status?.audio_only_playability?.audio_only_availability
         break
       }
       case 'album': {
@@ -530,6 +608,11 @@ export class CatalogService {
       item: detail,
       items,
       releaseSources,
+      providerStatus,
+      providerReason,
+      reportedAudioFormats,
+      directAudioFormats,
+      audioOnlyAvailability,
     })
   }
 
@@ -818,4 +901,182 @@ export class CatalogService {
     }).items
   }
 
+  /** Resolve each playback request afresh. Temporary URLs stay outside the catalogue cache. */
+  static async resolveAudio(trackId: string, signal?: AbortSignal): Promise<CatalogAudioSource> {
+    signal?.throwIfAborted()
+    const catalog = await getSession(true)
+    signal?.throwIfAborted()
+    const track = await catalog.music.getInfo(trackId)
+    signal?.throwIfAborted()
+    if (track.playability_status?.status !== 'OK') {
+      throw new Error(
+        track.playability_status?.reason || 'La canción no está disponible para reproducir',
+      )
+    }
+    if (
+      track.playability_status.audio_only_playability?.audio_only_availability !==
+      'FEATURE_AVAILABILITY_ALLOWED'
+    ) {
+      throw new Error(
+        'El proveedor no indica disponibilidad de reproducción de audio independiente',
+      )
+    }
+
+    // AAC/MP4 works with the native audio engines on both supported platforms.
+    const formats = (track.streaming_data?.adaptive_formats ?? [])
+      .filter(
+        (format) =>
+          format.has_audio &&
+          !format.has_video &&
+          format.mime_type.startsWith('audio/mp4') &&
+          !format.drm_families?.length &&
+          !format.fair_play_key_uri &&
+          !format.drm_track_type &&
+          !format.is_type_otf &&
+          (format.url || format.signature_cipher || format.cipher),
+      )
+      .sort((first, second) => second.bitrate - first.bitrate)
+    const format = formats[0]
+    if (!format || !catalog.session.player)
+      throw new Error('No hay un formato de audio nativo compatible')
+
+    const uri = await format.decipher(catalog.session.player)
+    signal?.throwIfAborted()
+    const url = new URL(uri)
+    url.searchParams.set('cpn', track.cpn)
+    const cipher = format.signature_cipher ?? format.cipher
+    const signatureParam = cipher && (new URLSearchParams(cipher).get('sp') || 'signature')
+    if (signatureParam && !url.searchParams.get(signatureParam)) {
+      throw new Error('No se pudo resolver la firma del audio')
+    }
+    if (url.searchParams.get('n')?.startsWith('enhanced_except_')) {
+      throw new Error('El intérprete no pudo resolver el parámetro de reproducción')
+    }
+    const expires = url.searchParams.get('expire')
+    const expiresAt =
+      expires && Number.isFinite(Number(expires)) ? Number(expires) * 1000 : undefined
+    if (expiresAt !== undefined && expiresAt <= Date.now())
+      throw new Error('El enlace de audio ha caducado')
+    const source = CatalogAudioSourceSchema.parse({
+      provider: 'youtube-music',
+      trackId,
+      uri: url.toString(),
+      mimeType: format.mime_type,
+      headers: Constants.STREAM_HEADERS,
+      expiresAt,
+    })
+    if (__DEV__) {
+      console.log(
+        `[Catalog] URL de audio resuelta · formato ${format.itag} · firma=${Boolean(signatureParam)} · comprobando acceso`,
+      )
+      console.log(
+        `[Catalog] Transporte · cliente=${url.searchParams.get('c')} · PO Token=${url.searchParams.has('pot')} · SABR=${Boolean(track.streaming_data?.server_abr_streaming_url)}`,
+      )
+      console.log(`[Catalog] URL de audio: ${source.uri}`)
+    }
+    await verifyAudioAccess(source.uri, signal)
+    return source
+  }
+
+  /** Experimental audio-only SABR transport for the development diagnostics. */
+  static async openSabrAudio(
+    trackId: string,
+    signal: AbortSignal,
+    onResult: (line: string) => void,
+    paced = false,
+    mintPoToken?: () => Promise<Uint8Array>,
+  ) {
+    signal.throwIfAborted()
+    const catalog = await getSession(true)
+    signal.throwIfAborted()
+    const track = await catalog.music.getInfo(trackId)
+    signal.throwIfAborted()
+    if (track.playability_status?.status !== 'OK') {
+      throw new Error(track.playability_status?.reason || 'La canción no está disponible')
+    }
+    if (
+      track.playability_status.audio_only_playability?.audio_only_availability !==
+      'FEATURE_AVAILABILITY_ALLOWED'
+    ) {
+      throw new Error('El proveedor no indica disponibilidad de audio independiente')
+    }
+
+    const streamingUrl = track.streaming_data?.server_abr_streaming_url
+    const ustreamer =
+      track.player_config?.media_common_config.media_ustreamer_request_config
+        ?.video_playback_ustreamer_config
+    onResult(`YouTube Music · SABR=${Boolean(streamingUrl)} · configuración=${Boolean(ustreamer)}`)
+    if (!streamingUrl || !ustreamer || !catalog.session.player) {
+      throw new Error('La respuesta musical no incluye toda la configuración SABR')
+    }
+    const formats = (track.streaming_data?.adaptive_formats ?? []).filter(
+      (format) =>
+        format.has_audio &&
+        !format.has_video &&
+        format.mime_type.startsWith('audio/mp4') &&
+        !format.drm_families?.length &&
+        !format.fair_play_key_uri &&
+        !format.drm_track_type,
+    )
+    if (!formats.length) throw new Error('No hay audio AAC/MP4 disponible para SABR')
+
+    const { SabrStream } = await import('googlevideo/sabr-stream')
+    const { buildSabrFormat, EnabledTrackTypes } = await import('googlevideo/utils')
+    const uri = CatalogMediaUriSchema.parse(await catalog.session.player.decipher(streamingUrl))
+    const mintedToken = await mintPoToken?.()
+    const poToken = mintedToken
+      ? btoa(String.fromCharCode(...mintedToken))
+      : catalog.session.po_token
+    signal.throwIfAborted()
+    const client = Constants.CLIENTS.YTMUSIC
+    let previousResponse: string | undefined
+    const stream = new SabrStream({
+      videoId: trackId,
+      serverAbrStreamingUrl: uri,
+      videoPlaybackUstreamerConfig: ustreamer,
+      clientInfo: {
+        clientName: Number(Constants.CLIENT_NAME_IDS.WEB_REMIX),
+        clientVersion: client.VERSION,
+      },
+      formats: formats.map(buildSabrFormat),
+      poToken,
+      audioHighWaterMark: paced ? 262144 : undefined,
+      fetchFunction: async (input, init) => {
+        signal.throwIfAborted()
+        const requestUri = input instanceof Request ? input.url : String(input)
+        CatalogMediaUriSchema.parse(requestUri)
+        const response = await fetch(input, init)
+        signal.throwIfAborted()
+        const line = `SABR HTTP ${response.status} · ${response.headers.get('content-type') ?? 'Sin MIME'}`
+        if (line !== previousResponse) {
+          onResult(line)
+          previousResponse = line
+        }
+        return response
+      },
+    })
+    let protectionStatus: number | undefined
+    stream.on('streamProtectionStatusUpdate', ({ status }) => {
+      if (status !== protectionStatus) {
+        protectionStatus = status
+        onResult(`Protección de streaming · estado ${status}`)
+      }
+      if (status === 3) void stream.abort().catch(() => undefined)
+    })
+    const { audioStream, selectedFormats } = stream.start({
+      enabledTrackTypes: EnabledTrackTypes.AUDIO_ONLY,
+      audioPreferences: {
+        container: 'mp4',
+        preferredAudioCodec: 'aac',
+      },
+      isPostLiveDvr: false,
+      maxRetries: 0,
+      stallDetectionMs: paced ? 30000 : 15000,
+    })
+    return {
+      stream,
+      audioStream,
+      format: selectedFormats.audioFormat,
+    }
+  }
 }

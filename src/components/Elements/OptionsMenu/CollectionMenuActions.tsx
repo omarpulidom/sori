@@ -12,7 +12,7 @@ export function DownloadUnavailable({ onClose }: { onClose: () => void }) {
     <View className='p-[12px] gap-[12px]'>
       <Text className='font-inter-semibold text-[16px] text-primary'>Descargas</Text>
       <Text className='font-inter-regular text-[13px] text-muted'>
-        Las descargas estarán disponibles cuando se conecte una fuente de audio.
+        Las descargas para escuchar sin conexión estarán disponibles próximamente.
       </Text>
       <MenuAction icon='checkmark' label='Listo' onPress={onClose} />
     </View>
@@ -29,25 +29,24 @@ export function CollectionQueueActions({
   const hasQueue = usePlayerStore((state) => state.queue.length > 0)
   const playNext = usePlayerStore((state) => state.playNext)
   const addToQueue = usePlayerStore((state) => state.addToQueue)
-  const playableTracks = tracks.filter((track) => !track.catalogItem)
 
   return (
     <>
       <MenuAction
         icon='play-forward-outline'
         label='Poner a continuación'
-        disabled={!playableTracks.length}
+        disabled={!tracks.length}
         onPress={() => {
-          playNext(playableTracks)
+          playNext(tracks)
           onClose()
         }}
       />
-      {hasQueue && playableTracks.length > 0 && (
+      {hasQueue && tracks.length > 0 && (
         <MenuAction
           icon='add-outline'
           label='Agregar a la fila'
           onPress={() => {
-            addToQueue(playableTracks)
+            addToQueue(tracks)
             onClose()
           }}
         />

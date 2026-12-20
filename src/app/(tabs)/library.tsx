@@ -581,7 +581,7 @@ export default function LibraryScreen() {
               header={
                 <SongListActions
                   tracks={sortedSongs}
-                  disabled={!sortedSongs.some((track) => !track.catalogItem)}
+                  disabled={!sortedSongs.length}
                   shuffleActive={shuffleActive}
                   onShuffle={toggleSongShuffle}
                   onDownload={() => setMenu('download')}

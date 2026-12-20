@@ -54,6 +54,33 @@ export const CatalogDetailSchema = z.object({
   item: CatalogItemSchema,
   items: z.array(CatalogItemSchema),
   releaseSources: CatalogArtistReleaseSourcesSchema.optional(),
+  providerStatus: z.string().optional(),
+  providerReason: z.string().optional(),
+  reportedAudioFormats: z.array(z.string()).optional(),
+  directAudioFormats: z.array(z.string()).optional(),
+  audioOnlyAvailability: z.string().optional(),
+})
+
+export const CatalogMediaUriSchema = z
+  .url({
+    protocol: /^https$/,
+  })
+  .refine((uri) => {
+    const url = new URL(uri)
+    return (
+      (url.hostname === 'googlevideo.com' || url.hostname.endsWith('.googlevideo.com')) &&
+      !url.username &&
+      !url.password
+    )
+  }, 'Origen de audio inesperado')
+
+export const CatalogAudioSourceSchema = z.object({
+  provider: z.literal('youtube-music'),
+  trackId: z.string().min(1),
+  uri: CatalogMediaUriSchema,
+  mimeType: z.string().startsWith('audio/'),
+  headers: z.record(z.string(), z.string()),
+  expiresAt: z.number().int().positive().optional(),
 })
 
 export type CatalogKind = z.infer<typeof CatalogKindSchema>
@@ -63,3 +90,4 @@ export type CatalogDetail = z.infer<typeof CatalogDetailSchema>
 export type CatalogPage = z.infer<typeof CatalogPageSchema>
 export type CatalogBrowseReference = z.infer<typeof CatalogBrowseReferenceSchema>
 export type CatalogArtistReleaseSources = z.infer<typeof CatalogArtistReleaseSourcesSchema>
+export type CatalogAudioSource = z.infer<typeof CatalogAudioSourceSchema>

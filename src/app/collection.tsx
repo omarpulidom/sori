@@ -34,7 +34,6 @@ import {
 import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CatalogCollection } from '@/components/Elements/Catalog/CatalogCollection'
-import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { PlaylistAddMusic } from '@/components/Elements/Catalog/PlaylistAddMusic'
 import {
@@ -597,7 +596,7 @@ function CollectionContent({
       if (nearEnd && nearEnd !== previous && remoteLoadMore) scheduleOnRN(remoteLoadMore)
     },
   )
-  const hasPlayableTracks = tracks.some((track) => !track.catalogItem)
+  const hasPlayableTracks = tracks.length > 0
   const wheelArtwork = layout === 'wheel' && hasTracks ? artwork : undefined
   const useHeroMetadataInCurve = layout === 'wheel' && !!(album || playlist)
   const expandedLayout = useDerivedValue(() => {
@@ -691,16 +690,13 @@ function CollectionContent({
 
   const playTrack = useCallback(
     (index: number) => {
-      const catalogItem = tracks[index]?.catalogItem
-      if (catalogItem) {
-        openCatalogItem(catalogItem)
-        return
-      }
       if (sameQueue && trackIndex === index) {
         togglePlaying()
         if (playlist && !isPlaying) markPlayed(playlist.id)
         return
       }
+      if (remoteItem?.kind === 'album' || remoteItem?.kind === 'artist')
+        getMusicRepository().rememberCatalogItem(remoteItem)
       if (sameQueue) playQueueTrack(index, recentEntry)
       else playQueue(tracks, index, recentEntry)
       if (playlist) markPlayed(playlist.id)
@@ -713,6 +709,7 @@ function CollectionContent({
       isPlaying,
       markPlayed,
       playQueueTrack,
+      remoteItem,
       recentEntry,
       playQueue,
       tracks,
@@ -720,8 +717,10 @@ function CollectionContent({
   )
 
   function playAll() {
-    const index = tracks.findIndex((track) => !track.catalogItem)
-    if (index < 0) return
+    const index = 0
+    if (!tracks.length) return
+    if (remoteItem?.kind === 'album' || remoteItem?.kind === 'artist')
+      getMusicRepository().rememberCatalogItem(remoteItem)
     playQueue(tracks, index, recentEntry)
     setFocusRequest({
       index,
@@ -734,6 +733,8 @@ function CollectionContent({
       clearShuffle()
       return
     }
+    if (remoteItem?.kind === 'album' || remoteItem?.kind === 'artist')
+      getMusicRepository().rememberCatalogItem(remoteItem)
     const index = playShuffled(tracks, recentEntry)
     if (index === undefined) return
     setFocusRequest({

@@ -1,0 +1,74 @@
+import { Directory, File, FileMode, Paths } from 'expo-file-system'
+import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import { normalizeSabrMp4Duration } from './mp4'
+
+const directory = new Directory(Paths.cache, 'sori-playback')
+let nextFile = 0
+
+let initialized = false
+
+export function initializePlaybackCache() {
+  if (initialized) return
+  if (directory.exists) directory.delete()
+  initialized = true
+}
+
+export async function resolveSabrAudio(
+  trackId: string,
+  signal: AbortSignal,
+  mintToken: () => Promise<Uint8Array>,
+) {
+  const { stream, audioStream, format } = await CatalogService.openSabrAudio(
+    trackId,
+    signal,
+    () => undefined,
+    false,
+    mintToken,
+  )
+  const abort = () => {
+    void stream.abort().catch(() => undefined)
+  }
+  signal.addEventListener('abort', abort, {
+    once: true,
+  })
+  const timeout = setTimeout(abort, 90000)
+  const file = new File(directory, `${Date.now()}-${++nextFile}.m4a`)
+  let complete = false
+  try {
+    signal.throwIfAborted()
+    directory.create({
+      idempotent: true,
+      intermediates: true,
+    })
+    file.create()
+    const handle = file.open(FileMode.WriteOnly)
+    const reader = audioStream.getReader()
+    try {
+      while (true) {
+        signal.throwIfAborted()
+        const { value, done } = await reader.read()
+        if (done) break
+        await handle.writeBytes(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+      }
+    } finally {
+      reader.releaseLock()
+      handle.close()
+    }
+    signal.throwIfAborted()
+    if (stream.isAborted || stream.isErrored || !file.size) throw new Error('Audio incompleto')
+    await normalizeSabrMp4Duration(file)
+    signal.throwIfAborted()
+    complete = true
+    return {
+      file,
+      durationMs: format.approxDurationMs,
+    }
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', abort)
+    if (!complete) {
+      abort()
+      if (file.exists) file.delete()
+    }
+  }
+}

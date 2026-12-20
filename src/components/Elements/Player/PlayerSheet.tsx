@@ -273,6 +273,8 @@ function PlayerSheetContent({
   const controlColor = playerForeground
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
   const isPlaying = usePlayerStore((state) => state.isPlaying)
+  const playRequested = usePlayerStore((state) => state.playRequested)
+  const playbackId = usePlayerStore((state) => state.playbackId)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const previous = usePlayerStore((state) => state.previous)
   const next = usePlayerStore((state) => state.next)
@@ -345,7 +347,9 @@ function PlayerSheetContent({
           ]}
           accessible
           accessibilityRole='image'
-          accessibilityLabel={isPlaying ? 'Sonando ahora' : 'Reproducción en pausa'}
+          accessibilityLabel={
+            isPlaying ? 'Sonando ahora' : playRequested ? 'Cargando audio' : 'Reproducción en pausa'
+          }
         >
           {waveformHeights.map((barHeight, index) => (
             <View
@@ -469,7 +473,7 @@ function PlayerSheetContent({
             </Pressable>
           </View>
 
-          <PlayerProgress key={track.id} track={track} onArtwork />
+          <PlayerProgress key={playbackId} track={track} onArtwork />
 
           <View style={styles.transportRow} pointerEvents='box-none'>
             <TouchableOpacity
@@ -507,10 +511,10 @@ function PlayerSheetContent({
                 transportWidth,
               ]}
               accessibilityRole='button'
-              accessibilityLabel={isPlaying ? 'Pausar' : 'Reproducir'}
+              accessibilityLabel={playRequested ? 'Pausar' : 'Reproducir'}
               onPress={togglePlaying}
             >
-              <Ionicons name={isPlaying ? 'pause' : 'play'} size={46} color={controlColor} />
+              <Ionicons name={playRequested ? 'pause' : 'play'} size={46} color={controlColor} />
             </TouchableOpacity>
             <TouchableOpacity
               style={[

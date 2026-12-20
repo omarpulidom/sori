@@ -9,7 +9,6 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
-import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import {
   COLLECTION_ACTION_SIZE,
   SongActions,
@@ -83,14 +82,13 @@ export function TabTrackWheel({
     (index: number) => {
       const track = tracks[index]
       if (!track) return
-      if (track.catalogItem) openCatalogItem(track.catalogItem)
-      else if (track.id === currentTrack?.id) togglePlaying()
+      if (sameQueue && index === trackIndex) togglePlaying()
       else if (sameQueue) playQueueTrack(index)
       else playQueue(tracks, index)
     },
     [
       tracks,
-      currentTrack?.id,
+      trackIndex,
       togglePlaying,
       sameQueue,
       playQueueTrack,

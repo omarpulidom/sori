@@ -41,12 +41,15 @@ function PlayerSlider({
   const fraction = maximum > 0 ? Math.max(0, Math.min(1, value / maximum)) : 0
   const progress = useSharedValue(fraction)
   const width = useSharedValue(0)
+  const dragging = useSharedValue(false)
   const displayedStep = useSharedValue(Math.floor(value / previewStep))
 
   useEffect(() => {
+    if (dragging.value) return
     progress.value = fraction
     displayedStep.value = Math.floor(value / previewStep)
   }, [
+    dragging,
     displayedStep,
     fraction,
     value,
@@ -99,9 +102,13 @@ function PlayerSlider({
       12,
     ],
     maxPointers: 1,
-    onActivate: (event) => update(event.x),
+    onActivate: (event) => {
+      dragging.value = true
+      update(event.x)
+    },
     onUpdate: (event) => update(event.x),
     onDeactivate: (event) => {
+      dragging.value = false
       if (event.canceled) {
         progress.value = fraction
         displayedStep.value = Math.floor(value / previewStep)
@@ -170,13 +177,15 @@ function PlayerSlider({
 export function PlayerProgress({ track, onArtwork }: { track: PlayerTrack; onArtwork: boolean }) {
   const positionMs = usePlayerStore((state) => state.positionMs)
   const seek = usePlayerStore((state) => state.seek)
-  const durationMs = track.durationMs
+  const playbackId = usePlayerStore((state) => state.playbackId)
+  const durationMs = usePlayerStore((state) => state.durationMs)
   const [previewMs, setPreviewMs] = useState<number | null>(null)
   const seekTrack = useCallback(
-    (milliseconds: number) => seek(track.id, milliseconds),
+    (milliseconds: number) => seek(track.id, milliseconds, playbackId),
     [
       seek,
       track.id,
+      playbackId,
     ],
   )
 

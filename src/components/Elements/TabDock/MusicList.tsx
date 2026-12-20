@@ -17,7 +17,6 @@ import {
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
-import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import {
   type Collection,
   useCollectionArtwork,
@@ -139,7 +138,7 @@ const MusicRow = memo(function MusicRow({
             : 'flex-1 min-w-0 flex-row items-center gap-[10px]'
         }
         accessibilityRole='button'
-        accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? 'Ir al artista' : albumCollection.kind === 'playlist' ? 'Ir a la playlist' : 'Ir al álbum') : item.catalogItem ? 'Ir a la canción' : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
+        accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? 'Ir al artista' : albumCollection.kind === 'playlist' ? 'Ir a la playlist' : 'Ir al álbum') : added !== undefined ? (added ? 'Agregada a la playlist' : 'Agregar a playlist') : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
         onPress={() => onSelect(item, index)}
       >
         {!isAlbum && trackNumber === undefined ? (
@@ -397,7 +396,6 @@ export function MusicList({
         const trackIndex = collectionRow ? index : tracks.indexOf(item)
         if (trackIndex < 0) return
         if (collectionPlay) collectionPlay(trackIndex)
-        else if (item.catalogItem) openCatalogItem(item.catalogItem)
         else {
           const player = usePlayerStore.getState()
           if (player.queue[player.trackIndex]?.id === item.id) player.togglePlaying()

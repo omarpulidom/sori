@@ -1,7 +1,12 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { zustandMMKVStorage } from '@/lib/mmkv'
-import type { PlayerTrack, RecentMusicEntry } from '@/lib/musicData'
+import {
+  catalogTrack,
+  type PlayerTrack,
+  type RecentMusicEntry,
+  readTrackItem,
+} from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 
 type PlayerState = {
@@ -9,14 +14,20 @@ type PlayerState = {
   trackIndex: number
   positionMs: number
   isPlaying: boolean
-  playRequested?: boolean
+  playRequested: boolean
+  playbackId: number
+  seekRevision: number
+  durationMs: number
+  recentEntry?: RecentMusicEntry
+  finishTrack: () => void
+  reportPlayback: (playing: boolean, positionMs: number, durationMs: number) => void
   shuffleOrder: number[] | null
   repeatMode: 'off' | 'all' | 'one'
   recentlyPlayed: RecentMusicEntry[]
   togglePlaying: () => void
   next: () => void
   previous: () => void
-  seek: (trackId: string, positionMs: number) => void
+  seek: (trackId: string, positionMs: number, playbackId?: number) => void
   playQueue: (tracks: PlayerTrack[], index?: number, recentEntry?: RecentMusicEntry) => void
   playQueueTrack: (index: number, recentEntry?: RecentMusicEntry) => void
   playNext: (tracks: PlayerTrack[]) => void
@@ -88,27 +99,46 @@ function rememberRecent(history: RecentMusicEntry[], entry: RecentMusicEntry) {
 export const usePlayerStore = create<PlayerState>()(
   persist(
     (set, get) => {
-      function moveTrack(direction: number) {
+      function selectTrack(state: PlayerState, trackIndex: number) {
+        return {
+          trackIndex,
+          positionMs: 0,
+          durationMs: state.queue[trackIndex]?.durationMs ?? 0,
+          playbackId: state.playbackId + 1,
+          isPlaying: false,
+          recentEntry: undefined,
+        }
+      }
+
+      function moveTrack(direction: number, finished = false) {
         set((state) => {
           const order = queueOrder(state)
           const position = order.indexOf(state.trackIndex)
           if (position < 0) return state
+          if (finished && state.repeatMode === 'one') return selectTrack(state, state.trackIndex)
           const nextPosition = position + direction
           if (state.repeatMode !== 'all' && (nextPosition < 0 || nextPosition >= order.length))
-            return state
-          const trackIndex = order[(nextPosition + order.length) % order.length]
-          const track = state.queue[trackIndex]
-          return {
-            trackIndex,
-            positionMs: 0,
-            recentlyPlayed: state.isPlaying
-              ? rememberRecent(state.recentlyPlayed, {
-                  kind: 'album',
-                  id: track.albumId,
-                })
-              : state.recentlyPlayed,
-          }
+            return finished
+              ? {
+                  isPlaying: false,
+                  playRequested: false,
+                  positionMs: state.durationMs,
+                }
+              : state
+          return selectTrack(state, order[(nextPosition + order.length) % order.length])
         })
+      }
+
+      function rememberTracks(tracks: PlayerTrack[]) {
+        getMusicRepository().rememberCatalogItems(
+          tracks.flatMap((track) =>
+            track.catalogItem
+              ? [
+                  track.catalogItem,
+                ]
+              : [],
+          ),
+        )
       }
 
       function startQueue(
@@ -118,19 +148,14 @@ export const usePlayerStore = create<PlayerState>()(
         shuffleOrder: number[] | null = null,
       ) {
         if (!tracks[index]) return
+        if (tracks !== get().queue) rememberTracks(tracks)
         set((state) => ({
+          ...selectTrack(state, index),
+          durationMs: tracks[index].durationMs,
           queue: tracks,
-          trackIndex: index,
-          positionMs: 0,
-          isPlaying: true,
+          playRequested: true,
           shuffleOrder,
-          recentlyPlayed: rememberRecent(
-            state.recentlyPlayed,
-            recentEntry ?? {
-              kind: 'album',
-              id: tracks[index].albumId,
-            },
-          ),
+          recentEntry,
         }))
         return index
       }
@@ -139,53 +164,84 @@ export const usePlayerStore = create<PlayerState>()(
         queue: [],
         trackIndex: 0,
         positionMs: 0,
+        durationMs: 0,
         isPlaying: false,
+        playRequested: false,
+        playbackId: 0,
+        seekRevision: 0,
         shuffleOrder: null,
         repeatMode: 'off',
         recentlyPlayed: [],
         togglePlaying: () =>
-          set((state) =>
-            !state.queue[state.trackIndex]
-              ? state
-              : {
-                  isPlaying: !state.isPlaying,
-                  recentlyPlayed: state.isPlaying
-                    ? state.recentlyPlayed
-                    : rememberRecent(state.recentlyPlayed, {
-                        kind: 'album',
-                        id: state.queue[state.trackIndex].albumId,
-                      }),
-                },
-          ),
+          set((state) => {
+            if (!state.queue[state.trackIndex]) return state
+            if (
+              !state.playRequested &&
+              state.durationMs > 0 &&
+              state.positionMs >= state.durationMs
+            )
+              return {
+                ...selectTrack(state, state.trackIndex),
+                playRequested: true,
+              }
+            return {
+              playRequested: !state.playRequested,
+            }
+          }),
         next: () => moveTrack(1),
         previous: () => moveTrack(-1),
-        seek: (trackId, positionMs) =>
+        finishTrack: () => moveTrack(1, true),
+        reportPlayback: (playing, positionMs, durationMs) =>
           set((state) => {
             const track = state.queue[state.trackIndex]
-            if (track?.id !== trackId || !Number.isFinite(positionMs)) return state
+            const entry =
+              state.recentEntry ??
+              (track?.albumId
+                ? {
+                    kind: 'album' as const,
+                    id: track.albumId,
+                  }
+                : undefined)
             return {
-              positionMs: Math.round(Math.max(0, Math.min(track.durationMs, positionMs))),
+              isPlaying: playing,
+              positionMs,
+              durationMs,
+              recentlyPlayed:
+                playing && !state.isPlaying && entry
+                  ? rememberRecent(state.recentlyPlayed, entry)
+                  : state.recentlyPlayed,
+            }
+          }),
+        seek: (trackId, positionMs, playbackId) =>
+          set((state) => {
+            const track = state.queue[state.trackIndex]
+            if (
+              track?.id !== trackId ||
+              !Number.isFinite(positionMs) ||
+              (playbackId !== undefined && state.playbackId !== playbackId)
+            )
+              return state
+            return {
+              positionMs: Math.round(Math.max(0, Math.min(state.durationMs, positionMs))),
+              seekRevision: state.seekRevision + 1,
             }
           }),
         playQueue: (tracks, index = 0, recentEntry) => {
-          const selected = tracks[index]
-          if (!selected || selected.catalogItem) return
-          const playable = tracks.filter((track) => !track.catalogItem)
-          startQueue(playable, playable.indexOf(selected), recentEntry)
+          startQueue(tracks, index, recentEntry)
         },
         playQueueTrack: (index, recentEntry) => {
           const { queue, shuffleOrder } = get()
           startQueue(queue, index, recentEntry, shuffleOrder)
         },
         playNext: (tracks) => {
-          tracks = tracks.filter((track) => !track.catalogItem)
           if (!tracks.length) return
+          rememberTracks(tracks)
           set((state) => {
             if (!state.queue.length)
               return {
                 queue: tracks,
-                trackIndex: 0,
-                positionMs: 0,
+                ...selectTrack(state, 0),
+                durationMs: tracks[0].durationMs,
                 shuffleOrder: null,
               }
 
@@ -212,9 +268,9 @@ export const usePlayerStore = create<PlayerState>()(
           })
         },
         addToQueue: (tracks) => {
-          tracks = tracks.filter((track) => !track.catalogItem)
+          if (!tracks.length || !get().queue.length) return
+          rememberTracks(tracks)
           set((state) => {
-            if (!state.queue.length || !tracks.length) return state
             return {
               queue: [
                 ...state.queue,
@@ -292,35 +348,94 @@ export const usePlayerStore = create<PlayerState>()(
               state.repeatMode === 'off' ? 'all' : state.repeatMode === 'all' ? 'one' : 'off',
           })),
         playShuffled: (tracks, recentEntry) => {
-          const playable = tracks.filter((track) => !track.catalogItem)
-          const order = shuffleIndices(playable.map((_, index) => index))
-          const index = startQueue(playable, order[0], recentEntry, order)
-          return index === undefined ? undefined : tracks.indexOf(playable[index])
+          const order = shuffleIndices(tracks.map((_, index) => index))
+          return startQueue(tracks, order[0], recentEntry, order)
         },
-        clearShuffle: () =>
-          set({
-            shuffleOrder: null,
-          }),
+        clearShuffle: () => {
+          if (get().shuffleOrder) get().toggleShuffle()
+        },
       }
     },
     {
       name: 'sori-recently-played',
-      storage: createJSONStorage(() => zustandMMKVStorage),
+      storage: createJSONStorage(() => ({
+        ...zustandMMKVStorage,
+        setItem: (name, value) => {
+          if (zustandMMKVStorage.getItem(name) !== value) zustandMMKVStorage.setItem(name, value)
+        },
+      })),
       merge: (persisted, current) => {
         const state = persisted as
-          | Partial<Pick<PlayerState, 'recentlyPlayed' | 'repeatMode'>>
+          | Partial<{
+              recentlyPlayed: RecentMusicEntry[]
+              repeatMode: PlayerState['repeatMode']
+              queueIds: string[]
+              trackIndex: number
+              positionMs: number
+              durationMs: number
+              shuffleOrder: number[] | null
+              recentEntry: RecentMusicEntry
+            }>
           | undefined
+        const queueIds = Array.isArray(state?.queueIds) ? state.queueIds : []
+        const savedIndex = state?.trackIndex ?? 0
+        const indices = new Map<number, number>()
+        const queue = queueIds.flatMap((id, index) => {
+          const item = typeof id === 'string' ? readTrackItem(id) : undefined
+          if (!item) return []
+          indices.set(index, indices.size)
+          return [
+            catalogTrack(item),
+          ]
+        })
+        const trackIndex = indices.get(savedIndex) ?? 0
+        const order = Array.isArray(state?.shuffleOrder) ? state.shuffleOrder : null
+        const shuffleOrder = order?.flatMap((index) => {
+          const mapped = indices.get(index)
+          return mapped === undefined
+            ? []
+            : [
+                mapped,
+              ]
+        })
+        const positionMs = state?.positionMs ?? 0
+        const durationMs =
+          indices.has(savedIndex) &&
+          typeof state?.durationMs === 'number' &&
+          Number.isFinite(state.durationMs) &&
+          state.durationMs > 0
+            ? state.durationMs
+            : (queue[trackIndex]?.durationMs ?? 0)
         return {
           ...current,
-          repeatMode: state?.repeatMode ?? current.repeatMode,
-          recentlyPlayed: (state?.recentlyPlayed ?? []).filter((entry) =>
-            getMusicRepository().getCatalogItem(entry.kind, entry.id),
+          queue,
+          trackIndex,
+          durationMs,
+          positionMs:
+            indices.has(savedIndex) && Number.isFinite(positionMs)
+              ? Math.max(0, Math.min(durationMs || Infinity, positionMs))
+              : 0,
+          shuffleOrder:
+            shuffleOrder?.length === queue.length && new Set(shuffleOrder).size === queue.length
+              ? shuffleOrder
+              : null,
+          recentEntry: state?.recentEntry,
+          repeatMode:
+            state?.repeatMode === 'all' || state?.repeatMode === 'one' ? state.repeatMode : 'off',
+          recentlyPlayed: (Array.isArray(state?.recentlyPlayed) ? state.recentlyPlayed : []).filter(
+            (entry) => getMusicRepository().getCatalogItem(entry.kind, entry.id),
           ),
         }
       },
       partialize: (state) => ({
         recentlyPlayed: state.recentlyPlayed,
         repeatMode: state.repeatMode,
+        queueIds: state.queue.map((track) => track.id),
+        trackIndex: state.trackIndex,
+        durationMs: state.durationMs,
+        positionMs: state.isPlaying ? Math.floor(state.positionMs / 1000) * 1000 : state.positionMs,
+        shuffleOrder: state.shuffleOrder,
+        recentEntry: state.recentEntry,
       }),
     },
   ),

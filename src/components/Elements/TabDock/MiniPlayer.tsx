@@ -32,7 +32,7 @@ const backdropTransition = {
 } as const
 
 function playbackFraction(state: PlayerState) {
-  const durationMs = state.queue[state.trackIndex]?.durationMs ?? 0
+  const durationMs = state.durationMs
   return durationMs > 0 ? Math.max(0, Math.min(1, state.positionMs / durationMs)) : 0
 }
 
@@ -42,7 +42,7 @@ export const MiniPlayer = memo(function MiniPlayer({
   nextHidden?: boolean
 }) {
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
-  const trackIndex = usePlayerStore((state) => state.trackIndex)
+  const playbackId = usePlayerStore((state) => state.playbackId)
   const playRequested = usePlayerStore((state) => state.playRequested ?? state.isPlaying)
   const isLoading = usePlayerStore((state) => state.playRequested === true && !state.isPlaying)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
@@ -57,14 +57,12 @@ export const MiniPlayer = memo(function MiniPlayer({
   const scrubbing = useSharedValue(false)
   const scrubConfirmed = useSharedValue(false)
   const trackId = track?.id
-  const durationMs = track?.durationMs ?? 0
+  const durationMs = usePlayerStore((state) => state.durationMs)
 
   useEffect(() => {
     progress.value = playbackFraction(usePlayerStore.getState())
     return usePlayerStore.subscribe((state, previous) => {
-      const trackChanged =
-        state.trackIndex !== previous.trackIndex ||
-        state.queue[state.trackIndex] !== previous.queue[previous.trackIndex]
+      const trackChanged = state.playbackId !== previous.playbackId
       if (trackChanged) {
         scrubbing.value = false
       }
@@ -77,10 +75,10 @@ export const MiniPlayer = memo(function MiniPlayer({
   ])
 
   const commitSeek = useCallback(
-    (id: string, index: number, milliseconds: number) => {
+    (id: string, generation: number, milliseconds: number) => {
       const state = usePlayerStore.getState()
-      if (state.trackIndex === index && state.queue[index]?.id === id) {
-        state.seek(id, milliseconds)
+      if (state.playbackId === generation) {
+        state.seek(id, milliseconds, generation)
       }
       progress.value = playbackFraction(usePlayerStore.getState())
     },
@@ -89,9 +87,9 @@ export const MiniPlayer = memo(function MiniPlayer({
     ],
   )
 
-  const commitTrackSwipe = useCallback((id: string, index: number, direction: number) => {
+  const commitTrackSwipe = useCallback((id: string, generation: number, direction: number) => {
     const state = usePlayerStore.getState()
-    if (state.trackIndex !== index || state.queue[index]?.id !== id) return
+    if (state.playbackId !== generation || state.queue[state.trackIndex]?.id !== id) return
     if (direction < 0) state.next()
     else state.previous()
   }, [])
@@ -150,7 +148,7 @@ export const MiniPlayer = memo(function MiniPlayer({
         Math.max(releaseSpeed, averageSpeed) >= TRACK_SWIPE_MIN_SPEED
 
       if (trackSwipe) {
-        scheduleOnRN(commitTrackSwipe, trackId, trackIndex, Math.sign(event.translationX))
+        scheduleOnRN(commitTrackSwipe, trackId, playbackId, Math.sign(event.translationX))
         return
       }
 
@@ -160,7 +158,7 @@ export const MiniPlayer = memo(function MiniPlayer({
         Math.min(1, scrubStart.value + event.translationX / width.value),
       )
       progress.value = nextProgress
-      scheduleOnRN(commitSeek, trackId, trackIndex, nextProgress * durationMs)
+      scheduleOnRN(commitSeek, trackId, playbackId, nextProgress * durationMs)
     },
   })
 
@@ -211,7 +209,7 @@ export const MiniPlayer = memo(function MiniPlayer({
               const direction = action === 'increment' ? 1 : -1
               commitSeek(
                 track.id,
-                trackIndex,
+                playbackId,
                 usePlayerStore.getState().positionMs + direction * 10000,
               )
             }}
@@ -221,7 +219,7 @@ export const MiniPlayer = memo(function MiniPlayer({
             <View style={styles.metadataViewport} collapsable={false} pointerEvents='none'>
               <LayoutAnimationConfig skipEntering>
                 <Animated.View
-                  key={`${track.id}:${trackIndex}`}
+                  key={`${track.id}:${playbackId}`}
                   entering={trackFadeIn}
                   exiting={trackFadeOut}
                   style={styles.metadata}
