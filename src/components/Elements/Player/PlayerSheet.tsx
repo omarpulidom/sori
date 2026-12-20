@@ -41,13 +41,13 @@ import {
   useSharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { Artwork, ArtworkBackdrop } from '@/components/Elements/Artwork/Artwork'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
+import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary } from '@/store/trackLibrary'
 import { PlayerProgress } from './PlayerProgress'
@@ -427,7 +427,7 @@ function PlayerSheetContent({
                 accessibilityState={{
                   selected: favorite,
                 }}
-                onPress={() => toggleFavorite(track.id)}
+                onPress={() => toggleFavorite(track.id, track.catalogItem)}
               >
                 <Ionicons
                   name={favorite ? 'heart' : 'heart-outline'}

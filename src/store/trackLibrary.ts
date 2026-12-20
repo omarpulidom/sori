@@ -1,27 +1,30 @@
 import { create } from 'zustand'
-import { createJSONStorage, persist } from 'zustand/middleware'
-import { zustandMMKVStorage } from '@/lib/mmkv'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { getMusicRepository } from '@/lib/musicDb/database'
+import type { TrackLibraryData } from '@/lib/musicDb/models'
+import { withMusicPersistence } from '@/lib/musicDb/persistence'
 
-type TrackLibrary = {
-  membershipById: Partial<Record<string, boolean>>
-  favoriteIds: string[]
-  setMembership: (id: string, inLibrary: boolean) => void
-  toggleFavorite: (id: string) => void
+type TrackLibrary = TrackLibraryData & {
+  setMembership: (id: string, inLibrary: boolean, item?: CatalogItem) => void
+  toggleFavorite: (id: string, item?: CatalogItem) => void
 }
 
 export const useTrackLibrary = create<TrackLibrary>()(
-  persist(
+  withMusicPersistence<TrackLibrary, TrackLibraryData>(
     (set) => ({
       membershipById: {},
       favoriteIds: [],
-      setMembership: (id, inLibrary) =>
+      setMembership: (id, inLibrary, item) => {
+        if (item) getMusicRepository().rememberCatalogItem(item)
         set((state) => ({
           membershipById: {
             ...state.membershipById,
             [id]: inLibrary,
           },
-        })),
-      toggleFavorite: (id) =>
+        }))
+      },
+      toggleFavorite: (id, item) => {
+        if (item) getMusicRepository().rememberCatalogItem(item)
         set((state) => ({
           favoriteIds: state.favoriteIds.includes(id)
             ? state.favoriteIds.filter((favoriteId) => favoriteId !== id)
@@ -29,15 +32,16 @@ export const useTrackLibrary = create<TrackLibrary>()(
                 ...state.favoriteIds,
                 id,
               ],
-        })),
+        }))
+      },
     }),
     {
-      name: 'sori-track-library',
-      storage: createJSONStorage(() => zustandMMKVStorage),
-      partialize: (state) => ({
-        membershipById: state.membershipById,
-        favoriteIds: state.favoriteIds,
+      read: () => getMusicRepository().readTrackLibrary(),
+      select: ({ membershipById, favoriteIds }) => ({
+        membershipById,
+        favoriteIds,
       }),
+      write: (next) => getMusicRepository().writeTrackLibrary(next),
     },
   ),
 )

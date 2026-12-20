@@ -1,10 +1,10 @@
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
-import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
-import { getPlaylistTracks, type PlayerTrack } from '@/assets/mock/playerTracks'
 import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import { getPlaylistTracks, type PlayerTrack } from '@/lib/musicData'
+import { getMusicRepository } from '@/lib/musicDb/database'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackLibrary } from '@/store/trackLibrary'
@@ -49,10 +49,8 @@ function TrackOptions({
       ),
   )
   const removeTrack = usePlaylistStore((state) => state.removeTrack)
-  const album = catalogAlbums.find((item) => item.id === track.albumId)
-  const artist =
-    musicArtists.find((item) => item.name === track.artist) ??
-    musicArtists.find((item) => item.albumIds.includes(track.albumId))
+  const album = track.catalogItem?.album
+  const artist = track.catalogItem?.artists?.[0]
   const albumId =
     album && (source?.kind !== 'album' || source.id !== album.id) ? album.id : undefined
   const artistId =
@@ -60,9 +58,21 @@ function TrackOptions({
 
   function goToCollection(kind: 'album' | 'artist', id: string) {
     onClose()
+    const ref = kind === 'album' ? album : artist
+    const item =
+      getMusicRepository().getCatalogItem(kind, id) ??
+      (ref
+        ? {
+            provider: 'youtube-music' as const,
+            kind,
+            id,
+            title: ref.title,
+          }
+        : undefined)
     const collection = {
       kind,
       id,
+      catalogItem: item ? JSON.stringify(item) : undefined,
     }
     if (onNavigate) onNavigate(collection)
     else
@@ -70,34 +80,6 @@ function TrackOptions({
         pathname: '/collection',
         params: collection,
       })
-  }
-
-  if (track.catalogItem) {
-    const item = track.catalogItem
-    return (
-      <>
-        <MenuAction
-          icon='information-circle-outline'
-          label='Ir a la canción'
-          onPress={() => {
-            onClose()
-            openCatalogItem(item)
-          }}
-        />
-        <MenuAction icon='list-outline' label='Agregar a playlist' onPress={onChoosePlaylist} />
-        {playlistId && inSourcePlaylist && (
-          <MenuAction
-            destructive
-            icon='remove-circle-outline'
-            label='Eliminar de la playlist'
-            onPress={() => {
-              onClose()
-              removeTrack(playlistId, track.id)
-            }}
-          />
-        )}
-      </>
-    )
   }
 
   return (
@@ -109,7 +91,7 @@ function TrackOptions({
               compact
               icon={favorite ? 'heart' : 'heart-outline'}
               label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-              onPress={() => toggleFavorite(track.id)}
+              onPress={() => toggleFavorite(track.id, track.catalogItem)}
             />
           )}
           {!inLibrary && (
@@ -117,12 +99,22 @@ function TrackOptions({
               compact
               icon='add-circle-outline'
               label='Agregar a biblioteca'
-              onPress={() => setMembership(track.id, true)}
+              onPress={() => setMembership(track.id, true, track.catalogItem)}
             />
           )}
         </View>
       )}
       <MenuDivider />
+      {track.catalogItem && (
+        <MenuAction
+          icon='information-circle-outline'
+          label='Ir a la canción'
+          onPress={() => {
+            onClose()
+            if (track.catalogItem) openCatalogItem(track.catalogItem)
+          }}
+        />
+      )}
       <MenuAction icon='list-outline' label='Agregar a playlist' onPress={onChoosePlaylist} />
       <MenuDivider />
       <CollectionQueueActions
@@ -175,7 +167,7 @@ function TrackOptions({
           label='Eliminar de la biblioteca'
           onPress={() => {
             onClose()
-            setMembership(track.id, false)
+            setMembership(track.id, false, track.catalogItem)
           }}
         />
       )}
@@ -200,6 +192,7 @@ export function TrackOptionsMenu({
   const { height } = useWindowDimensions()
   const trackId = track?.id
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Clear the nested playlist picker whenever the selected track changes.
   useEffect(() => {
     setChoosingPlaylist(false)
   }, [

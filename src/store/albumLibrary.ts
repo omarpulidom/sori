@@ -1,27 +1,22 @@
 import { create } from 'zustand'
-import { createJSONStorage, persist } from 'zustand/middleware'
-import { catalogAlbums } from '@/assets/mock/homeMusic'
-import { zustandMMKVStorage } from '@/lib/mmkv'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { getMusicRepository } from '@/lib/musicDb/database'
+import type { AlbumLibraryData } from '@/lib/musicDb/models'
+import { withMusicPersistence } from '@/lib/musicDb/persistence'
 
-type AlbumLibrary = {
-  addedAtById: Record<string, number>
-  favoriteIds: string[]
-  addAlbum: (id: string) => void
+type AlbumLibrary = AlbumLibraryData & {
+  addAlbum: (id: string, item?: CatalogItem) => void
   removeAlbum: (id: string) => void
-  toggleFavorite: (id: string) => void
+  toggleFavorite: (id: string, item?: CatalogItem) => void
 }
 
 export const useAlbumLibrary = create<AlbumLibrary>()(
-  persist(
+  withMusicPersistence<AlbumLibrary, AlbumLibraryData>(
     (set) => ({
-      addedAtById: Object.fromEntries(
-        catalogAlbums.map((album, index) => [
-          album.id,
-          -index,
-        ]),
-      ),
+      addedAtById: {},
       favoriteIds: [],
-      addAlbum: (id) =>
+      addAlbum: (id, item) => {
+        if (item) getMusicRepository().rememberCatalogItem(item)
         set((state) =>
           state.addedAtById[id] !== undefined
             ? state
@@ -31,7 +26,8 @@ export const useAlbumLibrary = create<AlbumLibrary>()(
                   [id]: Date.now(),
                 },
               },
-        ),
+        )
+      },
       removeAlbum: (id) =>
         set((state) => {
           const addedAtById = {
@@ -42,7 +38,8 @@ export const useAlbumLibrary = create<AlbumLibrary>()(
             addedAtById,
           }
         }),
-      toggleFavorite: (id) =>
+      toggleFavorite: (id, item) => {
+        if (item) getMusicRepository().rememberCatalogItem(item)
         set((state) => ({
           favoriteIds: state.favoriteIds.includes(id)
             ? state.favoriteIds.filter((favoriteId) => favoriteId !== id)
@@ -50,15 +47,16 @@ export const useAlbumLibrary = create<AlbumLibrary>()(
                 ...state.favoriteIds,
                 id,
               ],
-        })),
+        }))
+      },
     }),
     {
-      name: 'sori-album-library',
-      storage: createJSONStorage(() => zustandMMKVStorage),
-      partialize: (state) => ({
-        addedAtById: state.addedAtById,
-        favoriteIds: state.favoriteIds,
+      read: () => getMusicRepository().readAlbumLibrary(),
+      select: ({ addedAtById, favoriteIds }) => ({
+        addedAtById,
+        favoriteIds,
       }),
+      write: (next) => getMusicRepository().writeAlbumLibrary(next),
     },
   ),
 )

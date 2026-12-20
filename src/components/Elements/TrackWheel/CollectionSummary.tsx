@@ -1,5 +1,5 @@
 import { Text } from 'react-native'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import type { PlayerTrack } from '@/lib/musicData'
 
 export function CollectionSummary({ tracks }: { tracks: PlayerTrack[] }) {
   const totalMinutes = Math.floor(

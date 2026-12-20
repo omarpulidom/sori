@@ -5,6 +5,7 @@ import { Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { usePlaylistStore } from '@/store/playlists'
 import { CatalogBrowser } from './CatalogBrowser'
 
@@ -14,9 +15,9 @@ export function PlaylistAddMusic({ id }: { id: string }) {
   )
   const addCatalogSongs = usePlaylistStore((state) => state.addCatalogSongs)
   const addedIds = useMemo(
-    () => new Set(playlist?.catalogSongs?.map((song) => song.id) ?? []),
+    () => new Set(playlist?.trackIds.map((id) => id.slice(MUSIC_TRACK_PREFIX.length)) ?? []),
     [
-      playlist?.catalogSongs,
+      playlist?.trackIds,
     ],
   )
   return (

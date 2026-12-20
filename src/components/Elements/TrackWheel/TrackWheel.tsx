@@ -2,8 +2,8 @@ import { Ionicons } from '@expo/vector-icons'
 import { useIsFocused } from 'expo-router'
 import {
   type ComponentRef,
-  type RefObject,
   memo,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -13,7 +13,6 @@ import {
 } from 'react'
 import { type AccessibilityActionEvent, Text, useWindowDimensions, View } from 'react-native'
 import { GestureDetector } from 'react-native-gesture-handler'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, {
   Extrapolation,
   interpolate,
@@ -23,7 +22,7 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
 } from 'react-native-reanimated'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { Artwork, preloadArtwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionTransition } from '@/components/Elements/CollectionTransition/CollectionTransition'
@@ -32,6 +31,7 @@ import {
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
+import type { PlayerTrack } from '@/lib/musicData'
 import { CollectionSummary } from './CollectionSummary'
 import { useWheelMotion } from './useWheelMotion'
 import {
@@ -39,11 +39,11 @@ import {
   TRACK_ACTION_WIDTH,
   WHEEL_MARGIN,
   WHEEL_OPTIONS_WIDTH,
+  type WheelMetrics,
   wheelArtworkSize,
   wheelDistance,
   wheelGeometry,
   wheelIndex,
-  type WheelMetrics,
 } from './wheelGeometry'
 
 export { TRACK_ACTION_HEIGHT, TRACK_ACTION_WIDTH } from './wheelGeometry'

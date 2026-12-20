@@ -14,8 +14,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import type { PlayerTrack } from '@/lib/musicData'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 
 const ROW_HEIGHT = 64

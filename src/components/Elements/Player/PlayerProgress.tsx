@@ -8,8 +8,8 @@ import {
 } from 'react-native-gesture-handler'
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
+import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 
 function formatTime(milliseconds: number) {

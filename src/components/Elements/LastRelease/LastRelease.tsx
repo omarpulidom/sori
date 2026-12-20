@@ -4,13 +4,6 @@ import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
-import {
-  catalogAlbum,
-  catalogTrackId,
-  catalogTracks,
-  getPlaylistTracks,
-} from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
@@ -19,6 +12,14 @@ import {
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 import { GlossyStyles } from '@/components/glossyStyles'
+import {
+  catalogAlbum,
+  catalogTrackId,
+  getPlaylistTracks,
+  readAlbumItem,
+  readArtistItem,
+  readTrackItem,
+} from '@/lib/musicData'
 import { artistCreditNames, artistNameKey } from '@/lib/musicReleaseAudience'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -29,6 +30,7 @@ import { useTrackLibrary } from '@/store/trackLibrary'
 
 function useReleaseAudience() {
   const playlists = usePlaylistStore((state) => state.playlists)
+  const addedArtists = useArtistLibrary((state) => state.addedAtById)
   const favoriteArtists = useArtistLibrary((state) => state.favoriteIds)
   const addedAlbums = useAlbumLibrary((state) => state.addedAtById)
   const favoriteAlbums = useAlbumLibrary((state) => state.favoriteIds)
@@ -68,28 +70,17 @@ function useReleaseAudience() {
       }
     }
     function addArtist(id: string) {
-      const local = musicArtists.find((artist) => artist.id === id)
-      if (local) artistNames.add(artistNameKey(local.name))
-      else {
-        artistIds.add(id)
-        const item = catalogRecent.find((entry) => entry.kind === 'artist' && entry.id === id)
-        if (item) addItem(item)
-      }
+      const item = readArtistItem(id)
+      artistIds.add(id)
+      if (item) addItem(item)
     }
     function addAlbum(id: string) {
-      const local = catalogAlbums.find((album) => album.id === id)
-      if (local) {
-        addCredits(local.artist)
-        for (const artist of musicArtists) {
-          if (artist.albumIds.includes(id)) artistNames.add(artistNameKey(artist.name))
-        }
-      } else {
-        const item = catalogRecent.find((entry) => entry.kind === 'album' && entry.id === id)
-        if (item) addItem(item)
-        if (!item?.artists?.length) albumIds.add(id)
-      }
+      const item = readAlbumItem(id)
+      if (item) addItem(item)
+      if (!item?.artists?.length) albumIds.add(id)
     }
 
+    Object.keys(addedArtists).forEach(addArtist)
     favoriteArtists.forEach(addArtist)
     Object.keys(addedAlbums).forEach(addAlbum)
     favoriteAlbums.forEach(addAlbum)
@@ -104,8 +95,9 @@ function useReleaseAudience() {
         else addCredits(track.artist)
       }
     }
-    for (const track of catalogTracks) {
-      if (trackIds.has(track.id)) addCredits(track.artist)
+    for (const id of trackIds) {
+      const item = readTrackItem(id)
+      if (item) addItem(item)
     }
     for (const item of catalogRecent) {
       if (item.kind === 'song' && trackIds.has(catalogTrackId(item))) addItem(item)
@@ -139,6 +131,7 @@ function useReleaseAudience() {
   }, [
     playlists,
     favoriteArtists,
+    addedArtists,
     addedAlbums,
     favoriteAlbums,
     membership,
@@ -297,6 +290,9 @@ export function LastRelease() {
   const insets = useSafeAreaInsets()
   const cardWidth = Math.round(Math.min(370, Math.max(250, width * 0.83)))
   const trailingInset = Math.max(16, width - insets.left - insets.right - cardWidth - 16)
+
+  if (!audience.artistIds.length && !audience.artistNames.length && !audience.albumIds.length)
+    return null
 
   return (
     <View className='mt-[24px] gap-[12px]'>

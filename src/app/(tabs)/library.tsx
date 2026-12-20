@@ -2,8 +2,6 @@ import { Ionicons } from '@expo/vector-icons'
 import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
-import { catalogTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { SongListActions } from '@/components/Elements/CollectionHero/CollectionActions'
 import { DownloadUnavailable } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
@@ -15,8 +13,18 @@ import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { GlossyStyles } from '@/components/glossyStyles'
+import {
+  catalogAlbum,
+  catalogTrack,
+  getAlbumTracks,
+  getPlaylistTracks,
+  readAlbumItem,
+  readArtistItem,
+} from '@/lib/musicData'
+import { getMusicRepository } from '@/lib/musicDb/database'
 import { sortMusic, sortSongs } from '@/lib/musicSorting'
 import { useAlbumLibrary } from '@/store/albumLibrary'
+import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackLibrary } from '@/store/trackLibrary'
@@ -93,6 +101,8 @@ export default function LibraryScreen() {
   }
   const playlists = usePlaylistStore((state) => state.playlists)
   const addedAtById = useAlbumLibrary((state) => state.addedAtById)
+  const artistMembership = useArtistLibrary((state) => state.addedAtById)
+  const artistFavorites = useArtistLibrary((state) => state.favoriteIds)
   const trackMembership = useTrackLibrary((state) => state.membershipById)
   const sortedPlaylists = useMemo(
     () =>
@@ -122,7 +132,14 @@ export default function LibraryScreen() {
   const sortedAlbums = useMemo(
     () =>
       sortMusic(
-        catalogAlbums.filter((album) => addedAtById[album.id] !== undefined),
+        Object.keys(addedAtById).flatMap((id) => {
+          const item = readAlbumItem(id)
+          return item
+            ? [
+                catalogAlbum(item),
+              ]
+            : []
+        }),
         librarySorts.albums,
         (album, _, criterion) => {
           switch (criterion) {
@@ -146,31 +163,45 @@ export default function LibraryScreen() {
   )
   const sortedArtists = useMemo(
     () =>
-      sortMusic(musicArtists, librarySorts.artists, (artist) => artist.name).map((artist) => ({
-        id: artist.id,
-        title: artist.name,
-        artist: 'Artista',
-        artwork: artist.artwork,
-        collectionKind: 'artist' as const,
-      })),
-    [
-      librarySorts.artists,
-    ],
-  )
-  const sortedSongs = useMemo(
-    () =>
-      sortSongs(
-        catalogTracks.filter(
-          (track) => trackMembership[track.id] ?? addedAtById[track.albumId] !== undefined,
-        ),
-        librarySorts.songs,
+      sortMusic(
+        [
+          ...new Set([
+            ...Object.keys(artistMembership),
+            ...artistFavorites,
+          ]),
+        ].flatMap((id) => {
+          const item = readArtistItem(id)
+          return item
+            ? [
+                {
+                  ...catalogAlbum(item),
+                  collectionKind: 'artist' as const,
+                },
+              ]
+            : []
+        }),
+        librarySorts.artists,
+        (artist) => artist.title,
       ),
     [
-      librarySorts.songs,
-      addedAtById,
-      trackMembership,
+      librarySorts.artists,
+      artistMembership,
+      artistFavorites,
     ],
   )
+  const sortedSongs = useMemo(() => {
+    const albumTracks = Object.keys(addedAtById).flatMap(getAlbumTracks)
+    const savedAlbumTracks = new Set(albumTracks.map((track) => track.id))
+    const tracks = getMusicRepository().readCatalogItems('song').map(catalogTrack)
+    return sortSongs(
+      tracks.filter((track) => trackMembership[track.id] ?? savedAlbumTracks.has(track.id)),
+      librarySorts.songs,
+    )
+  }, [
+    librarySorts.songs,
+    addedAtById,
+    trackMembership,
+  ])
   const shuffleActive = usePlayerStore(
     (state) =>
       section === 'songs' &&

@@ -3,11 +3,10 @@ import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogArtistReleaseSources, CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import { catalogAlbums, type MusicArtist } from '@/assets/mock/homeMusic'
-import { catalogAlbum } from '@/assets/mock/playerTracks'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { AlbumRow } from '@/components/Elements/TabDock/AlbumRow'
+import { catalogAlbum } from '@/lib/musicData'
 
 type Release = VinylAlbum & {
   releaseType?: 'single' | 'ep'
@@ -96,12 +95,10 @@ function ReleaseShelf({
 }
 
 export function ArtistReleases({
-  artist,
   remoteReleases,
   remoteArtist,
   releaseSources,
 }: {
-  artist: MusicArtist
   remoteReleases?: Release[]
   remoteArtist?: CatalogItem
   releaseSources?: CatalogArtistReleaseSources
@@ -113,16 +110,7 @@ export function ArtistReleases({
     'singles',
   )
   const releases = useMemo(() => {
-    const preview =
-      remoteReleases ??
-      artist.albumIds.flatMap((id) => {
-        const release = catalogAlbums.find((item) => item.id === id)
-        return release
-          ? [
-              release,
-            ]
-          : []
-      })
+    const preview = remoteReleases ?? []
     const entries = new Map(
       preview.map((release) => [
         release.id,
@@ -146,7 +134,6 @@ export function ArtistReleases({
     return Array.from(entries.values())
   }, [
     remoteReleases,
-    artist,
     albumsQuery.data,
     singlesQuery.data,
   ])

@@ -9,12 +9,13 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import {
   COLLECTION_ACTION_SIZE,
   SongActions,
 } from '@/components/Elements/CollectionHero/CollectionActions'
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
+import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { DOCK_BOTTOM, DOCK_GAP, PLAYER_HEIGHT, TAB_HEIGHT, useTabDock } from './DockContext'
 
@@ -80,7 +81,10 @@ export function TabTrackWheel({
 
   const playTrack = useCallback(
     (index: number) => {
-      if (tracks[index].id === currentTrack?.id) togglePlaying()
+      const track = tracks[index]
+      if (!track) return
+      if (track.catalogItem) openCatalogItem(track.catalogItem)
+      else if (track.id === currentTrack?.id) togglePlaying()
       else if (sameQueue) playQueueTrack(index)
       else playQueue(tracks, index)
     },

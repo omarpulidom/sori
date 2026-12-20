@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
-import { getPlaylistTracks } from '@/assets/mock/playerTracks'
-import type { RecentPlaylist } from '@/assets/mock/playlists'
 import { Colors } from '@/components/colors'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { getPlaylistTracks } from '@/lib/musicData'
+import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { PlaylistCover, playlistCoverRadius } from './PlaylistCover'
@@ -31,6 +31,8 @@ export function RecentPlaylists() {
     playQueue(tracks)
     markPlayed(playlist.id)
   }
+
+  if (!recent.length) return null
 
   return (
     <View className='mt-[24px] gap-[14px]'>

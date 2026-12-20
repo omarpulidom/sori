@@ -1,6 +1,6 @@
 import { Directory, Paths } from 'expo-file-system'
 import { Alert, ScrollView, Text, View } from 'react-native'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { MenuAction, MenuDivider } from './OptionsMenu'

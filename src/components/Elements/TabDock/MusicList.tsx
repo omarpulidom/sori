@@ -15,7 +15,6 @@ import {
   useScrollOffset,
 } from 'react-native-reanimated'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import { getAlbumTracks, type PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
@@ -30,6 +29,7 @@ import {
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
+import { getAlbumTracks, type PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary } from '@/store/trackLibrary'
 import { TabLegendList } from './DockContext'
@@ -194,7 +194,7 @@ const MusicRow = memo(function MusicRow({
                 accessibilityState={{
                   selected: favorite,
                 }}
-                onPress={() => toggleFavorite(item.id)}
+                onPress={() => toggleFavorite(item.id, item.catalogItem)}
               >
                 <Ionicons
                   name={favorite ? 'heart' : 'heart-outline'}

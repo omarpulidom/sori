@@ -1,10 +1,10 @@
-import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
-import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { catalogAlbum, readAlbumItem, readArtistItem } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 
 export function RecentlyPlayed() {
@@ -13,6 +13,8 @@ export function RecentlyPlayed() {
   const { width } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(122, Math.max(90, width * 0.275)))
   const recent = usePlayerStore((state) => state.recentlyPlayed)
+
+  if (!recent.length) return null
 
   return (
     <View className='mt-[24px] gap-[12px]'>
@@ -39,13 +41,10 @@ export function RecentlyPlayed() {
         }}
       >
         {recent.map((entry) => {
-          const artist =
-            entry.kind === 'artist' ? musicArtists.find((item) => item.id === entry.id) : undefined
-          const album =
-            entry.kind === 'album' ? catalogAlbums.find((item) => item.id === entry.id) : undefined
-          const artwork = artist?.artwork ?? album?.artwork
-          const title = artist?.name ?? album?.title
-          const subtitle = artist ? 'Artist' : album?.artist
+          const artist = entry.kind === 'artist'
+          const item = artist ? readArtistItem(entry.id) : readAlbumItem(entry.id)
+          if (!item) return null
+          const { artwork, title, artist: subtitle } = catalogAlbum(item)
           if (!artwork || !title) return null
 
           return (

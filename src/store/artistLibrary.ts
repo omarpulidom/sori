@@ -1,17 +1,20 @@
 import { create } from 'zustand'
-import { createJSONStorage, persist } from 'zustand/middleware'
-import { zustandMMKVStorage } from '@/lib/mmkv'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { getMusicRepository } from '@/lib/musicDb/database'
+import type { ArtistLibraryData } from '@/lib/musicDb/models'
+import { withMusicPersistence } from '@/lib/musicDb/persistence'
 
-type ArtistLibrary = {
-  favoriteIds: string[]
-  toggleFavorite: (id: string) => void
+type ArtistLibrary = ArtistLibraryData & {
+  toggleFavorite: (id: string, item?: CatalogItem) => void
 }
 
 export const useArtistLibrary = create<ArtistLibrary>()(
-  persist(
+  withMusicPersistence<ArtistLibrary, ArtistLibraryData>(
     (set) => ({
+      addedAtById: {},
       favoriteIds: [],
-      toggleFavorite: (id) =>
+      toggleFavorite: (id, item) => {
+        if (item) getMusicRepository().rememberCatalogItem(item)
         set((state) => ({
           favoriteIds: state.favoriteIds.includes(id)
             ? state.favoriteIds.filter((favoriteId) => favoriteId !== id)
@@ -19,14 +22,16 @@ export const useArtistLibrary = create<ArtistLibrary>()(
                 ...state.favoriteIds,
                 id,
               ],
-        })),
+        }))
+      },
     }),
     {
-      name: 'sori-artist-library',
-      storage: createJSONStorage(() => zustandMMKVStorage),
-      partialize: (state) => ({
-        favoriteIds: state.favoriteIds,
+      read: () => getMusicRepository().readArtistLibrary(),
+      select: ({ addedAtById, favoriteIds }) => ({
+        addedAtById,
+        favoriteIds,
       }),
+      write: (next) => getMusicRepository().writeArtistLibrary(next),
     },
   ),
 )

@@ -1,17 +1,21 @@
 import { View } from 'react-native'
-import type { PlayerTrack } from '@/assets/mock/playerTracks'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import type { PlayerTrack } from '@/lib/musicData'
+import { getMusicRepository } from '@/lib/musicDb/database'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { CollectionQueueActions, RemoveDownloadAction } from './CollectionMenuActions'
 import { MenuAction, MenuDivider } from './OptionsMenu'
 
 export function AlbumOptions({
   albumId,
+  catalogItem,
   tracks,
   showFavorite = true,
   onChoosePlaylist,
   onClose,
 }: {
   albumId: string
+  catalogItem?: CatalogItem
   tracks: PlayerTrack[]
   showFavorite?: boolean
   onChoosePlaylist: () => void
@@ -33,7 +37,7 @@ export function AlbumOptions({
               compact
               icon={favorite ? 'heart' : 'heart-outline'}
               label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-              onPress={() => toggleFavorite(albumId)}
+              onPress={() => toggleFavorite(albumId, catalogItem)}
             />
           )}
           {!inLibrary && (
@@ -41,7 +45,21 @@ export function AlbumOptions({
               compact
               icon='add-circle-outline'
               label='Agregar a biblioteca'
-              onPress={() => addAlbum(albumId)}
+              disabled={!!catalogItem && !tracks.length}
+              onPress={() => {
+                if (catalogItem && tracks.length)
+                  getMusicRepository().rememberAlbum(
+                    catalogItem,
+                    tracks.flatMap((track) =>
+                      track.catalogItem
+                        ? [
+                            track.catalogItem,
+                          ]
+                        : [],
+                    ),
+                  )
+                addAlbum(albumId, catalogItem)
+              }}
             />
           )}
         </View>

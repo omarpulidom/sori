@@ -16,13 +16,6 @@ import {
   type CatalogItem,
   CatalogItemSchema,
 } from '@/api/Catalog/Catalog.Schemas'
-import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
-import {
-  catalogAlbum,
-  catalogTrack,
-  getAlbumTracks,
-  getPlaylistTracks,
-} from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CatalogCollection } from '@/components/Elements/Catalog/CatalogCollection'
@@ -62,6 +55,15 @@ import { CurveArtworkBackdrop } from '@/components/Elements/TrackWheel/CurveArtw
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
+import {
+  catalogAlbum,
+  catalogTrack,
+  getAlbumTracks,
+  getPlaylistTracks,
+  readAlbumItem,
+  readArtistItem,
+} from '@/lib/musicData'
+import { getMusicRepository } from '@/lib/musicDb/database'
 import { sortSongs } from '@/lib/musicSorting'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -107,6 +109,20 @@ export default function CollectionScreen() {
   }
   if (params.kind === 'playlist' && params.view === 'add')
     return <PlaylistAddMusic id={params.id} />
+  const savedItem =
+    params.kind === 'album'
+      ? readAlbumItem(params.id)
+      : params.kind === 'artist'
+        ? readArtistItem(params.id)
+        : undefined
+  if (savedItem)
+    return (
+      <RemoteCollectionContent
+        key={`${savedItem.kind}:${savedItem.id}:${params.view ?? ''}`}
+        item={savedItem}
+        view={params.view}
+      />
+    )
   return <CollectionContent key={`${params.kind}:${params.id}:${params.view ?? ''}`} {...params} />
 }
 
@@ -121,7 +137,8 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
       item: detail.data?.item ?? item,
       items: songs.data
         ? mergeCatalogItems(songs.data.pages.flatMap((page) => page.items))
-        : (detail.data?.items ?? []),
+        : (detail.data?.items ??
+          (item.kind === 'album' ? getMusicRepository().readAlbumCatalogTracks(item.id) : [])),
     }),
     [
       detail.data,
@@ -207,11 +224,10 @@ function CollectionContent({
               ...catalogAlbum(remoteItem),
               year: remoteItem.year,
             }
-          : catalogAlbums.find((item) => item.id === id)
+          : undefined
         : undefined,
     [
       kind,
-      id,
       remoteItem,
     ],
   )
@@ -223,14 +239,11 @@ function CollectionContent({
               id: remoteItem.id,
               name: remoteItem.title,
               artwork: catalogAlbum(remoteItem).artwork,
-              albumIds: [],
-              topTrackIds: [],
             }
-          : musicArtists.find((item) => item.id === id)
+          : undefined
         : undefined,
     [
       kind,
-      id,
       remoteItem,
     ],
   )
@@ -256,7 +269,7 @@ function CollectionContent({
         ? {
             id: `youtube-music:playlist:${id}`,
             title: remoteItem.title,
-            trackAlbumIds: [],
+            trackIds: [],
             addedAt: 0,
             updatedAt: 0,
             lastPlayedAt: 0,
@@ -328,8 +341,7 @@ function CollectionContent({
   )
   const toggleArtistFavorite = useArtistLibrary((state) => state.toggleFavorite)
   const remoteArtist = remoteItem?.kind === 'album' && remoteItem.artists?.[0]
-  const albumArtist =
-    album && (remoteArtist || musicArtists.find((item) => item.albumIds.includes(album.id)))
+  const albumArtist = album && remoteArtist
   const preferredLayout = useViewPreferences((state) => state.collectionLayout)
   const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
   const layout = artistDetail ? 'list' : artistSongs ? artistSongLayout : preferredLayout
@@ -375,51 +387,15 @@ function CollectionContent({
   }>()
   const [actionsVisible, setActionsVisible] = useState(false)
   const currentTrack = queue[trackIndex]
-  const artistTracks = useMemo(
-    () => remoteTracks ?? artist?.albumIds.flatMap(getAlbumTracks) ?? [],
-    [
-      artist,
-      remoteTracks,
-    ],
-  )
-  const topTracks = useMemo(
-    () =>
-      remoteTracks ??
-      artist?.topTrackIds.flatMap((trackId) => {
-        const track = artistTracks.find((item) => item.id === trackId)
-        return track
-          ? [
-              track,
-            ]
-          : []
-      }) ??
-      [],
-    [
-      artist,
-      artistTracks,
-      remoteTracks,
-    ],
-  )
   const baseTracks = useMemo(
     () =>
-      remoteTracks && !localPlaylist
-        ? remoteTracks
-        : album
-          ? getAlbumTracks(album.id)
-          : artist
-            ? artistSongs
-              ? artistTracks
-              : topTracks
-            : getPlaylistTracks(playlist),
+      localPlaylist
+        ? getPlaylistTracks(localPlaylist)
+        : (remoteTracks ?? (album ? getAlbumTracks(album.id) : [])),
     [
-      album,
-      artist,
-      artistSongs,
-      artistTracks,
-      topTracks,
-      playlist,
-      remoteTracks,
       localPlaylist,
+      remoteTracks,
+      album,
     ],
   )
   const playlistArtworks = useMemo(
@@ -746,7 +722,7 @@ function CollectionContent({
                   selectedIcon: 'heart' as const,
                   label: albumFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
                   selected: albumFavorite,
-                  onPress: () => toggleAlbumFavorite(album.id),
+                  onPress: () => toggleAlbumFavorite(album.id, album.catalogItem),
                 },
               ]
             : []),
@@ -859,7 +835,7 @@ function CollectionContent({
               selectedIcon: 'heart',
               label: artistFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
               selected: artistFavorite,
-              onPress: () => toggleArtistFavorite(artist.id),
+              onPress: () => toggleArtistFavorite(artist.id, remoteItem),
             },
             {
               icon: 'search-outline',
@@ -1039,7 +1015,6 @@ function CollectionContent({
                   artistDetail && artist ? (
                     <>
                       <ArtistReleases
-                        artist={artist}
                         remoteReleases={remoteReleases}
                         remoteArtist={remoteItem}
                         releaseSources={remote?.releaseSources}
@@ -1172,7 +1147,8 @@ function CollectionContent({
             {album ? (
               <AlbumOptions
                 albumId={album.id}
-                tracks={tracks}
+                catalogItem={album.catalogItem}
+                tracks={baseTracks}
                 showFavorite={!showListHero && !actionsVisible}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onClose={() => setMenu(null)}

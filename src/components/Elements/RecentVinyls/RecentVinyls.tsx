@@ -21,7 +21,6 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import { getInitialVinylIndex } from '@/assets/mock/recentVinyls'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import {
@@ -29,6 +28,7 @@ import {
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 import { Pressable } from '@/components/Elements/Pressable'
+import { getInitialVinylIndex } from '@/lib/musicData'
 
 const VINYL_TEXTURE = require('../../../assets/images/vinyl-record.png')
 const VINYL_SHADOW = require('../../../assets/images/vinyl-shadow.png')
@@ -64,6 +64,7 @@ const VinylItem = memo(function VinylItem({
   const collection = {
     kind: 'album' as const,
     id: album.id,
+    catalogItem: album.catalogItem ? JSON.stringify(album.catalogItem) : undefined,
   }
   const reveal = coverSize * 0.5
   const recordSize = coverSize * 0.98

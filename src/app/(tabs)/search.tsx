@@ -6,13 +6,12 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanim
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { CatalogHooks, mergeCatalogItems } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogSearchKind } from '@/api/Catalog/Catalog.Schemas'
-import { catalogAlbums } from '@/assets/mock/homeMusic'
-import { catalogMusicItem, catalogTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { catalogLabels } from '@/components/Elements/Catalog/CatalogRow'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { catalogMusicItem } from '@/lib/musicData'
 import { useSearchHistory } from '@/store/searchHistory'
 
 const filters: CatalogSearchKind[] = [
@@ -42,8 +41,6 @@ export default function SearchScreen() {
   }, [
     initialQuery,
   ])
-  const recent = useSearchHistory((state) => state.recent)
-  const remember = useSearchHistory((state) => state.remember)
   const clearRecent = useSearchHistory((state) => state.clear)
   const catalogRecent = useSearchHistory((state) => state.catalogRecent)
   const rememberCatalog = useSearchHistory((state) => state.rememberCatalog)
@@ -58,23 +55,9 @@ export default function SearchScreen() {
   const waiting = term !== debounced
   const results = CatalogHooks.useSearchPages(waiting ? '' : debounced, kind)
   const recentItems = useMemo(
-    () =>
-      catalogRecent.map(catalogMusicItem).concat(
-        recent.flatMap<MusicItem>((entry) => {
-          const item =
-            entry.kind === 'album'
-              ? catalogAlbums.find((album) => album.id === entry.id)
-              : catalogTracks.find((track) => track.id === entry.id)
-          return item
-            ? [
-                item,
-              ]
-            : []
-        }),
-      ),
+    () => catalogRecent.map(catalogMusicItem),
     [
       catalogRecent,
-      recent,
     ],
   )
   const items = useMemo(() => {
@@ -92,17 +75,9 @@ export default function SearchScreen() {
   const rememberItem = useCallback(
     (item: MusicItem) => {
       Keyboard.dismiss()
-      if (item.catalogItem) {
-        rememberCatalog(item.catalogItem)
-        return
-      }
-      remember({
-        kind: 'albumId' in item ? 'track' : 'album',
-        id: item.id,
-      })
+      if (item.catalogItem) rememberCatalog(item.catalogItem)
     },
     [
-      remember,
       rememberCatalog,
     ],
   )

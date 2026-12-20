@@ -1,6 +1,7 @@
 import type { ImageSourcePropType } from 'react-native'
-import { getInitialVinylIndex, recentVinyls } from '@/assets/mock/recentVinyls'
 import { preloadArtworkSource } from '@/components/Elements/Artwork/Artwork'
+import { getInitialVinylIndex, savedHomeAlbums } from '@/lib/musicData'
+import { getMusicRepository } from '@/lib/musicDb/database'
 
 export type HomeAlbum = {
   id: string
@@ -8,7 +9,10 @@ export type HomeAlbum = {
   catalogParam?: string
 }
 
-export const initialHomeAlbum = recentVinyls[getInitialVinylIndex(recentVinyls.length)]
+export function initialHomeAlbum() {
+  const albums = savedHomeAlbums(getMusicRepository().readAlbumLibrary().addedAtById)
+  return albums[getInitialVinylIndex(albums.length)]
+}
 const attemptedArtwork = new Set<string>()
 let artworkInFlight: Promise<boolean> | undefined
 
@@ -27,7 +31,8 @@ export function preloadHomeArtwork(album: HomeAlbum) {
 }
 
 export function preloadInitialHomeAlbumArtwork() {
-  if (initialHomeAlbum && !hasRequestedHomeArtwork(initialHomeAlbum.id)) {
-    void preloadHomeArtwork(initialHomeAlbum)
+  const album = initialHomeAlbum()
+  if (album && !hasRequestedHomeArtwork(album.id)) {
+    void preloadHomeArtwork(album)
   }
 }

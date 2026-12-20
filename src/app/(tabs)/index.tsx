@@ -1,6 +1,6 @@
+import { useMemo } from 'react'
 import { Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { recentVinyls } from '@/assets/mock/recentVinyls'
 import {
   HomeAlbumPreload,
   useHomeAlbumVisibility,
@@ -10,6 +10,8 @@ import { RecentlyPlayed } from '@/components/Elements/RecentlyPlayed/RecentlyPla
 import { RecentPlaylists } from '@/components/Elements/RecentPlaylists/RecentPlaylists'
 import { RecentVinyls } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
+import { savedHomeAlbums } from '@/lib/musicData'
+import { useAlbumLibrary } from '@/store/albumLibrary'
 
 export default function HomeScreen() {
   return (
@@ -29,13 +31,20 @@ export default function HomeScreen() {
 }
 
 function HomeContent() {
+  const addedAtById = useAlbumLibrary((state) => state.addedAtById)
+  const albums = useMemo(
+    () => savedHomeAlbums(addedAtById),
+    [
+      addedAtById,
+    ],
+  )
   const { refresh } = useHomeAlbumVisibility()
   return (
     <TabScrollView onScrollActivity={refresh}>
       <View className='px-[22px] pt-[14px] pb-[30px]'>
         <Text className='font-inter-semibold text-[24px] tracking-[-1.3px] text-primary'>Sori</Text>
       </View>
-      <RecentVinyls albums={recentVinyls} />
+      {albums.length > 0 && <RecentVinyls albums={albums} />}
       <RecentlyPlayed />
       <LastRelease />
       <RecentPlaylists />

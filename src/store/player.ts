@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { initialRecentlyPlayed, type RecentMusicEntry } from '@/assets/mock/homeMusic'
-import { mockPlayerTracks, type PlayerTrack } from '@/assets/mock/playerTracks'
 import { zustandMMKVStorage } from '@/lib/mmkv'
+import type { PlayerTrack, RecentMusicEntry } from '@/lib/musicData'
+import { getMusicRepository } from '@/lib/musicDb/database'
 
 type PlayerState = {
   queue: PlayerTrack[]
@@ -135,23 +135,27 @@ export const usePlayerStore = create<PlayerState>()(
       }
 
       return {
-        queue: mockPlayerTracks,
-        trackIndex: 1,
+        queue: [],
+        trackIndex: 0,
         positionMs: 0,
         isPlaying: false,
         shuffleOrder: null,
         repeatMode: 'off',
-        recentlyPlayed: initialRecentlyPlayed,
+        recentlyPlayed: [],
         togglePlaying: () =>
-          set((state) => ({
-            isPlaying: !state.isPlaying,
-            recentlyPlayed: state.isPlaying
-              ? state.recentlyPlayed
-              : rememberRecent(state.recentlyPlayed, {
-                  kind: 'album',
-                  id: state.queue[state.trackIndex].albumId,
-                }),
-          })),
+          set((state) =>
+            !state.queue[state.trackIndex]
+              ? state
+              : {
+                  isPlaying: !state.isPlaying,
+                  recentlyPlayed: state.isPlaying
+                    ? state.recentlyPlayed
+                    : rememberRecent(state.recentlyPlayed, {
+                        kind: 'album',
+                        id: state.queue[state.trackIndex].albumId,
+                      }),
+                },
+          ),
         next: () => moveTrack(1),
         previous: () => moveTrack(-1),
         seek: (trackId, positionMs) =>
@@ -301,6 +305,18 @@ export const usePlayerStore = create<PlayerState>()(
     {
       name: 'sori-recently-played',
       storage: createJSONStorage(() => zustandMMKVStorage),
+      merge: (persisted, current) => {
+        const state = persisted as
+          | Partial<Pick<PlayerState, 'recentlyPlayed' | 'repeatMode'>>
+          | undefined
+        return {
+          ...current,
+          repeatMode: state?.repeatMode ?? current.repeatMode,
+          recentlyPlayed: (state?.recentlyPlayed ?? []).filter((entry) =>
+            getMusicRepository().getCatalogItem(entry.kind, entry.id),
+          ),
+        }
+      },
       partialize: (state) => ({
         recentlyPlayed: state.recentlyPlayed,
         repeatMode: state.repeatMode,

@@ -189,7 +189,8 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
       focused.current = true
       if (firstFocus.current) {
         firstFocus.current = false
-        if (initialHomeAlbum) prefetchDetail(initialHomeAlbum)
+        const album = initialHomeAlbum()
+        if (album) prefetchDetail(album)
       }
       refresh()
       return () => {
