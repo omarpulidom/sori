@@ -1,4 +1,3 @@
-import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { memo, useCallback, useRef, useState } from 'react'
 import {
   Image,
@@ -10,7 +9,6 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import { Pressable } from '@/components/Elements/Pressable'
 import Animated, {
   Extrapolation,
   interpolate,
@@ -22,12 +20,15 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { getInitialVinylIndex } from '@/assets/mock/recentVinyls'
 import { Colors } from '@/components/colors'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { Pressable } from '@/components/Elements/Pressable'
 
 const VINYL_TEXTURE = require('../../../assets/images/vinyl-record.png')
 const VINYL_SHADOW = require('../../../assets/images/vinyl-shadow.png')
@@ -37,6 +38,7 @@ export type VinylAlbum = {
   title: string
   artist: string
   artwork: ImageSourcePropType
+  catalogItem?: CatalogItem
 }
 
 type VinylItemProps = {

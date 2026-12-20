@@ -1,8 +1,11 @@
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+
 export type RecentPlaylist = {
   id: string
   title: string
   trackAlbumIds: string[]
   trackIds?: string[]
+  catalogSongs?: CatalogItem[]
   isFavorite?: boolean
   removedFromLibrary?: boolean
   lastPlayedAt: number

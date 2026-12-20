@@ -25,7 +25,7 @@ export function RecentPlaylists() {
     .slice(0, RECENT_PLAYLIST_LIMIT)
 
   function playPlaylist(playlist: RecentPlaylist) {
-    const tracks = getPlaylistTracks(playlist)
+    const tracks = getPlaylistTracks(playlist).filter((track) => !track.catalogItem)
     if (!tracks.length) return
     playQueue(tracks)
     markPlayed(playlist.id)

@@ -162,12 +162,18 @@ export const usePlayerStore = create<PlayerState>()(
               positionMs: Math.round(Math.max(0, Math.min(track.durationMs, positionMs))),
             }
           }),
-        playQueue: (tracks, index = 0, recentEntry) => startQueue(tracks, index, recentEntry),
+        playQueue: (tracks, index = 0, recentEntry) => {
+          const selected = tracks[index]
+          if (!selected || selected.catalogItem) return
+          const playable = tracks.filter((track) => !track.catalogItem)
+          startQueue(playable, playable.indexOf(selected), recentEntry)
+        },
         playQueueTrack: (index, recentEntry) => {
           const { queue, shuffleOrder } = get()
           startQueue(queue, index, recentEntry, shuffleOrder)
         },
         playNext: (tracks) => {
+          tracks = tracks.filter((track) => !track.catalogItem)
           if (!tracks.length) return
           set((state) => {
             if (!state.queue.length)
@@ -200,7 +206,8 @@ export const usePlayerStore = create<PlayerState>()(
             }
           })
         },
-        addToQueue: (tracks) =>
+        addToQueue: (tracks) => {
+          tracks = tracks.filter((track) => !track.catalogItem)
           set((state) => {
             if (!state.queue.length || !tracks.length) return state
             return {
@@ -215,7 +222,8 @@ export const usePlayerStore = create<PlayerState>()(
                   ]
                 : null,
             }
-          }),
+          })
+        },
         removeFromQueue: (index) =>
           set((state) =>
             getUpcomingQueueIndices(state).includes(index)
@@ -279,8 +287,10 @@ export const usePlayerStore = create<PlayerState>()(
               state.repeatMode === 'off' ? 'all' : state.repeatMode === 'all' ? 'one' : 'off',
           })),
         playShuffled: (tracks, recentEntry) => {
-          const order = shuffleIndices(tracks.map((_, index) => index))
-          return startQueue(tracks, order[0], recentEntry, order)
+          const playable = tracks.filter((track) => !track.catalogItem)
+          const order = shuffleIndices(playable.map((_, index) => index))
+          const index = startQueue(playable, order[0], recentEntry, order)
+          return index === undefined ? undefined : tracks.indexOf(playable[index])
         },
         clearShuffle: () =>
           set({

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { recentVinyls } from '@/assets/mock/recentVinyls'
 import { zustandMMKVStorage } from '@/lib/mmkv'
 
@@ -10,7 +11,9 @@ type SearchEntry = {
 
 type SearchHistory = {
   recent: SearchEntry[]
+  catalogRecent: CatalogItem[]
   remember: (entry: SearchEntry) => void
+  rememberCatalog: (entry: CatalogItem) => void
   clear: () => void
 }
 
@@ -21,6 +24,16 @@ export const useSearchHistory = create<SearchHistory>()(
         kind: 'album',
         id: album.id,
       })),
+      catalogRecent: [],
+      rememberCatalog: (entry) =>
+        set((state) => ({
+          catalogRecent: [
+            entry,
+            ...state.catalogRecent.filter(
+              (item) => item.id !== entry.id || item.kind !== entry.kind,
+            ),
+          ].slice(0, 12),
+        })),
       remember: (entry) =>
         set((state) => ({
           recent: [
@@ -31,6 +44,7 @@ export const useSearchHistory = create<SearchHistory>()(
       clear: () =>
         set({
           recent: [],
+          catalogRecent: [],
         }),
     }),
     {
@@ -38,6 +52,7 @@ export const useSearchHistory = create<SearchHistory>()(
       storage: createJSONStorage(() => zustandMMKVStorage),
       partialize: (state) => ({
         recent: state.recent,
+        catalogRecent: state.catalogRecent,
       }),
     },
   ),

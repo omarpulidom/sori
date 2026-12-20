@@ -1,13 +1,20 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { getPlaylistAlbumTrack, getPlaylistTracks } from '@/assets/mock/playerTracks'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import {
+  catalogTrackId,
+  getPlaylistAlbumTrack,
+  getPlaylistTracks,
+} from '@/assets/mock/playerTracks'
 import { mockPlaylists, type RecentPlaylist } from '@/assets/mock/playlists'
 import { zustandMMKVStorage } from '@/lib/mmkv'
 
 type PlaylistState = {
   playlists: RecentPlaylist[]
   markPlayed: (id: string) => void
-  addTracks: (id: string, trackIds: readonly string[]) => void
+  addTracks: (id: string, trackIds: readonly string[], songs?: readonly CatalogItem[]) => void
+  addCatalogSongs: (id: string, songs: readonly CatalogItem[]) => void
+  saveCatalogPlaylist: (item: CatalogItem, songs: readonly CatalogItem[]) => string
   removeTrack: (id: string, trackId: string) => void
   toggleFavorite: (id: string) => void
   rename: (id: string, title: string) => void
@@ -18,6 +25,80 @@ export const usePlaylistStore = create<PlaylistState>()(
   persist(
     (set) => ({
       playlists: mockPlaylists,
+      addCatalogSongs: (id, songs) =>
+        set((state) => ({
+          playlists: state.playlists.map((playlist) => {
+            if (playlist.id !== id || playlist.removedFromLibrary) return playlist
+            const existing = new Set(getPlaylistTracks(playlist).map((track) => track.id))
+            const additions = [
+              ...new Map(
+                songs
+                  .filter((song) => song.kind === 'song' && !existing.has(catalogTrackId(song)))
+                  .map((song) => [
+                    song.id,
+                    song,
+                  ]),
+              ).values(),
+            ]
+            if (!additions.length) return playlist
+            return {
+              ...playlist,
+              catalogSongs: [
+                ...(playlist.catalogSongs ?? []),
+                ...additions,
+              ],
+              trackIds: [
+                ...(playlist.trackIds ?? []),
+                ...additions.map(catalogTrackId),
+              ],
+              updatedAt: Date.now(),
+            }
+          }),
+        })),
+      saveCatalogPlaylist: (item, songs) => {
+        const id = `youtube-music:playlist:${item.id}`
+        const tracks = [
+          ...new Map(
+            songs
+              .filter((song) => song.kind === 'song')
+              .map((song) => [
+                song.id,
+                song,
+              ]),
+          ).values(),
+        ]
+        set((state) => {
+          const existing = state.playlists.find((playlist) => playlist.id === id)
+          if (existing)
+            return {
+              playlists: state.playlists.map((playlist) =>
+                playlist.id === id
+                  ? {
+                      ...playlist,
+                      removedFromLibrary: false,
+                    }
+                  : playlist,
+              ),
+            }
+          const now = Date.now()
+          return {
+            playlists: [
+              ...state.playlists,
+              {
+                id,
+                title: item.title,
+                trackAlbumIds: [],
+                trackIds: tracks.map(catalogTrackId),
+                catalogSongs: tracks,
+                addedAt: now,
+                updatedAt: now,
+                lastPlayedAt: 0,
+              },
+            ],
+          }
+        })
+        return id
+      },
       toggleFavorite: (id) =>
         set((state) => ({
           playlists: state.playlists.map((playlist) =>
@@ -55,7 +136,7 @@ export const usePlaylistStore = create<PlaylistState>()(
               : playlist,
           ),
         })),
-      addTracks: (id, trackIds) =>
+      addTracks: (id, trackIds, songs = []) =>
         set((state) => ({
           playlists: state.playlists.map((playlist) => {
             if (playlist.id !== id || playlist.removedFromLibrary) return playlist
@@ -64,8 +145,26 @@ export const usePlaylistStore = create<PlaylistState>()(
               ...new Set(trackIds),
             ].filter((trackId) => !existing.has(trackId))
             if (!additions.length) return playlist
+            const catalogSongs = [
+              ...state.playlists.flatMap((item) => item.catalogSongs ?? []),
+              ...songs,
+            ]
+            const remoteAdditions = [
+              ...new Map(
+                catalogSongs
+                  .filter((song) => additions.includes(catalogTrackId(song)))
+                  .map((song) => [
+                    song.id,
+                    song,
+                  ]),
+              ).values(),
+            ]
             return {
               ...playlist,
+              catalogSongs: [
+                ...(playlist.catalogSongs ?? []),
+                ...remoteAdditions,
+              ],
               trackIds: [
                 ...(playlist.trackIds ?? []),
                 ...additions,
@@ -92,6 +191,9 @@ export const usePlaylistStore = create<PlaylistState>()(
               ...playlist,
               trackAlbumIds,
               trackIds,
+              catalogSongs: playlist.catalogSongs?.filter(
+                (item) => catalogTrackId(item) !== trackId,
+              ),
               updatedAt: Date.now(),
             }
           }),
@@ -110,7 +212,7 @@ export const usePlaylistStore = create<PlaylistState>()(
     }),
     {
       name: 'sori-playlists',
-      version: 3,
+      version: 4,
       migrate: (persistedState) => {
         const state = persistedState as
           | {
@@ -132,6 +234,7 @@ export const usePlaylistStore = create<PlaylistState>()(
               title: playlist.title,
               trackAlbumIds: playlist.trackAlbumIds,
               trackIds: playlist.trackIds,
+              catalogSongs: playlist.catalogSongs,
               isFavorite: playlist.isFavorite,
               removedFromLibrary: playlist.removedFromLibrary,
               lastPlayedAt: playlist.lastPlayedAt,

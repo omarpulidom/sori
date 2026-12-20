@@ -1,3 +1,4 @@
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import albumTracks from './albumTracks.json'
 import { catalogAlbums } from './homeMusic'
@@ -8,6 +9,38 @@ export type PlayerTrack = VinylAlbum & {
   albumId: string
   albumTitle: string
   durationMs: number
+}
+
+export function catalogTrackId(item: CatalogItem) {
+  return `youtube-music:${item.id}`
+}
+
+export function catalogAlbum(item: CatalogItem): VinylAlbum {
+  return {
+    id: item.id,
+    title: item.title,
+    artist: item.subtitle ?? '',
+    artwork: item.artworkUri
+      ? {
+          uri: item.artworkUri,
+        }
+      : require('../images/vinyl-record.png'),
+    catalogItem: item,
+  }
+}
+
+export function catalogTrack(item: CatalogItem): PlayerTrack {
+  return {
+    ...catalogAlbum(item),
+    id: catalogTrackId(item),
+    albumId: item.album?.id ?? '',
+    albumTitle: item.album?.title ?? '',
+    durationMs: item.durationMs ?? 0,
+  }
+}
+
+export function catalogMusicItem(item: CatalogItem): VinylAlbum | PlayerTrack {
+  return item.kind === 'song' ? catalogTrack(item) : catalogAlbum(item)
 }
 
 // Metadata from the iTunes Lookup catalog for the albums and releases.
@@ -73,7 +106,7 @@ export function getPlaylistAlbumTrack(albumId: string): PlayerTrack | undefined 
 }
 
 export function getPlaylistTracks(
-  playlist?: Pick<RecentPlaylist, 'trackAlbumIds' | 'trackIds'>,
+  playlist?: Pick<RecentPlaylist, 'trackAlbumIds' | 'trackIds' | 'catalogSongs'>,
 ): PlayerTrack[] {
   if (!playlist) return []
   const seedTracks = playlist.trackAlbumIds.flatMap((albumId) => {
@@ -86,7 +119,8 @@ export function getPlaylistTracks(
   })
   return seedTracks.concat(
     (playlist.trackIds ?? []).flatMap((id) => {
-      const track = tracksById.get(id)
+      const remote = playlist.catalogSongs?.find((item) => catalogTrackId(item) === id)
+      const track = tracksById.get(id) ?? (remote && catalogTrack(remote))
       return track
         ? [
             track,
