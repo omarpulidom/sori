@@ -37,6 +37,7 @@ import {
 } from '@/components/Elements/TrackRowDetails'
 import { getAlbumTracks, type PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
+import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackInLibrary, useTrackLibrary } from '@/store/trackLibrary'
 import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
@@ -108,9 +109,11 @@ const MusicRow = memo(function MusicRow({
 }) {
   const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
+  const downloaded = useTrackDownloads((state) => !isAlbum && state.trackIds.has(item.id))
   const inLibrary = useTrackInLibrary(
     !isAlbum && added === undefined ? item.id : undefined,
     !isAlbum && added === undefined ? item.albumId : undefined,
+    downloaded,
   )
   const setMembership = useTrackLibrary((state) => state.setMembership)
   const favorite = useTrackLibrary((state) => !isAlbum && state.favoriteIds.includes(item.id))
@@ -196,21 +199,23 @@ const MusicRow = memo(function MusicRow({
         <View className='flex-row items-center gap-[2px]'>
           {!isAlbum && (
             <>
-              <Pressable
-                className='w-[36px] h-[44px] items-center justify-center'
-                accessibilityRole='button'
-                accessibilityLabel={`${inLibrary ? 'Descargar' : 'Agregar a biblioteca'} ${item.title}`}
-                onPress={() => {
-                  if (inLibrary) onDownload()
-                  else setMembership(item.id, true, item.catalogItem)
-                }}
-              >
-                <Ionicons
-                  name={inLibrary ? 'arrow-down' : 'add'}
-                  size={inLibrary ? 23 : trackAddIconSize}
-                  color={trackActionColor}
-                />
-              </Pressable>
+              {!downloaded && (
+                <Pressable
+                  className='w-[36px] h-[44px] items-center justify-center'
+                  accessibilityRole='button'
+                  accessibilityLabel={`${inLibrary ? 'Descargar' : 'Agregar a biblioteca'} ${item.title}`}
+                  onPress={() => {
+                    if (inLibrary) onDownload()
+                    else setMembership(item.id, true, item.catalogItem)
+                  }}
+                >
+                  <Ionicons
+                    name={inLibrary ? 'arrow-down' : 'add'}
+                    size={inLibrary ? 23 : trackAddIconSize}
+                    color={trackActionColor}
+                  />
+                </Pressable>
+              )}
               <Pressable
                 className='w-[36px] h-[44px] items-center justify-center'
                 accessibilityRole='button'

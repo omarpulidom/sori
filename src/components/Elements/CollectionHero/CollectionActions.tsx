@@ -3,6 +3,9 @@ import type { ComponentProps } from 'react'
 import { Pressable, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
+import type { PlayerTrack } from '@/lib/musicData'
+import { useTrackDownloads } from '@/store/trackDownloads'
+import { useTrackLibrary, useTracksOutsideLibrary } from '@/store/trackLibrary'
 
 export const COLLECTION_ACTION_SIZE = 44
 
@@ -126,6 +129,7 @@ export function CollectionActions({
 }
 
 type SongActionsProps = {
+  tracks: readonly PlayerTrack[]
   disabled: boolean
   shuffleActive: boolean
   onShuffle: () => void
@@ -134,12 +138,18 @@ type SongActionsProps = {
 }
 
 export function SongActions({
+  tracks,
   disabled,
   shuffleActive,
   onShuffle,
   onDownload,
   onPlay,
 }: SongActionsProps) {
+  const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const missingTracks = useTracksOutsideLibrary(tracks, downloadedIds)
+  const saveTracks = useTrackLibrary((state) => state.saveTracks)
+  const inLibrary = missingTracks.length === 0
+  const allDownloaded = tracks.length > 0 && tracks.every((track) => downloadedIds.has(track.id))
   return (
     <CollectionActions
       leading={[
@@ -151,13 +161,17 @@ export function SongActions({
           disabled,
           translucent: true,
         },
-        {
-          icon: 'arrow-down',
-          label: 'Descargar canciones',
-          onPress: onDownload,
-          disabled,
-          translucent: true,
-        },
+        ...(!allDownloaded
+          ? [
+              {
+                icon: inLibrary ? ('arrow-down' as const) : ('add' as const),
+                label: inLibrary ? 'Descargar canciones' : 'Agregar canciones a biblioteca',
+                onPress: inLibrary ? onDownload : () => saveTracks(missingTracks),
+                disabled: !tracks.length,
+                translucent: true,
+              },
+            ]
+          : []),
       ]}
       trailing={{
         icon: 'play',

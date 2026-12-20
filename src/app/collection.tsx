@@ -98,6 +98,7 @@ import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
+import { useTrackDownloads } from '@/store/trackDownloads'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const ACTION_GAP = 12
@@ -326,7 +327,9 @@ function CollectionContent({
   )
   function ensurePlaylist() {
     if (!playlist || (remoteItem && !localPlaylist && !remoteReady)) return undefined
-    if (remoteItem && (!localPlaylist || localPlaylist.removedFromLibrary))
+    if (localPlaylist?.removedFromLibrary)
+      usePlaylistStore.getState().restoreToLibrary(localPlaylist.id)
+    else if (remoteItem && !localPlaylist)
       return saveCatalogPlaylist(remoteItem, remote?.items ?? [])
     return playlist.id
   }
@@ -369,6 +372,12 @@ function CollectionContent({
   }>()
   const [editBusy, setEditBusy] = useState(false)
   const editingPlaylist = playlistEdit !== undefined
+  const albumInLibrary = useAlbumLibrary(
+    (state) => !!album && state.addedAtById[album.id] !== undefined,
+  )
+  const addAlbum = useAlbumLibrary((state) => state.addAlbum)
+  const playlistInLibrary = !!localPlaylist && !localPlaylist.removedFromLibrary
+  const downloadedIds = useTrackDownloads((state) => state.trackIds)
   const albumFavorite = useAlbumLibrary((state) => !!album && state.favoriteIds.includes(album.id))
   const toggleAlbumFavorite = useAlbumLibrary((state) => state.toggleFavorite)
   const artistFavorite = useArtistLibrary(
@@ -941,6 +950,7 @@ function CollectionContent({
       <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
     ) : null
   const songActions = {
+    tracks,
     disabled: !hasPlayableTracks,
     shuffleActive,
     onShuffle: toggleShuffle,
@@ -953,6 +963,27 @@ function CollectionContent({
     label: 'Agregar música a la playlist',
     disabled: editBusy || (!!remoteItem && !localPlaylist && !remoteReady),
     onPress: addPlaylistMusic,
+  }
+  const collectionInLibrary = album ? albumInLibrary : playlistInLibrary
+  const collectionDownloaded =
+    baseTracks.length > 0 && baseTracks.every((track) => downloadedIds.has(track.id))
+  const canSaveCollection = album ? hasTracks : !!localPlaylist || !!remoteReady
+  function saveCollection() {
+    if (album) {
+      addAlbum(
+        album.id,
+        album.catalogItem,
+        baseTracks.flatMap((track) =>
+          track.catalogItem
+            ? [
+                track.catalogItem,
+              ]
+            : [],
+        ),
+      )
+      return
+    }
+    ensurePlaylist()
   }
   const collectionActions = editingPlaylist ? (
     <CollectionActions
@@ -998,15 +1029,20 @@ function CollectionContent({
                 },
               ]
             : []),
-        {
-          icon: 'arrow-down',
-          label: album ? 'Descargar álbum' : 'Descargar playlist',
-          disabled: !hasTracks,
-          onPress: () => setMenu('download'),
-        },
-        ...(playlist
+        ...(!collectionDownloaded || !collectionInLibrary
           ? [
-              addMusicAction,
+              {
+                icon: collectionInLibrary ? ('arrow-down' as const) : ('add' as const),
+                label: collectionInLibrary
+                  ? album
+                    ? 'Descargar álbum'
+                    : 'Descargar playlist'
+                  : album
+                    ? 'Agregar álbum a biblioteca'
+                    : 'Agregar playlist a biblioteca',
+                disabled: collectionInLibrary ? !hasTracks : !canSaveCollection,
+                onPress: collectionInLibrary ? () => setMenu('download') : saveCollection,
+              },
             ]
           : []),
       ]}
@@ -1472,6 +1508,7 @@ function CollectionContent({
                 catalogItem={album.catalogItem}
                 tracks={baseTracks}
                 showFavorite={!showListHero && !actionsVisible}
+                showAddToLibrary={!showListHero && !actionsVisible}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onClose={() => setMenu(null)}
               />
@@ -1483,6 +1520,10 @@ function CollectionContent({
                 onSelectSort={(criterion) => setCollectionSort(sortKey, criterion)}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onEdit={beginPlaylistEdit}
+                onAddMusic={() => {
+                  setMenu(null)
+                  addPlaylistMusic()
+                }}
                 onClose={() => setMenu(null)}
               />
             ) : artistSongs ? null : (

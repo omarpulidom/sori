@@ -428,16 +428,18 @@ test('production library and playlist actions retain dates, edits and manual ord
   const sharedId = 'youtube-music:shared'
   const dates = spyOn(Date, 'now').mockReturnValue(1000)
   try {
-    repository.rememberAlbum(remoteAlbum, [
+    useAlbumLibrary.getState().addAlbum(remoteAlbum.id, remoteAlbum, [
       remoteTrack,
       shared,
     ])
-    useAlbumLibrary.getState().addAlbum(remoteAlbum.id, remoteAlbum)
+    expect(repository.readAlbumCatalogTracks(remoteAlbum.id).map((track) => track.id)).toEqual([
+      remoteTrack.id,
+      shared.id,
+    ])
     dates.mockReturnValue(1500)
-    repository.rememberAlbum(secondAlbum, [
+    useAlbumLibrary.getState().addAlbum(secondAlbum.id, secondAlbum, [
       shared,
     ])
-    useAlbumLibrary.getState().addAlbum(secondAlbum.id, secondAlbum)
     expect(repository.isTrackInSavedAlbum(sharedId)).toBe(true)
     dates.mockReturnValue(2000)
     useTrackLibrary.getState().setMembership(standaloneId, true, standalone)
@@ -540,9 +542,76 @@ test('production library and playlist actions retain dates, edits and manual ord
       remoteTrackId,
       standaloneId,
       sharedId,
+      favoriteId,
     ])
     expect(restoredTracks.getState().addedAtById).toEqual({
       [remoteTrackId]: 3000,
+      [standaloneId]: 2800,
+    })
+    const playlistTrack = {
+      ...remoteTrack,
+      id: 'playlist-only',
+      album: undefined,
+    }
+    const playlistTrackId = 'youtube-music:playlist-only'
+    const offlineTrack = {
+      ...remoteTrack,
+      id: 'offline-only',
+      album: undefined,
+    }
+    const offlineId = 'youtube-music:offline-only'
+    activeRepository.rememberCatalogItem(offlineTrack)
+    restoredPlaylists.getState().addCatalogSongs(id, [
+      playlistTrack,
+    ])
+    // An explicit removal from individual saves does not remove a playlist occurrence.
+    restoredTracks.getState().setMembership(playlistTrackId, false, playlistTrack)
+    const currentLibraryIds = () =>
+      getLibraryTracks(
+        restoredAlbums.getState().addedAtById,
+        restoredTracks.getState(),
+        false,
+        restoredPlaylists.getState().playlists,
+        new Set([
+          offlineId,
+        ]),
+      ).map((track) => track.id)
+    expect(currentLibraryIds()).toContain(playlistTrackId)
+    expect(currentLibraryIds()).toContain(offlineId)
+    expect(currentLibraryIds()).toContain(favoriteId)
+    const anotherPlaylistId = restoredPlaylists.getState().createPlaylist(
+      {
+        title: 'Otra selección',
+      },
+      [
+        playlistTrack,
+      ],
+    )
+    restoredPlaylists.getState().removeTrack(id, playlistTrackId)
+    expect(currentLibraryIds()).toContain(playlistTrackId)
+    restoredPlaylists.getState().removeFromLibrary(anotherPlaylistId)
+    expect(currentLibraryIds()).not.toContain(playlistTrackId)
+    restoredPlaylists.getState().restoreToLibrary(anotherPlaylistId)
+    expect(currentLibraryIds()).toContain(playlistTrackId)
+    restoredPlaylists.getState().removeFromLibrary(anotherPlaylistId)
+    dates.mockReturnValue(7000)
+    restoredTracks.getState().saveTracks([
+      {
+        id: playlistTrackId,
+        catalogItem: playlistTrack,
+      },
+      {
+        id: offlineId,
+        catalogItem: offlineTrack,
+      },
+      {
+        id: standaloneId,
+        catalogItem: standalone,
+      },
+    ])
+    expect(activeRepository.readTrackLibrary().addedAtById).toMatchObject({
+      [playlistTrackId]: 7000,
+      [offlineId]: 7000,
       [standaloneId]: 2800,
     })
     expect(reopened.db.query('PRAGMA integrity_check').get().integrity_check).toBe('ok')

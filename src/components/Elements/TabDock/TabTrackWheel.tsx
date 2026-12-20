@@ -155,6 +155,7 @@ export function TabTrackWheel({
           importantForAccessibility={actionsVisible ? 'auto' : 'no-hide-descendants'}
         >
           <SongActions
+            tracks={tracks}
             disabled={false}
             shuffleActive={shuffleActive}
             onShuffle={toggleShuffle}

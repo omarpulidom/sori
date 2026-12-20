@@ -5,7 +5,8 @@ import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { getPlaylistTracks, type PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
-import { usePlaylistStore } from '@/store/playlists'
+import { usePlaylistStore, useTrackInSavedPlaylist } from '@/store/playlists'
+import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackInLibrary, useTrackLibrary } from '@/store/trackLibrary'
 import {
   AddToPlaylistOptions,
@@ -36,9 +37,12 @@ function TrackOptions({
   onClose: () => void
   onNavigate?: (collection: Collection) => void
 }) {
-  const inLibrary = useTrackInLibrary(track.id, track.albumId)
+  const downloaded = useTrackDownloads((state) => state.trackIds.has(track.id))
+  const inLibrary = useTrackInLibrary(track.id, track.albumId, downloaded)
   const canAddToLibrary = showAddToLibrary && !inLibrary
   const favorite = useTrackLibrary((state) => state.favoriteIds.includes(track.id))
+  const inSavedPlaylist = useTrackInSavedPlaylist(track.id)
+  const canRemoveFromLibrary = inLibrary && !favorite && !inSavedPlaylist && !downloaded
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   const setMembership = useTrackLibrary((state) => state.setMembership)
   const playlistId = source?.kind === 'playlist' ? source.id : undefined
@@ -143,7 +147,7 @@ function TrackOptions({
           )}
         </>
       )}
-      {(inSourcePlaylist || inLibrary) && <MenuDivider />}
+      {(inSourcePlaylist || canRemoveFromLibrary) && <MenuDivider />}
       {playlistId && inSourcePlaylist && (
         <MenuAction
           destructive
@@ -158,10 +162,10 @@ function TrackOptions({
       <RemoveDownloadAction
         kind='track'
         id={track.id}
-        dividerBefore={!inSourcePlaylist && !inLibrary}
+        dividerBefore={!inSourcePlaylist && !canRemoveFromLibrary}
         onClose={onClose}
       />
-      {inLibrary && (
+      {canRemoveFromLibrary && (
         <MenuAction
           destructive
           icon='trash-outline'

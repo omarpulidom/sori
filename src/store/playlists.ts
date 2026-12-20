@@ -18,6 +18,7 @@ type PlaylistState = PlaylistData & {
   toggleFavorite: (id: string) => void
   rename: (id: string, title: string) => void
   removeFromLibrary: (id: string) => void
+  restoreToLibrary: (id: string) => void
 }
 
 export const usePlaylistStore = create<PlaylistState>()(
@@ -184,6 +185,17 @@ export const usePlaylistStore = create<PlaylistState>()(
               : playlist,
           ),
         })),
+      restoreToLibrary: (id) =>
+        set((state) => ({
+          playlists: state.playlists.map((playlist) =>
+            playlist.id === id && playlist.removedFromLibrary
+              ? {
+                  ...playlist,
+                  removedFromLibrary: false,
+                }
+              : playlist,
+          ),
+        })),
       addTracks: (id, trackIds, songs = []) => {
         getMusicRepository().rememberCatalogItems(songs.filter((song) => song.kind === 'song'))
         set((state) => ({
@@ -253,3 +265,13 @@ export const usePlaylistStore = create<PlaylistState>()(
     },
   ),
 )
+
+export function useTrackInSavedPlaylist(trackId?: string) {
+  return usePlaylistStore(
+    (state) =>
+      !!trackId &&
+      state.playlists.some(
+        (playlist) => !playlist.removedFromLibrary && playlist.trackIds.includes(trackId),
+      ),
+  )
+}

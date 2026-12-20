@@ -1,7 +1,6 @@
 import { View } from 'react-native'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import type { PlayerTrack } from '@/lib/musicData'
-import { getMusicRepository } from '@/lib/musicDb/database'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { CollectionQueueActions, RemoveDownloadAction } from './CollectionMenuActions'
 import { MenuAction, MenuDivider } from './OptionsMenu'
@@ -11,6 +10,7 @@ export function AlbumOptions({
   catalogItem,
   tracks,
   showFavorite = true,
+  showAddToLibrary = true,
   onChoosePlaylist,
   onClose,
 }: {
@@ -18,10 +18,12 @@ export function AlbumOptions({
   catalogItem?: CatalogItem
   tracks: PlayerTrack[]
   showFavorite?: boolean
+  showAddToLibrary?: boolean
   onChoosePlaylist: () => void
   onClose: () => void
 }) {
   const inLibrary = useAlbumLibrary((state) => state.addedAtById[albumId] !== undefined)
+  const canAddToLibrary = showAddToLibrary && !inLibrary
   const favorite = useAlbumLibrary((state) => state.favoriteIds.includes(albumId))
   const addAlbum = useAlbumLibrary((state) => state.addAlbum)
   const removeAlbum = useAlbumLibrary((state) => state.removeAlbum)
@@ -30,7 +32,7 @@ export function AlbumOptions({
   return (
     <>
       <MenuDivider />
-      {(showFavorite || !inLibrary) && (
+      {(showFavorite || canAddToLibrary) && (
         <View className='flex-row'>
           {showFavorite && (
             <MenuAction
@@ -40,25 +42,24 @@ export function AlbumOptions({
               onPress={() => toggleFavorite(albumId, catalogItem)}
             />
           )}
-          {!inLibrary && (
+          {canAddToLibrary && (
             <MenuAction
               compact
               icon='add-circle-outline'
               label='Agregar a biblioteca'
               disabled={!!catalogItem && !tracks.length}
               onPress={() => {
-                if (catalogItem && tracks.length)
-                  getMusicRepository().rememberAlbum(
-                    catalogItem,
-                    tracks.flatMap((track) =>
-                      track.catalogItem
-                        ? [
-                            track.catalogItem,
-                          ]
-                        : [],
-                    ),
-                  )
-                addAlbum(albumId, catalogItem)
+                addAlbum(
+                  albumId,
+                  catalogItem,
+                  tracks.flatMap((track) =>
+                    track.catalogItem
+                      ? [
+                          track.catalogItem,
+                        ]
+                      : [],
+                  ),
+                )
               }}
             />
           )}

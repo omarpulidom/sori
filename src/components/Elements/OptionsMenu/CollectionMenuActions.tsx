@@ -4,6 +4,7 @@ import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/Play
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
+import { useTrackDownloads } from '@/store/trackDownloads'
 import { MenuAction, MenuDivider } from './OptionsMenu'
 
 export function DownloadUnavailable({ onClose }: { onClose: () => void }) {
@@ -79,6 +80,7 @@ export function RemoveDownloadAction({
         onPress={() => {
           try {
             if (download.exists) download.delete()
+            if (kind === 'track') useTrackDownloads.getState().refresh()
             onClose()
           } catch {
             Alert.alert('No se pudo eliminar la descarga', 'Inténtalo de nuevo.')

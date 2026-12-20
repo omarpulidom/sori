@@ -37,6 +37,7 @@ import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
+import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary } from '@/store/trackLibrary'
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
 
@@ -172,6 +173,7 @@ export default function LibraryScreen() {
   const trackMembership = useTrackLibrary((state) => state.membershipById)
   const trackAddedAt = useTrackLibrary((state) => state.addedAtById)
   const trackFavorites = useTrackLibrary((state) => state.favoriteIds)
+  const downloadedTrackIds = useTrackDownloads((state) => state.trackIds)
   const allPlaylists = useMemo(
     () =>
       sortMusic(
@@ -277,6 +279,8 @@ export default function LibraryScreen() {
             favoriteIds: trackFavorites,
           },
           favoriteOnly,
+          playlists,
+          downloadedTrackIds,
         ),
         librarySorts.songs,
         false,
@@ -288,6 +292,8 @@ export default function LibraryScreen() {
       trackAddedAt,
       trackFavorites,
       favoriteOnly,
+      playlists,
+      downloadedTrackIds,
     ],
   )
   const sortedPlaylists = useMemo(
@@ -574,6 +580,7 @@ export default function LibraryScreen() {
               }
               header={
                 <SongListActions
+                  tracks={sortedSongs}
                   disabled={!sortedSongs.some((track) => !track.catalogItem)}
                   shuffleActive={shuffleActive}
                   onShuffle={toggleSongShuffle}

@@ -86,6 +86,8 @@ export function getLibraryTracks(
   albumDates: Record<string, number>,
   library: TrackLibraryData,
   favoriteOnly: boolean,
+  playlists: readonly MusicPlaylist[] = [],
+  downloadedIds: ReadonlySet<string> = new Set(),
 ) {
   const tracks = new Map<
     string,
@@ -109,7 +111,14 @@ export function getLibraryTracks(
 
   const ids = favoriteOnly
     ? library.favoriteIds
-    : Object.keys(library.membershipById).filter((id) => library.membershipById[id])
+    : new Set([
+        ...Object.keys(library.membershipById).filter((id) => library.membershipById[id]),
+        ...library.favoriteIds,
+        ...playlists
+          .filter((playlist) => !playlist.removedFromLibrary)
+          .flatMap((playlist) => playlist.trackIds),
+        ...downloadedIds,
+      ])
   for (const id of ids) {
     const existing = tracks.get(id)
     const item = existing?.catalogItem ?? readTrackItem(id)

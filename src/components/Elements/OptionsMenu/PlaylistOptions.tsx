@@ -13,6 +13,7 @@ export function PlaylistOptions({
   onSelectSort,
   onChoosePlaylist,
   onEdit,
+  onAddMusic,
   onClose,
 }: {
   playlist: RecentPlaylist
@@ -21,9 +22,13 @@ export function PlaylistOptions({
   onSelectSort: (criterion: SortCriterion) => void
   onChoosePlaylist: () => void
   onEdit: () => void
+  onAddMusic: () => void
   onClose: () => void
 }) {
   const removeFromLibrary = usePlaylistStore((state) => state.removeFromLibrary)
+  const inLibrary = usePlaylistStore((state) =>
+    state.playlists.some((item) => item.id === playlist.id && !item.removedFromLibrary),
+  )
 
   return (
     <>
@@ -34,13 +39,18 @@ export function PlaylistOptions({
         disabled={!tracks.length}
         onPress={onChoosePlaylist}
       />
-      <MenuDivider />
-      <MenuAction icon='create-outline' label='Editar' onPress={onEdit} />
+      {inLibrary && (
+        <>
+          <MenuDivider />
+          <MenuAction icon='musical-notes-outline' label='Agregar música' onPress={onAddMusic} />
+          <MenuAction icon='create-outline' label='Editar' onPress={onEdit} />
+        </>
+      )}
       <MenuDivider />
       <SortOptions section='songs' preference={sortPreference} onSelect={onSelectSort} />
       <MenuDivider />
       <CollectionQueueActions tracks={tracks} onClose={onClose} />
-      {!playlist.removedFromLibrary && (
+      {inLibrary && (
         <>
           <MenuDivider />
           <RemoveDownloadAction kind='playlist' id={playlist.id} onClose={onClose} />

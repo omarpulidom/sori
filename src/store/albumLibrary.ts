@@ -5,7 +5,7 @@ import type { AlbumLibraryData } from '@/lib/musicDb/models'
 import { withMusicPersistence } from '@/lib/musicDb/persistence'
 
 type AlbumLibrary = AlbumLibraryData & {
-  addAlbum: (id: string, item?: CatalogItem) => void
+  addAlbum: (id: string, item?: CatalogItem, tracks?: readonly CatalogItem[]) => void
   removeAlbum: (id: string) => void
   toggleFavorite: (id: string, item?: CatalogItem) => void
 }
@@ -15,8 +15,9 @@ export const useAlbumLibrary = create<AlbumLibrary>()(
     (set) => ({
       addedAtById: {},
       favoriteIds: [],
-      addAlbum: (id, item) => {
-        if (item) getMusicRepository().rememberCatalogItem(item)
+      addAlbum: (id, item, tracks) => {
+        if (item && tracks?.length) getMusicRepository().rememberAlbum(item, tracks)
+        else if (item) getMusicRepository().rememberCatalogItem(item)
         set((state) =>
           state.addedAtById[id] !== undefined
             ? state
