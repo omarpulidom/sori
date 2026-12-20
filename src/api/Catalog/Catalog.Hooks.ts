@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import type { MusicReleaseAudience } from '@/lib/musicReleaseAudience'
 import type {
   CatalogBrowseReference,
   CatalogItem,
@@ -6,7 +7,6 @@ import type {
   CatalogPage,
   CatalogSearchKind,
 } from './Catalog.Schemas'
-import type { MusicReleaseAudience } from '@/lib/musicReleaseAudience'
 import { CatalogService } from './Catalog.Service'
 
 const catalogCache = {
@@ -77,21 +77,6 @@ export class CatalogHooks {
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
       enabled: !!term,
-      ...catalogCache,
-    })
-  }
-
-  static useSuggestions(query: string) {
-    const term = query.trim()
-    return useQuery({
-      queryKey: [
-        'catalog',
-        'youtube-music',
-        'suggestions-v2',
-        term,
-      ],
-      queryFn: ({ signal }) => CatalogService.suggestions(term, signal),
-      enabled: term.length > 1,
       ...catalogCache,
     })
   }

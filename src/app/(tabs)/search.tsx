@@ -11,10 +11,6 @@ import { catalogMusicItem, catalogTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { catalogLabels } from '@/components/Elements/Catalog/CatalogRow'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
-import {
-  SearchSuggestions,
-  selectSearchSuggestions,
-} from '@/components/Elements/Catalog/SearchSuggestions'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { useSearchHistory } from '@/store/searchHistory'
@@ -34,13 +30,11 @@ export default function SearchScreen() {
   }>()
   const [query, setQuery] = useState(initialQuery ?? '')
   const [kind, setKind] = useState<CatalogSearchKind>('all')
-  const [suggesting, setSuggesting] = useState(false)
   const [searching, setSearching] = useState(!!initialQuery)
   useEffect(() => {
     if (!initialQuery) return
     setQuery(initialQuery)
     setSearching(true)
-    setSuggesting(false)
     setKind('all')
     router.setParams({
       query: undefined,
@@ -63,15 +57,6 @@ export default function SearchScreen() {
   ])
   const waiting = term !== debounced
   const results = CatalogHooks.useSearchPages(waiting ? '' : debounced, kind)
-  const suggestions = CatalogHooks.useSuggestions(suggesting && !waiting ? debounced : '')
-  const visibleSuggestions =
-    suggesting && term && !waiting
-      ? selectSearchSuggestions(
-          term,
-          suggestions.data ?? [],
-          results.data?.pages.flatMap((page) => page.items) ?? [],
-        )
-      : []
   const recentItems = useMemo(
     () =>
       catalogRecent.map(catalogMusicItem).concat(
@@ -107,7 +92,6 @@ export default function SearchScreen() {
   const rememberItem = useCallback(
     (item: MusicItem) => {
       Keyboard.dismiss()
-      setSuggesting(false)
       if (item.catalogItem) {
         rememberCatalog(item.catalogItem)
         return
@@ -123,10 +107,8 @@ export default function SearchScreen() {
     ],
   )
 
-  function submitSearch(value = query) {
-    setQuery(value)
-    setDebounced(value.trim())
-    setSuggesting(false)
+  function submitSearch() {
+    setDebounced(term)
     Keyboard.dismiss()
   }
 
@@ -134,7 +116,6 @@ export default function SearchScreen() {
     Keyboard.dismiss()
     setQuery('')
     setSearching(false)
-    setSuggesting(false)
     setKind('all')
   }
 
@@ -175,15 +156,9 @@ export default function SearchScreen() {
               placeholder='Canciones, artistas y álbumes'
               placeholderTextColor={Colors.muted}
               value={query}
-              onChangeText={(value) => {
-                setQuery(value)
-                setSuggesting(true)
-              }}
-              onFocus={() => {
-                setSearching(true)
-                setSuggesting(true)
-              }}
-              onSubmitEditing={() => submitSearch()}
+              onChangeText={setQuery}
+              onFocus={() => setSearching(true)}
+              onSubmitEditing={submitSearch}
               returnKeyType='search'
               className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
             />
@@ -245,9 +220,6 @@ export default function SearchScreen() {
               </Pressable>
             ))}
           </ScrollView>
-        )}
-        {visibleSuggestions.length > 0 && (
-          <SearchSuggestions items={visibleSuggestions} onSelect={submitSearch} />
         )}
       </View>
       <MusicList

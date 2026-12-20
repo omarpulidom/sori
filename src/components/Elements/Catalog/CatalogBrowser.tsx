@@ -10,7 +10,6 @@ import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { useSearchHistory } from '@/store/searchHistory'
 import { CatalogStatus } from './CatalogStatus'
-import { SearchSuggestions, selectSearchSuggestions } from './SearchSuggestions'
 
 const searchTransition = LinearTransition.duration(180)
 
@@ -22,26 +21,14 @@ export function CatalogBrowser({
   addedIds: ReadonlySet<string>
 }) {
   const [query, setQuery] = useState('')
-  const [suggesting, setSuggesting] = useState(false)
   const [searching, setSearching] = useState(false)
   const [debounced, setDebounced] = useState('')
   const recent = useSearchHistory((state) => state.catalogRecent)
   const term = query.trim()
   const waiting = term !== debounced
   const results = CatalogHooks.useSearchPages(waiting ? '' : debounced, 'song')
-  const suggestions = CatalogHooks.useSuggestions(suggesting && !waiting ? debounced : '')
-  const visibleSuggestions =
-    suggesting && term && !waiting
-      ? selectSearchSuggestions(
-          term,
-          suggestions.data ?? [],
-          results.data?.pages.flatMap((page) => page.items) ?? [],
-        )
-      : []
-  function submitSearch(value = query) {
-    setQuery(value)
-    setDebounced(value.trim())
-    setSuggesting(false)
+  function submitSearch() {
+    setDebounced(term)
     Keyboard.dismiss()
   }
   useEffect(() => {
@@ -78,15 +65,9 @@ export function CatalogBrowser({
               placeholder='Buscar canciones'
               placeholderTextColor={Colors.muted}
               value={query}
-              onChangeText={(value) => {
-                setQuery(value)
-                setSuggesting(true)
-              }}
-              onFocus={() => {
-                setSearching(true)
-                setSuggesting(true)
-              }}
-              onSubmitEditing={() => submitSearch()}
+              onChangeText={setQuery}
+              onFocus={() => setSearching(true)}
+              onSubmitEditing={submitSearch}
               returnKeyType='search'
               className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
             />
@@ -106,7 +87,6 @@ export function CatalogBrowser({
                   Keyboard.dismiss()
                   setQuery('')
                   setSearching(false)
-                  setSuggesting(false)
                 }}
               >
                 <Ionicons name='close' size={24} color={Colors.primary} />
@@ -114,9 +94,6 @@ export function CatalogBrowser({
             </Animated.View>
           )}
         </Animated.View>
-        {visibleSuggestions.length > 0 && (
-          <SearchSuggestions items={visibleSuggestions} onSelect={submitSearch} />
-        )}
       </View>
       <MusicList
         items={items}

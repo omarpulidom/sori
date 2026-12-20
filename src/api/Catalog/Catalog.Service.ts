@@ -24,7 +24,6 @@ import {
   type CatalogPage,
   CatalogPageSchema,
   type CatalogSearchKind,
-  CatalogSuggestionsResponseSchema,
 } from './Catalog.Schemas'
 
 let session: Promise<Innertube> | undefined
@@ -382,20 +381,6 @@ export class CatalogService {
       cursor:
         kind === 'all' ? undefined : continuationToken(shelf?.contents ?? [], shelf?.continuation),
     })
-  }
-
-  static async suggestions(query: string, signal?: AbortSignal) {
-    if (!query.trim()) return []
-    signal?.throwIfAborted()
-    const catalog = await getSession()
-    signal?.throwIfAborted()
-    const response = await catalog.session.actions.execute('/music/get_search_suggestions', {
-      input: query.trim(),
-      client: 'YTMUSIC',
-    })
-    signal?.throwIfAborted()
-    if (!response.success) throw new Error('No se pudieron cargar las sugerencias')
-    return CatalogSuggestionsResponseSchema.parse(response.data)
   }
 
   static async detail(item: CatalogItem, signal?: AbortSignal): Promise<CatalogDetail> {

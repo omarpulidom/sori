@@ -40,69 +40,6 @@ export const CatalogPageSchema = z.object({
   cursor: z.string().min(1).optional(),
 })
 
-const SuggestionTextSchema = z
-  .object({
-    simpleText: z.string().optional(),
-    runs: z
-      .array(
-        z.object({
-          text: z.string(),
-        }),
-      )
-      .optional(),
-  })
-  .transform((text) => text.simpleText ?? text.runs?.map((run) => run.text).join('') ?? '')
-
-const SuggestionRowSchema = z.object({
-  searchSuggestionRenderer: z
-    .object({
-      suggestion: SuggestionTextSchema,
-    })
-    .optional(),
-  historySuggestionRenderer: z
-    .object({
-      suggestion: SuggestionTextSchema,
-    })
-    .optional(),
-})
-
-const SuggestionsSectionSchema = z.object({
-  contents: z.array(SuggestionRowSchema).default([]),
-})
-
-export const CatalogSuggestionsResponseSchema = z
-  .object({
-    contents: z
-      .array(
-        z.object({
-          searchSuggestionsSectionRenderer: SuggestionsSectionSchema.optional(),
-          musicShelfRenderer: SuggestionsSectionSchema.optional(),
-        }),
-      )
-      .default([]),
-  })
-  .transform(({ contents }) =>
-    [
-      ...new Set(
-        contents.flatMap(
-          (section) =>
-            (
-              section.searchSuggestionsSectionRenderer ?? section.musicShelfRenderer
-            )?.contents.flatMap((row) => {
-              const suggestion =
-                row.searchSuggestionRenderer?.suggestion ??
-                row.historySuggestionRenderer?.suggestion
-              return suggestion?.trim()
-                ? [
-                    suggestion.trim(),
-                  ]
-                : []
-            }) ?? [],
-        ),
-      ),
-    ].slice(0, 8),
-  )
-
 export const CatalogBrowseReferenceSchema = z.object({
   id: z.string().min(1),
   params: z.string().optional(),
