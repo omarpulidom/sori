@@ -50,7 +50,6 @@ export type PlaylistEntry = {
 export type MusicPlaylist = {
   id: string
   title: string
-  description?: string
   artworkUri?: string
   trackIds: string[]
   isFavorite?: boolean
@@ -60,7 +59,7 @@ export type MusicPlaylist = {
   updatedAt: number
 }
 
-export type PlaylistDetails = Pick<MusicPlaylist, 'title' | 'description' | 'artworkUri'>
+export type PlaylistDetails = Pick<MusicPlaylist, 'title' | 'artworkUri'>
 
 export type AlbumLibraryData = {
   addedAtById: Record<string, number>

@@ -30,7 +30,6 @@ export function PlaylistEditor({
   onBack?: () => void
 }) {
   const [title, setTitle] = useState(initial?.title ?? '')
-  const [description, setDescription] = useState(initial?.description ?? '')
   const [artworkUri, setArtworkUri] = useState(initial?.artworkUri)
   const [draftUri, setDraftUri] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -65,7 +64,6 @@ export function PlaylistEditor({
       const nextArtwork = newArtwork ?? artworkUri
       onSave({
         title: title.trim(),
-        description: description.trim() || undefined,
         artworkUri: nextArtwork,
       })
       if (nextArtwork !== initial?.artworkUri) {
@@ -152,18 +150,6 @@ export function PlaylistEditor({
         maxLength={100}
         returnKeyType='done'
         onSubmitEditing={Keyboard.dismiss}
-        editable={!busy}
-      />
-      <TextInput
-        accessibilityLabel='Descripción de la playlist'
-        className='mx-[12px] my-[6px] min-h-[64px] rounded-[10px] border border-border px-[10px] py-[8px] font-inter-regular text-[14px] text-primary'
-        value={description}
-        onChangeText={setDescription}
-        placeholder='Descripción (opcional)'
-        placeholderTextColor={Colors.muted}
-        multiline
-        textAlignVertical='top'
-        maxLength={500}
         editable={!busy}
       />
       {error && (

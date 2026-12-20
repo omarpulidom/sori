@@ -298,10 +298,7 @@ export default function LibraryScreen() {
     favoriteOnly,
   ])
   const sortedPlaylists = useMemo(
-    () =>
-      allPlaylists.filter((playlist) =>
-        matchesLibrarySearch(query, playlist.title, playlist.description),
-      ),
+    () => allPlaylists.filter((playlist) => matchesLibrarySearch(query, playlist.title)),
     [
       allPlaylists,
       query,

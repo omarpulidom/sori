@@ -36,9 +36,8 @@ export const usePlaylistStore = create<PlaylistState>()(
           playlists: [
             ...state.playlists,
             {
-              ...details,
               title,
-              description: details.description?.trim() || undefined,
+              artworkUri: details.artworkUri,
               id,
               trackIds: [
                 ...new Set(tracks.map(catalogTrackId)),
@@ -56,18 +55,14 @@ export const usePlaylistStore = create<PlaylistState>()(
         if (!title) throw new Error('Escribe un nombre para la playlist.')
         if (!get().playlists.some((playlist) => playlist.id === id && !playlist.removedFromLibrary))
           throw new Error('Playlist no disponible.')
-        const description = details.description?.trim() || undefined
         set((state) => ({
           playlists: state.playlists.map((playlist) =>
             playlist.id === id &&
-            (playlist.title !== title ||
-              playlist.description !== description ||
-              playlist.artworkUri !== details.artworkUri)
+            (playlist.title !== title || playlist.artworkUri !== details.artworkUri)
               ? {
                   ...playlist,
-                  ...details,
                   title,
-                  description,
+                  artworkUri: details.artworkUri,
                   updatedAt: Date.now(),
                 }
               : playlist,

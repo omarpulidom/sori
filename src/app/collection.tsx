@@ -837,7 +837,6 @@ function CollectionContent({
       if (playlistEdit.draftUri) newArtwork = await savePlaylistArtwork(playlistEdit.draftUri)
       usePlaylistStore.getState().updatePlaylist(playlistEdit.id, {
         title: playlistEdit.title,
-        description: current?.description,
         artworkUri: playlistEdit.removeArtwork ? undefined : (newArtwork ?? current?.artworkUri),
       })
       if (newArtwork || playlistEdit.removeArtwork) {
@@ -939,13 +938,6 @@ function CollectionContent({
   const collectionExtra =
     album?.year !== undefined ? (
       <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
-    ) : playlist?.description ? (
-      <Text
-        className={`font-inter-regular text-[13px] text-muted ${layout === 'wheel' ? 'text-left' : 'text-center'}`}
-        numberOfLines={3}
-      >
-        {playlist.description}
-      </Text>
     ) : null
   const songActions = {
     disabled: !hasPlayableTracks,

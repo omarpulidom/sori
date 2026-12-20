@@ -104,7 +104,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readCatalogItems('album')).toEqual([])
   expect(repository.readCatalogItems('song')).toEqual([])
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(3)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(4)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -259,7 +259,7 @@ test('playlist edits preserve occurrence IDs and roll back an invalid track', ()
   expect(repository.readPlaylists()).toMatchObject(changed)
 })
 
-test('a locally created playlist keeps edited metadata, cover and manual order after reopen', () => {
+test('a locally created playlist keeps edited metadata, cover and manual order after schema migration', () => {
   const directory = mkdtempSync(join(tmpdir(), 'sori-playlist-test-'))
   temporaryDirs.push(directory)
   const filename = join(directory, 'music.db')
@@ -297,7 +297,6 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
       {
         ...initial.playlists[0],
         title: 'Mi selección',
-        description: 'Mis canciones',
         artworkUri: 'playlist-cover:cover.jpg',
         isFavorite: true,
         updatedAt: 2,
@@ -309,9 +308,22 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
     ],
   }
   repository.writePlaylists(edited, initial)
+  db.exec('ALTER TABLE playlists ADD COLUMN description TEXT; PRAGMA user_version = 3')
+  db.query('UPDATE playlists SET description = ? WHERE id = ?').run(
+    'Legacy',
+    edited.playlists[0].id,
+  )
   db.close()
   connections.splice(connections.indexOf(db), 1)
-  const { repository: reopened } = connect(filename)
+  const { db: reopenedDb, repository: reopened } = connect(filename)
+  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(4)
+  expect(
+    reopenedDb
+      .query('PRAGMA table_info(playlists)')
+      .all()
+      .map((column) => column.name),
+  ).not.toContain('description')
+  expect(reopenedDb.query('PRAGMA foreign_key_check').all()).toEqual([])
   expect(reopened.readPlaylists()).toMatchObject(edited)
   expect(reopened.readPlaylistEntries(edited.playlists[0].id).map((entry) => entry.id)).toEqual([
     originalEntries[1].id,
@@ -322,14 +334,12 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
       {
         ...edited.playlists[0],
         artworkUri: undefined,
-        description: undefined,
         updatedAt: 3,
       },
     ],
   }
   reopened.writePlaylists(cleared, edited)
   expect(reopened.readPlaylists().playlists[0].artworkUri).toBeUndefined()
-  expect(reopened.readPlaylists().playlists[0].description).toBeUndefined()
 })
 
 test('incomplete later metadata retains available metadata', () => {

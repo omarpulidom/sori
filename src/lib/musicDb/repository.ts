@@ -74,7 +74,6 @@ function optionalBool(value: number | null) {
 type PlaylistRow = {
   id: string
   title: string
-  description: string | null
   artwork_uri: string | null
   added_at: number
   updated_at: number
@@ -276,7 +275,6 @@ export class MusicRepository {
       playlists: rows.map((row) => ({
         id: row.id,
         title: row.title,
-        description: row.description ?? undefined,
         artworkUri: row.artwork_uri ?? undefined,
         trackIds: entriesByPlaylist.get(row.id) ?? [],
         isFavorite: optionalBool(row.is_favorite),
@@ -325,16 +323,15 @@ export class MusicRepository {
         )
       this.db.runSync(
         `INSERT INTO playlists (
-          id, title, description, artwork_uri, source_catalog_id, is_favorite, removed_from_library, added_at, updated_at, last_played_at,
+          id, title, artwork_uri, source_catalog_id, is_favorite, removed_from_library, added_at, updated_at, last_played_at,
           position
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, artwork_uri = excluded.artwork_uri, source_catalog_id = excluded.source_catalog_id,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET title = excluded.title, artwork_uri = excluded.artwork_uri, source_catalog_id = excluded.source_catalog_id,
           is_favorite = excluded.is_favorite, removed_from_library = excluded.removed_from_library,
           added_at = excluded.added_at, updated_at = excluded.updated_at, last_played_at = excluded.last_played_at,
           position = excluded.position`,
         playlist.id,
         playlist.title,
-        playlist.description ?? null,
         playlist.artworkUri ?? null,
         catalogId,
         playlist.isFavorite === undefined ? null : Number(playlist.isFavorite),
