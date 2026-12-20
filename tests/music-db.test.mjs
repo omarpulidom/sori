@@ -259,6 +259,79 @@ test('playlist edits preserve occurrence IDs and roll back an invalid track', ()
   expect(repository.readPlaylists()).toMatchObject(changed)
 })
 
+test('a locally created playlist keeps edited metadata, cover and manual order after reopen', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'sori-playlist-test-'))
+  temporaryDirs.push(directory)
+  const filename = join(directory, 'music.db')
+  const { db, repository } = connect(filename)
+  const second = {
+    ...remoteTrack,
+    id: 'second-local',
+    title: 'Second',
+  }
+  repository.rememberCatalogItems([
+    remoteTrack,
+    second,
+  ])
+  const initial = {
+    playlists: [
+      {
+        id: 'local:playlist:example',
+        title: 'Nueva playlist',
+        trackIds: [
+          remoteTrackId,
+          'youtube-music:second-local',
+        ],
+        addedAt: 1,
+        updatedAt: 1,
+        lastPlayedAt: 0,
+      },
+    ],
+  }
+  repository.writePlaylists(initial, {
+    playlists: [],
+  })
+  const originalEntries = repository.readPlaylistEntries(initial.playlists[0].id)
+  const edited = {
+    playlists: [
+      {
+        ...initial.playlists[0],
+        title: 'Mi selección',
+        description: 'Mis canciones',
+        artworkUri: 'playlist-cover:cover.jpg',
+        isFavorite: true,
+        updatedAt: 2,
+        trackIds: [
+          'youtube-music:second-local',
+          remoteTrackId,
+        ],
+      },
+    ],
+  }
+  repository.writePlaylists(edited, initial)
+  db.close()
+  connections.splice(connections.indexOf(db), 1)
+  const { repository: reopened } = connect(filename)
+  expect(reopened.readPlaylists()).toMatchObject(edited)
+  expect(reopened.readPlaylistEntries(edited.playlists[0].id).map((entry) => entry.id)).toEqual([
+    originalEntries[1].id,
+    originalEntries[0].id,
+  ])
+  const cleared = {
+    playlists: [
+      {
+        ...edited.playlists[0],
+        artworkUri: undefined,
+        description: undefined,
+        updatedAt: 3,
+      },
+    ],
+  }
+  reopened.writePlaylists(cleared, edited)
+  expect(reopened.readPlaylists().playlists[0].artworkUri).toBeUndefined()
+  expect(reopened.readPlaylists().playlists[0].description).toBeUndefined()
+})
+
 test('incomplete later metadata retains available metadata', () => {
   const { repository } = connect()
   repository.rememberAlbum(remoteAlbum, [

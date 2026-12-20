@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { Colors } from '@/components/colors'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { getPlaylistTracks } from '@/lib/musicData'
 import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
+import { playlistArtwork } from '@/lib/playlistArtwork'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { PlaylistCover, playlistCoverRadius } from './PlaylistCover'
@@ -52,6 +54,9 @@ export function RecentPlaylists() {
         {recent.map((playlist) => {
           const tracks = getPlaylistTracks(playlist)
           const artworks = tracks.slice(0, 3).map((track) => track.artwork)
+          const customArtwork = playlistArtwork(playlist.artworkUri)
+          const source = customArtwork ?? artworks[0]
+          const radius = customArtwork ? 14 : playlistCoverRadius(cardWidth)
           const collection = {
             kind: 'playlist' as const,
             id: playlist.id,
@@ -69,23 +74,33 @@ export function RecentPlaylists() {
               <Pressable
                 accessibilityRole='button'
                 accessibilityLabel={`Abrir playlist ${playlist.title}`}
-                onPress={() =>
-                  openCollection(collection, artworks[0], playlistCoverRadius(cardWidth))
-                }
+                onPress={() => openCollection(collection, source, radius)}
               >
-                <PlaylistCover
-                  artworks={artworks}
-                  size={cardWidth}
-                  frontRef={artworkRef(collection)}
-                  hideFront={isArtworkHidden(collection)}
-                />
+                {customArtwork ? (
+                  <Artwork
+                    source={customArtwork}
+                    size={cardWidth}
+                    ref={artworkRef(collection)}
+                    style={{
+                      width: cardWidth,
+                      height: cardWidth,
+                      borderRadius: radius,
+                      opacity: isArtworkHidden(collection) ? 0 : 1,
+                    }}
+                  />
+                ) : (
+                  <PlaylistCover
+                    artworks={artworks}
+                    size={cardWidth}
+                    frontRef={artworkRef(collection)}
+                    hideFront={isArtworkHidden(collection)}
+                  />
+                )}
               </Pressable>
               <View className='flex-row items-center gap-[8px]'>
                 <View className='flex-1 min-w-0 gap-[2px]'>
                   <Pressable
-                    onPress={() =>
-                      openCollection(collection, artworks[0], playlistCoverRadius(cardWidth))
-                    }
+                    onPress={() => openCollection(collection, source, radius)}
                     accessibilityRole='button'
                   >
                     <Text

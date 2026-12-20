@@ -1,7 +1,21 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router'
+import {
+  router,
+  useFocusEffect,
+  useIsFocused,
+  useLocalSearchParams,
+  usePreventRemove,
+} from 'expo-router'
 import { type ReactElement, useCallback, useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import {
+  Alert,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
@@ -30,6 +44,7 @@ import {
 } from '@/components/Elements/CollectionHero/CollectionActions'
 import {
   CollectionHero,
+  CollectionHeroEditableTitle,
   CollectionHeroTitle,
   CollectionHeroToolbar,
   useCollectionHeroMotion,
@@ -41,12 +56,13 @@ import {
   DownloadUnavailable,
 } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
 import { MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
-import {
-  EditPlaylistOptions,
-  PlaylistOptions,
-} from '@/components/Elements/OptionsMenu/PlaylistOptions'
+import { PlaylistOptions } from '@/components/Elements/OptionsMenu/PlaylistOptions'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import type { TrackMenuSource } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import {
+  type ReorderableTrackEntry,
+  ReorderableTrackList,
+} from '@/components/Elements/ReorderableTrackList'
 import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
 import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -62,9 +78,16 @@ import {
   getPlaylistTracks,
   readAlbumItem,
   readArtistItem,
+  readTrackItem,
 } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { sortSongs } from '@/lib/musicSorting'
+import {
+  pickPlaylistArtwork,
+  playlistArtwork,
+  removePlaylistArtwork,
+  savePlaylistArtwork,
+} from '@/lib/playlistArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
@@ -331,9 +354,15 @@ function CollectionContent({
   const { width, height } = useWindowDimensions()
   const safeWidth = width - insets.left - insets.right
   const menuTop = insets.top + 58
-  const [menu, setMenu] = useState<
-    'options' | 'download' | 'addToPlaylist' | 'editPlaylist' | null
-  >(null)
+  const [menu, setMenu] = useState<'options' | 'download' | 'addToPlaylist' | null>(null)
+  const [playlistEdit, setPlaylistEdit] = useState<{
+    id: string
+    title: string
+    draftUri?: string
+    removeArtwork?: boolean
+  }>()
+  const [editBusy, setEditBusy] = useState(false)
+  const editingPlaylist = playlistEdit !== undefined
   const albumFavorite = useAlbumLibrary((state) => !!album && state.favoriteIds.includes(album.id))
   const toggleAlbumFavorite = useAlbumLibrary((state) => state.toggleFavorite)
   const artistFavorite = useArtistLibrary(
@@ -344,7 +373,8 @@ function CollectionContent({
   const albumArtist = album && remoteArtist
   const preferredLayout = useViewPreferences((state) => state.collectionLayout)
   const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
-  const layout = artistDetail ? 'list' : artistSongs ? artistSongLayout : preferredLayout
+  const layout =
+    artistDetail || editingPlaylist ? 'list' : artistSongs ? artistSongLayout : preferredLayout
   const artistId = artist?.id
 
   useFocusEffect(
@@ -398,16 +428,36 @@ function CollectionContent({
       album,
     ],
   )
+  const customPlaylistArtwork = useMemo(
+    () =>
+      playlistEdit?.draftUri
+        ? {
+            uri: playlistEdit.draftUri,
+          }
+        : playlistEdit?.removeArtwork
+          ? undefined
+          : playlistArtwork(playlist?.artworkUri),
+    [
+      playlist?.artworkUri,
+      playlistEdit?.draftUri,
+      playlistEdit?.removeArtwork,
+    ],
+  )
   const playlistArtworks = useMemo(
-    () => (playlist ? baseTracks.slice(0, 3).map((track) => track.artwork) : undefined),
+    () =>
+      playlist && !customPlaylistArtwork
+        ? baseTracks.slice(0, 3).map((track) => track.artwork)
+        : undefined,
     [
       baseTracks,
       playlist,
+      customPlaylistArtwork,
     ],
   )
   const artwork =
     album?.artwork ??
     artist?.artwork ??
+    customPlaylistArtwork ??
     playlistArtworks?.[0] ??
     (remoteItem?.artworkUri
       ? {
@@ -417,7 +467,7 @@ function CollectionContent({
   const showListHero = layout === 'list' && !!(album || artistDetail || playlist)
   const heroMotion = useCollectionHeroMotion({
     active: showListHero,
-    compactArtwork: !!playlist && !artwork,
+    compactArtwork: !!playlist && !artwork && !editingPlaylist,
     hasArtwork: !!artwork,
     width: safeWidth,
     height,
@@ -427,6 +477,7 @@ function CollectionContent({
   const sortKey = `${kind}:${id}${artistSongs ? ':songs' : ''}`
   const sortPreference = useViewPreferences((state) => state.collectionSorts[sortKey])
   const setCollectionSort = useViewPreferences((state) => state.setCollectionSort)
+  const clearCollectionSort = useViewPreferences((state) => state.clearCollectionSort)
   const tracks = useMemo(
     () => (album || artistDetail ? baseTracks : sortSongs(baseTracks, sortPreference)),
     [
@@ -436,6 +487,58 @@ function CollectionContent({
       sortPreference,
     ],
   )
+  const editRows = useMemo(() => {
+    if (!editingPlaylist || !localPlaylist) return []
+    return getMusicRepository()
+      .readPlaylistEntries(localPlaylist.id)
+      .map((entry) => {
+        const item = readTrackItem(entry.trackId)
+        return {
+          index: entry.position,
+          key: String(entry.id),
+          track: item ? catalogTrack(item) : undefined,
+        }
+      })
+  }, [
+    editingPlaylist,
+    localPlaylist,
+  ])
+  const editTracksCurrent = useCallback(() => {
+    const current = usePlaylistStore
+      .getState()
+      .playlists.find((item) => item.id === localPlaylist?.id)
+    return !!current && !current.removedFromLibrary && current.trackIds === localPlaylist?.trackIds
+  }, [
+    localPlaylist,
+  ])
+  const moveEditedTrack = useCallback(
+    (from: number, to: number) => {
+      if (localPlaylist && editTracksCurrent() && from !== to && to >= 0 && to < editRows.length) {
+        usePlaylistStore.getState().moveTrack(localPlaylist.id, from, to)
+        clearCollectionSort(sortKey)
+        if (sortKey !== `playlist:${localPlaylist.id}`)
+          clearCollectionSort(`playlist:${localPlaylist.id}`)
+      }
+    },
+    [
+      localPlaylist,
+      editTracksCurrent,
+      editRows.length,
+      clearCollectionSort,
+      sortKey,
+    ],
+  )
+  const removeEditedTrack = useCallback(
+    (entry: ReorderableTrackEntry) => {
+      if (localPlaylist && editTracksCurrent())
+        usePlaylistStore.getState().removeTrackAt(localPlaylist.id, entry.index)
+    },
+    [
+      localPlaylist,
+      editTracksCurrent,
+    ],
+  )
+
   const sameQueue =
     tracks.length === queue.length && tracks.every((track, index) => track.id === queue[index].id)
   const shuffleActive = sameQueue && shuffleOrder !== null
@@ -633,7 +736,132 @@ function CollectionContent({
     setMenu(null)
   }
 
+  function addPlaylistMusic() {
+    const playlistId = ensurePlaylist()
+    if (playlistId)
+      router.push({
+        pathname: '/collection',
+        params: {
+          kind: 'playlist',
+          id: playlistId,
+          view: 'add',
+        },
+      })
+  }
+
+  function beginPlaylistEdit() {
+    const playlistId = ensurePlaylist()
+    if (!playlistId) return
+    const current = usePlaylistStore.getState().playlists.find((item) => item.id === playlistId)
+    if (!current) return
+    heroMotion.reset()
+    setPlaylistEdit({
+      id: playlistId,
+      title: current.title,
+    })
+    setMenu(null)
+  }
+
+  async function changePlaylistCover() {
+    if (!playlistEdit || editBusy) return
+    setEditBusy(true)
+    try {
+      const uri = await pickPlaylistArtwork()
+      if (uri)
+        setPlaylistEdit(
+          (draft) =>
+            draft && {
+              ...draft,
+              draftUri: uri,
+              removeArtwork: false,
+            },
+        )
+    } catch {
+      Alert.alert('No se pudo abrir la galería.')
+    } finally {
+      setEditBusy(false)
+    }
+  }
+
+  function editPlaylistCover() {
+    if (!playlistEdit || editBusy) return
+    if (!customPlaylistArtwork) {
+      void changePlaylistCover()
+      return
+    }
+    Alert.alert('Portada de la playlist', undefined, [
+      {
+        text: 'Elegir foto',
+        onPress: () => void changePlaylistCover(),
+      },
+      {
+        text: 'Quitar portada',
+        onPress: () =>
+          setPlaylistEdit(
+            (draft) =>
+              draft && {
+                ...draft,
+                draftUri: undefined,
+                removeArtwork: true,
+              },
+          ),
+      },
+      {
+        text: 'Cancelar',
+        style: 'cancel',
+      },
+    ])
+  }
+
+  async function finishPlaylistEdit() {
+    if (!playlistEdit || editBusy) return
+    if (!playlistEdit.title.trim()) {
+      Alert.alert('Escribe un nombre para la playlist.')
+      return
+    }
+    Keyboard.dismiss()
+    setEditBusy(true)
+    let newArtwork: string | undefined
+    try {
+      const current = usePlaylistStore
+        .getState()
+        .playlists.find((item) => item.id === playlistEdit.id)
+      if (playlistEdit.draftUri) newArtwork = await savePlaylistArtwork(playlistEdit.draftUri)
+      usePlaylistStore.getState().updatePlaylist(playlistEdit.id, {
+        title: playlistEdit.title,
+        description: current?.description,
+        artworkUri: playlistEdit.removeArtwork ? undefined : (newArtwork ?? current?.artworkUri),
+      })
+      if (newArtwork || playlistEdit.removeArtwork) {
+        try {
+          removePlaylistArtwork(current?.artworkUri)
+        } catch {
+          /* The new metadata is stored. */
+        }
+      }
+      setPlaylistEdit(undefined)
+      heroMotion.reset()
+    } catch (cause) {
+      if (newArtwork) {
+        try {
+          removePlaylistArtwork(newArtwork)
+        } catch {
+          /* Preserve the original error. */
+        }
+      }
+      Alert.alert(cause instanceof Error ? cause.message : 'No se pudo guardar la playlist.')
+    } finally {
+      setEditBusy(false)
+    }
+  }
+
+  usePreventRemove(editingPlaylist, () => void finishPlaylistEdit())
+
   function goBack() {
+    if (editingPlaylist) {
+      void finishPlaylistEdit()
+      return
+    }
     if (router.canGoBack()) router.back()
     else router.replace('/')
   }
@@ -690,9 +918,17 @@ function CollectionContent({
   ) : playlist ? (
     <Text className='font-inter-regular text-[13px] text-muted'>Playlist</Text>
   ) : null
-  const collectionYear = album?.year !== undefined && (
-    <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
-  )
+  const collectionExtra =
+    album?.year !== undefined ? (
+      <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
+    ) : playlist?.description ? (
+      <Text
+        className={`font-inter-regular text-[13px] text-muted ${layout === 'wheel' ? 'text-left' : 'text-center'}`}
+        numberOfLines={3}
+      >
+        {playlist.description}
+      </Text>
+    ) : null
   const songActions = {
     disabled: !hasPlayableTracks,
     shuffleActive,
@@ -701,87 +937,143 @@ function CollectionContent({
     onPlay: playAll,
   }
 
-  const collectionActions =
-    album || playlist ? (
-      <CollectionActions
-        leading={[
-          {
-            icon: 'shuffle',
-            label: 'Reproducción aleatoria',
-            onPress: toggleShuffle,
-            selected: shuffleActive,
-            disabled: !hasPlayableTracks,
-            translucent: true,
-          },
-        ]}
-        center={[
-          ...(album
+  const addMusicAction = {
+    icon: 'add' as const,
+    label: 'Agregar música a la playlist',
+    disabled: editBusy || (!!remoteItem && !localPlaylist && !remoteReady),
+    onPress: addPlaylistMusic,
+  }
+  const collectionActions = editingPlaylist ? (
+    <CollectionActions
+      center={[
+        addMusicAction,
+      ]}
+    />
+  ) : album || playlist ? (
+    <CollectionActions
+      leading={[
+        {
+          icon: 'shuffle',
+          label: 'Reproducción aleatoria',
+          onPress: toggleShuffle,
+          selected: shuffleActive,
+          disabled: !hasPlayableTracks,
+          translucent: true,
+        },
+      ]}
+      center={[
+        ...(album
+          ? [
+              {
+                icon: 'heart-outline' as const,
+                selectedIcon: 'heart' as const,
+                label: albumFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
+                selected: albumFavorite,
+                onPress: () => toggleAlbumFavorite(album.id, album.catalogItem),
+              },
+            ]
+          : playlist
             ? [
                 {
                   icon: 'heart-outline' as const,
                   selectedIcon: 'heart' as const,
-                  label: albumFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
-                  selected: albumFavorite,
-                  onPress: () => toggleAlbumFavorite(album.id, album.catalogItem),
-                },
-              ]
-            : []),
-          {
-            icon: 'arrow-down',
-            label: album ? 'Descargar álbum' : 'Descargar playlist',
-            disabled: !hasTracks,
-            onPress: () => setMenu('download'),
-          },
-          ...(playlist
-            ? [
-                {
-                  icon: 'add' as const,
-                  label: 'Agregar música a la playlist',
+                  label: playlist.isFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
+                  selected: !!playlist.isFavorite,
                   disabled: !!remoteItem && !localPlaylist && !remoteReady,
                   onPress: () => {
                     const playlistId = ensurePlaylist()
-                    if (playlistId)
-                      router.push({
-                        pathname: '/collection',
-                        params: {
-                          kind: 'playlist',
-                          id: playlistId,
-                          view: 'add',
-                        },
-                      })
+                    if (playlistId) usePlaylistStore.getState().toggleFavorite(playlistId)
                   },
                 },
               ]
             : []),
-        ]}
-        trailing={{
-          icon: 'play',
-          label: album ? 'Reproducir álbum' : 'Reproducir playlist',
-          disabled: !hasPlayableTracks,
-          onPress: playAll,
-        }}
-      />
-    ) : (
-      <SongActions {...songActions} />
-    )
+        {
+          icon: 'arrow-down',
+          label: album ? 'Descargar álbum' : 'Descargar playlist',
+          disabled: !hasTracks,
+          onPress: () => setMenu('download'),
+        },
+        ...(playlist
+          ? [
+              addMusicAction,
+            ]
+          : []),
+      ]}
+      trailing={{
+        icon: 'play',
+        label: album ? 'Reproducir álbum' : 'Reproducir playlist',
+        disabled: !hasPlayableTracks,
+        onPress: playAll,
+      }}
+    />
+  ) : (
+    <SongActions {...songActions} />
+  )
 
+  const playlistCoverSize = Math.min(208, safeWidth * 0.6, heroMotion.coverHeight - insets.top - 56)
+  const playlistCoverPosition = {
+    paddingTop: insets.top + 38,
+    paddingBottom: 18,
+  }
   const listHeader = showListHero ? (
     <CollectionHero
       title={title}
       artwork={artwork}
       motion={heroMotion}
-      cover={
-        playlistArtworks ? (
+      titleInput={
+        playlist ? (
+          <CollectionHeroEditableTitle
+            title={playlistEdit?.title ?? title}
+            compact={heroMotion.compact}
+            editing={editingPlaylist}
+            disabled={editBusy}
+            onChangeText={(title) =>
+              setPlaylistEdit(
+                (draft) =>
+                  draft && {
+                    ...draft,
+                    title,
+                  },
+              )
+            }
+          />
+        ) : undefined
+      }
+      coverAction={
+        editingPlaylist ? (
           <View
             className='flex-1 items-center justify-center'
-            style={{
-              paddingTop: insets.top + 38,
-              paddingBottom: 18,
-            }}
+            pointerEvents='box-none'
+            style={playlistCoverPosition}
           >
+            <View
+              pointerEvents='box-none'
+              style={{
+                width: playlistCoverSize,
+                height: playlistCoverSize,
+              }}
+            >
+              <Pressable
+                className='absolute bottom-[12px] right-[12px] w-[44px] h-[44px] rounded-full items-center justify-center'
+                style={GlossyStyles.button}
+                accessibilityRole='button'
+                accessibilityLabel='Cambiar portada'
+                disabled={editBusy}
+                onPress={editPlaylistCover}
+              >
+                <Ionicons name='pencil' size={20} color={Colors.primary} />
+              </Pressable>
+            </View>
+          </View>
+        ) : undefined
+      }
+      cover={
+        playlist ? (
+          <View className='flex-1 items-center justify-center' style={playlistCoverPosition}>
             <CollectionCover
               collectionKey={`${kind}:${id}`}
-              size={Math.min(208, safeWidth * 0.6, heroMotion.coverHeight - insets.top - 56)}
+              size={playlistCoverSize}
+              artwork={customPlaylistArtwork}
               playlistArtworks={playlistArtworks}
             />
           </View>
@@ -825,7 +1117,7 @@ function CollectionContent({
       }
     >
       {collectionSubtitle}
-      {collectionYear}
+      {!editingPlaylist && collectionExtra}
       {artist ? (
         <CollectionActions
           className='mt-[7px]'
@@ -883,12 +1175,19 @@ function CollectionContent({
             motion={heroMotion}
             onBack={goBack}
             options={
-              artistDetail
-                ? undefined
-                : {
-                    label: album ? 'Opciones del álbum' : 'Opciones de la colección',
-                    onPress: () => setMenu('options'),
+              editingPlaylist
+                ? {
+                    label: 'Listo',
+                    icon: 'checkmark',
+                    disabled: editBusy,
+                    onPress: () => void finishPlaylistEdit(),
                   }
+                : artistDetail
+                  ? undefined
+                  : {
+                      label: album ? 'Opciones del álbum' : 'Opciones de la colección',
+                      onPress: () => setMenu('options'),
+                    }
             }
           />
         )}
@@ -944,7 +1243,7 @@ function CollectionContent({
                   <>
                     <CollectionHeroTitle title={title} compact={heroMotion.compact} align='left' />
                     {collectionSubtitle}
-                    {album && (
+                    {collectionExtra && (
                       <Animated.View
                         onLayout={(event) => {
                           yearHeight.value = event.nativeEvent.layout.height + CURVE_METADATA_GAP
@@ -953,7 +1252,7 @@ function CollectionContent({
                         accessibilityElementsHidden={!yearVisible}
                         importantForAccessibility={yearVisible ? 'auto' : 'no-hide-descendants'}
                       >
-                        {collectionYear}
+                        {collectionExtra}
                       </Animated.View>
                     )}
                   </>
@@ -977,7 +1276,22 @@ function CollectionContent({
             )}
           </View>
         )}
-        {layout === 'list' ? (
+        {editingPlaylist ? (
+          <ReorderableTrackList
+            rows={editRows}
+            onMove={moveEditedTrack}
+            onRemove={removeEditedTrack}
+            isCurrent={editTracksCurrent}
+            emptyMessage='Sin canciones'
+            header={listHeader}
+            footer={
+              <View className='px-[22px] pt-[18px] pb-[16px]'>
+                <CollectionSummary tracks={baseTracks} />
+              </View>
+            }
+            collectionScrollOffset={heroMotion.scrollOffset}
+          />
+        ) : layout === 'list' ? (
           <View className='flex-1 relative'>
             <MusicList
               items={tracks}
@@ -1160,13 +1474,7 @@ function CollectionContent({
                 sortPreference={sortPreference}
                 onSelectSort={(criterion) => setCollectionSort(sortKey, criterion)}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
-                onEdit={() => {
-                  if (ensurePlaylist()) setMenu('editPlaylist')
-                }}
-                onFavorite={() => {
-                  const playlistId = ensurePlaylist()
-                  if (playlistId) usePlaylistStore.getState().toggleFavorite(playlistId)
-                }}
+                onEdit={beginPlaylistEdit}
                 onClose={() => setMenu(null)}
               />
             ) : artistSongs ? null : (
@@ -1184,13 +1492,6 @@ function CollectionContent({
           <AddToPlaylistOptions
             tracks={tracks}
             sourcePlaylistId={playlist?.id}
-            onBack={() => setMenu('options')}
-            onClose={() => setMenu(null)}
-          />
-        ) : menu === 'editPlaylist' && playlist ? (
-          <EditPlaylistOptions
-            key={playlist.id}
-            playlist={playlist}
             onBack={() => setMenu('options')}
             onClose={() => setMenu(null)}
           />

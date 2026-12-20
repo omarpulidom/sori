@@ -8,6 +8,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
   type ViewProps,
 } from 'react-native'
@@ -178,10 +179,80 @@ export function CollectionHeroTitle({
   )
 }
 
+export function CollectionHeroEditableTitle({
+  title,
+  compact,
+  editing,
+  disabled,
+  onChangeText,
+}: {
+  title: string
+  compact: boolean
+  editing: boolean
+  disabled: boolean
+  onChangeText: (title: string) => void
+}) {
+  const textStyle = {
+    fontSize: compact ? 26 : 34,
+    lineHeight: compact ? 32 : 41,
+    includeFontPadding: false,
+  }
+  const placeholder = 'Nombre de la playlist'
+
+  return (
+    <View
+      className='self-stretch mb-[8px] pb-[4px] border-b'
+      style={{
+        borderBottomColor: editing ? Colors.border : 'transparent',
+      }}
+    >
+      <View>
+        <Text
+          accessibilityRole='header'
+          accessibilityElementsHidden={editing}
+          importantForAccessibility={editing ? 'no-hide-descendants' : 'auto'}
+          className='font-inter-bold text-primary tracking-[-1px] text-center'
+          style={[
+            textStyle,
+            editing && {
+              opacity: 0,
+            },
+          ]}
+          numberOfLines={compact ? 1 : 2}
+        >
+          {title || placeholder}
+        </Text>
+        {editing && (
+          <TextInput
+            accessibilityLabel={placeholder}
+            className='absolute inset-0 p-0 bg-transparent font-inter-bold text-primary tracking-[-1px] text-center'
+            style={{
+              ...textStyle,
+              textAlignVertical: 'top',
+            }}
+            underlineColorAndroid='transparent'
+            value={title}
+            onChangeText={onChangeText}
+            placeholder={placeholder}
+            placeholderTextColor={Colors.muted}
+            maxLength={100}
+            editable={!disabled}
+            multiline={!compact}
+            returnKeyType='done'
+            submitBehavior='blurAndSubmit'
+          />
+        )}
+      </View>
+    </View>
+  )
+}
+
 export function CollectionHero({
   title,
   artwork,
   cover,
+  coverAction,
+  titleInput,
   motion,
   children,
   sectionHeader,
@@ -189,6 +260,8 @@ export function CollectionHero({
   title: string
   artwork?: ImageSourcePropType
   cover: ReactNode
+  coverAction?: ReactNode
+  titleInput?: ReactNode
   motion: CollectionHeroMotion
   children?: ReactNode
   sectionHeader?: ReactNode
@@ -242,6 +315,17 @@ export function CollectionHero({
           </ArtworkMask>
         </Animated.View>
         <View pointerEvents='none' style={styles.artworkFade} />
+        {coverAction && (
+          <Animated.View
+            pointerEvents='box-none'
+            style={[
+              StyleSheet.absoluteFill,
+              motion.sharpArtworkOpacity,
+            ]}
+          >
+            {coverAction}
+          </Animated.View>
+        )}
       </View>
       <View
         className='self-center w-full max-w-[480px] items-center gap-[5px] px-[20px] pb-[14px]'
@@ -249,7 +333,7 @@ export function CollectionHero({
           marginTop: motion.compact ? -12 : -20,
         }}
       >
-        <CollectionHeroTitle title={title} compact={motion.compact} />
+        {titleInput ?? <CollectionHeroTitle title={title} compact={motion.compact} />}
         {children}
       </View>
       {sectionHeader}
@@ -266,6 +350,8 @@ export function CollectionHeroToolbar({
   onBack: () => void
   options?: {
     label: string
+    icon?: React.ComponentProps<typeof Ionicons>['name']
+    disabled?: boolean
     onPress: () => void
   }
 }) {
@@ -324,9 +410,10 @@ export function CollectionHeroToolbar({
             style={GlossyStyles.translucentButton}
             accessibilityRole='button'
             accessibilityLabel={options.label}
+            disabled={options.disabled}
             onPress={options.onPress}
           >
-            <Ionicons name='ellipsis-horizontal' size={23} color={color} />
+            <Ionicons name={options.icon ?? 'ellipsis-horizontal'} size={23} color={color} />
           </Pressable>
         )}
       </View>

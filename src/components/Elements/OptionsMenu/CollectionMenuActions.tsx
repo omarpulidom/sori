@@ -1,9 +1,11 @@
 import { Directory, Paths } from 'expo-file-system'
+import { useState } from 'react'
 import { Alert, ScrollView, Text, View } from 'react-native'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { MenuAction, MenuDivider } from './OptionsMenu'
+import { PlaylistEditor } from './PlaylistEditor'
 
 export function DownloadUnavailable({ onClose }: { onClose: () => void }) {
   return (
@@ -104,11 +106,37 @@ export function AddToPlaylistOptions({
     (playlist) => playlist.id !== sourcePlaylistId && !playlist.removedFromLibrary,
   )
   const addTracks = usePlaylistStore((state) => state.addTracks)
+  const createPlaylist = usePlaylistStore((state) => state.createPlaylist)
+  const [creating, setCreating] = useState(false)
+  if (creating)
+    return (
+      <PlaylistEditor
+        onBack={() => setCreating(false)}
+        onSave={(details) => {
+          createPlaylist(
+            details,
+            tracks.flatMap((track) =>
+              track.catalogItem
+                ? [
+                    track.catalogItem,
+                  ]
+                : [],
+            ),
+          )
+          onClose()
+        }}
+      />
+    )
 
   return (
     <>
       <MenuAction icon='chevron-back' label='Agregar a playlist' onPress={onBack} />
       <MenuDivider />
+      <MenuAction
+        icon='add-circle-outline'
+        label='Nueva playlist'
+        onPress={() => setCreating(true)}
+      />
       <ScrollView
         style={{
           maxHeight: 250,

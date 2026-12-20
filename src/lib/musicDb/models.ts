@@ -60,6 +60,8 @@ export type MusicPlaylist = {
   updatedAt: number
 }
 
+export type PlaylistDetails = Pick<MusicPlaylist, 'title' | 'description' | 'artworkUri'>
+
 export type AlbumLibraryData = {
   addedAtById: Record<string, number>
   favoriteIds: string[]

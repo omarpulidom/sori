@@ -22,6 +22,7 @@ type ViewPreferences = {
   collectionSorts: Record<string, SortPreference>
   setLibrarySort: (section: SortSection, criterion: SortCriterion) => void
   setCollectionSort: (key: string, criterion: SortCriterion) => void
+  clearCollectionSort: (key: string) => void
   setCollectionLayout: (layout: CollectionLayout) => void
   setArtistSongLayout: (layout: CollectionLayout) => void
   setLibrarySongLayout: (layout: CollectionLayout) => void
@@ -62,6 +63,16 @@ export const useViewPreferences = create<ViewPreferences>()(
             [key]: nextSort(state.collectionSorts[key], criterion),
           },
         })),
+      clearCollectionSort: (key) =>
+        set((state) => {
+          const collectionSorts = {
+            ...state.collectionSorts,
+          }
+          delete collectionSorts[key]
+          return {
+            collectionSorts,
+          }
+        }),
       setCollectionLayout: (layout) =>
         set({
           collectionLayout: layout,

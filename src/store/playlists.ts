@@ -2,15 +2,19 @@ import { create } from 'zustand'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { catalogTrackId, readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
-import type { PlaylistData } from '@/lib/musicDb/models'
+import type { PlaylistData, PlaylistDetails } from '@/lib/musicDb/models'
 import { withMusicPersistence } from '@/lib/musicDb/persistence'
 
 type PlaylistState = PlaylistData & {
   markPlayed: (id: string) => void
+  createPlaylist: (details: PlaylistDetails, songs?: readonly CatalogItem[]) => string
+  updatePlaylist: (id: string, details: PlaylistDetails) => void
+  moveTrack: (id: string, from: number, to: number) => void
   addTracks: (id: string, trackIds: readonly string[], songs?: readonly CatalogItem[]) => void
   addCatalogSongs: (id: string, songs: readonly CatalogItem[]) => void
   saveCatalogPlaylist: (item: CatalogItem, songs: readonly CatalogItem[]) => string
   removeTrack: (id: string, trackId: string) => void
+  removeTrackAt: (id: string, index: number) => void
   toggleFavorite: (id: string) => void
   rename: (id: string, title: string) => void
   removeFromLibrary: (id: string) => void
@@ -20,6 +24,83 @@ export const usePlaylistStore = create<PlaylistState>()(
   withMusicPersistence<PlaylistState, PlaylistData>(
     (set, get) => ({
       playlists: [],
+      createPlaylist: (details, songs = []) => {
+        const title = details.title.trim()
+        if (!title) throw new Error('Escribe un nombre para la playlist.')
+        const now = Date.now()
+        const tracks = songs.filter((song) => song.kind === 'song')
+        getMusicRepository().rememberCatalogItems(tracks)
+        let id = `local:playlist:${now.toString(36)}:${Math.random().toString(36).slice(2)}`
+        while (get().playlists.some((playlist) => playlist.id === id)) id += '0'
+        set((state) => ({
+          playlists: [
+            ...state.playlists,
+            {
+              ...details,
+              title,
+              description: details.description?.trim() || undefined,
+              id,
+              trackIds: [
+                ...new Set(tracks.map(catalogTrackId)),
+              ],
+              addedAt: now,
+              updatedAt: now,
+              lastPlayedAt: 0,
+            },
+          ],
+        }))
+        return id
+      },
+      updatePlaylist: (id, details) => {
+        const title = details.title.trim()
+        if (!title) throw new Error('Escribe un nombre para la playlist.')
+        if (!get().playlists.some((playlist) => playlist.id === id && !playlist.removedFromLibrary))
+          throw new Error('Playlist no disponible.')
+        const description = details.description?.trim() || undefined
+        set((state) => ({
+          playlists: state.playlists.map((playlist) =>
+            playlist.id === id &&
+            (playlist.title !== title ||
+              playlist.description !== description ||
+              playlist.artworkUri !== details.artworkUri)
+              ? {
+                  ...playlist,
+                  ...details,
+                  title,
+                  description,
+                  updatedAt: Date.now(),
+                }
+              : playlist,
+          ),
+        }))
+      },
+      moveTrack: (id, from, to) =>
+        set((state) => ({
+          playlists: state.playlists.map((playlist) => {
+            if (
+              playlist.id !== id ||
+              playlist.removedFromLibrary ||
+              from === to ||
+              !Number.isInteger(from) ||
+              !Number.isInteger(to) ||
+              from < 0 ||
+              to < 0 ||
+              from >= playlist.trackIds.length ||
+              to >= playlist.trackIds.length
+            )
+              return playlist
+            const trackIds = [
+              ...playlist.trackIds,
+            ]
+            const [trackId] = trackIds.splice(from, 1)
+            trackIds.splice(to, 0, trackId)
+            return {
+              ...playlist,
+              trackIds,
+              updatedAt: Date.now(),
+            }
+          }),
+        })),
       addCatalogSongs: (id, songs) =>
         get().addTracks(
           id,
@@ -128,6 +209,22 @@ export const usePlaylistStore = create<PlaylistState>()(
           }),
         }))
       },
+      removeTrackAt: (id, index) =>
+        set((state) => ({
+          playlists: state.playlists.map((playlist) =>
+            playlist.id === id &&
+            !playlist.removedFromLibrary &&
+            Number.isInteger(index) &&
+            index >= 0 &&
+            index < playlist.trackIds.length
+              ? {
+                  ...playlist,
+                  trackIds: playlist.trackIds.filter((_, position) => position !== index),
+                  updatedAt: Date.now(),
+                }
+              : playlist,
+          ),
+        })),
       removeTrack: (id, trackId) =>
         set((state) => ({
           playlists: state.playlists.map((playlist) =>
