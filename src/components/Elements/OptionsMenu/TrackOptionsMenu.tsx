@@ -5,9 +5,8 @@ import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { getPlaylistTracks, type PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
-import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
-import { useTrackLibrary } from '@/store/trackLibrary'
+import { useTrackInLibrary, useTrackLibrary } from '@/store/trackLibrary'
 import {
   AddToPlaylistOptions,
   CollectionQueueActions,
@@ -24,6 +23,7 @@ function TrackOptions({
   track,
   source,
   showFavorite,
+  showAddToLibrary,
   onChoosePlaylist,
   onClose,
   onNavigate,
@@ -31,12 +31,13 @@ function TrackOptions({
   track: PlayerTrack
   source?: TrackMenuSource
   showFavorite: boolean
+  showAddToLibrary: boolean
   onChoosePlaylist: () => void
   onClose: () => void
   onNavigate?: (collection: Collection) => void
 }) {
-  const albumInLibrary = useAlbumLibrary((state) => state.addedAtById[track.albumId] !== undefined)
-  const inLibrary = useTrackLibrary((state) => state.membershipById[track.id] ?? albumInLibrary)
+  const inLibrary = useTrackInLibrary(track.id, track.albumId)
+  const canAddToLibrary = showAddToLibrary && !inLibrary
   const favorite = useTrackLibrary((state) => state.favoriteIds.includes(track.id))
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   const setMembership = useTrackLibrary((state) => state.setMembership)
@@ -84,7 +85,7 @@ function TrackOptions({
 
   return (
     <>
-      {(showFavorite || !inLibrary) && (
+      {(showFavorite || canAddToLibrary) && (
         <View className='flex-row'>
           {showFavorite && (
             <MenuAction
@@ -94,7 +95,7 @@ function TrackOptions({
               onPress={() => toggleFavorite(track.id, track.catalogItem)}
             />
           )}
-          {!inLibrary && (
+          {canAddToLibrary && (
             <MenuAction
               compact
               icon='add-circle-outline'
@@ -179,12 +180,14 @@ export function TrackOptionsMenu({
   track,
   source,
   showFavorite = true,
+  showAddToLibrary = true,
   onClose,
   onNavigate,
 }: {
   track?: PlayerTrack
   source?: TrackMenuSource
   showFavorite?: boolean
+  showAddToLibrary?: boolean
   onClose: () => void
   onNavigate?: (collection: Collection) => void
 }) {
@@ -231,6 +234,7 @@ export function TrackOptionsMenu({
               track={track}
               source={source}
               showFavorite={showFavorite}
+              showAddToLibrary={showAddToLibrary}
               onChoosePlaylist={() => setChoosingPlaylist(true)}
               onClose={onClose}
               onNavigate={onNavigate}

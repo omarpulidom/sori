@@ -140,6 +140,15 @@ export class MusicRepository {
     return this.catalog.readAlbumTracks(id)
   }
 
+  isTrackInSavedAlbum(trackId: string): boolean {
+    return !!this.db.getFirstSync(
+      `SELECT 1 FROM album_tracks
+       JOIN saved_albums ON saved_albums.album_id = album_tracks.album_id
+       WHERE album_tracks.track_id = ? AND saved_albums.added_at IS NOT NULL LIMIT 1`,
+      trackId,
+    )
+  }
+
   rememberAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
     this.db.withTransactionSync(() => this.catalog.putAlbum(item, tracks))
   }

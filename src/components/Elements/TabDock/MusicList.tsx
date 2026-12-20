@@ -37,7 +37,7 @@ import {
 } from '@/components/Elements/TrackRowDetails'
 import { getAlbumTracks, type PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
-import { useTrackLibrary } from '@/store/trackLibrary'
+import { useTrackInLibrary, useTrackLibrary } from '@/store/trackLibrary'
 import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
 
@@ -50,6 +50,8 @@ export type MusicItem = VinylAlbum | PlayerTrack | MusicListCollection
 const COLLECTION_LIST_INSET = TRACK_ROW_INSET
 
 const trackActionColor = '#858d9a'
+// The add glyph is narrower than the heart at the same font size.
+const trackAddIconSize = 30
 const heartOutlineStyle = {
   textShadowColor: trackActionColor,
   textShadowOffset: {
@@ -106,6 +108,11 @@ const MusicRow = memo(function MusicRow({
 }) {
   const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
+  const inLibrary = useTrackInLibrary(
+    !isAlbum && added === undefined ? item.id : undefined,
+    !isAlbum && added === undefined ? item.albumId : undefined,
+  )
+  const setMembership = useTrackLibrary((state) => state.setMembership)
   const favorite = useTrackLibrary((state) => !isAlbum && state.favoriteIds.includes(item.id))
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   return (
@@ -192,10 +199,17 @@ const MusicRow = memo(function MusicRow({
               <Pressable
                 className='w-[36px] h-[44px] items-center justify-center'
                 accessibilityRole='button'
-                accessibilityLabel={`Descargar ${item.title}`}
-                onPress={onDownload}
+                accessibilityLabel={`${inLibrary ? 'Descargar' : 'Agregar a biblioteca'} ${item.title}`}
+                onPress={() => {
+                  if (inLibrary) onDownload()
+                  else setMembership(item.id, true, item.catalogItem)
+                }}
               >
-                <Ionicons name='arrow-down' size={23} color={trackActionColor} />
+                <Ionicons
+                  name={inLibrary ? 'arrow-down' : 'add'}
+                  size={inLibrary ? 23 : trackAddIconSize}
+                  color={trackActionColor}
+                />
               </Pressable>
               <Pressable
                 className='w-[36px] h-[44px] items-center justify-center'
@@ -508,6 +522,7 @@ export function MusicList({
         track={menuItem && isTrack(menuItem) ? menuItem : undefined}
         source={collection?.trackMenuSource}
         showFavorite={false}
+        showAddToLibrary={false}
         onClose={() => setMenuSelection(null)}
       />
       <OptionsMenu visible={downloadVisible} onClose={() => setDownloadVisible(false)}>

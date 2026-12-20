@@ -1,8 +1,10 @@
+import { useMemo } from 'react'
 import { create } from 'zustand'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { TrackLibraryData } from '@/lib/musicDb/models'
 import { withMusicPersistence } from '@/lib/musicDb/persistence'
+import { useAlbumLibrary } from '@/store/albumLibrary'
 
 type TrackLibrary = TrackLibraryData & {
   setMembership: (id: string, inLibrary: boolean, item?: CatalogItem) => void
@@ -56,3 +58,22 @@ export const useTrackLibrary = create<TrackLibrary>()(
     },
   ),
 )
+
+export function useTrackInLibrary(trackId?: string, albumId?: string) {
+  const membership = useTrackLibrary((state) =>
+    trackId ? state.membershipById[trackId] : undefined,
+  )
+  const albums = useAlbumLibrary((state) => state.addedAtById)
+
+  return useMemo(() => {
+    if (!trackId) return false
+    if (membership !== undefined) return membership
+    if (albumId && albums[albumId] !== undefined) return true
+    return Object.keys(albums).length > 0 && getMusicRepository().isTrackInSavedAlbum(trackId)
+  }, [
+    trackId,
+    albumId,
+    membership,
+    albums,
+  ])
+}

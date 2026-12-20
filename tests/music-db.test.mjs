@@ -438,8 +438,10 @@ test('production library and playlist actions retain dates, edits and manual ord
       shared,
     ])
     useAlbumLibrary.getState().addAlbum(secondAlbum.id, secondAlbum)
+    expect(repository.isTrackInSavedAlbum(sharedId)).toBe(true)
     dates.mockReturnValue(2000)
     useTrackLibrary.getState().setMembership(standaloneId, true, standalone)
+    expect(repository.isTrackInSavedAlbum(standaloneId)).toBe(false)
     dates.mockReturnValue(2500)
     useTrackLibrary.getState().setMembership(standaloneId, true, standalone)
     expect(useTrackLibrary.getState().addedAtById[standaloneId]).toBe(2000)
