@@ -9,12 +9,6 @@ import type {
 } from './Catalog.Schemas'
 import { CatalogService } from './Catalog.Service'
 
-const catalogCache = {
-  staleTime: 5 * 60 * 1000,
-  gcTime: 24 * 60 * 60 * 1000,
-  retry: 1,
-}
-
 function nextCursor(
   page: CatalogPage,
   _pages: CatalogPage[],
@@ -59,7 +53,6 @@ export class CatalogHooks {
       queryKey: CatalogHooks.KEYS.search(term, kind),
       queryFn: ({ signal }) => CatalogService.search(term, kind, signal),
       enabled: term.length > 0,
-      ...catalogCache,
     })
   }
 
@@ -77,7 +70,6 @@ export class CatalogHooks {
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
       enabled: !!term,
-      ...catalogCache,
     })
   }
 
@@ -96,7 +88,6 @@ export class CatalogHooks {
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
       enabled: item !== null,
-      ...catalogCache,
     })
   }
 
@@ -121,7 +112,6 @@ export class CatalogHooks {
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
       enabled: false,
-      ...catalogCache,
     })
   }
 
@@ -139,8 +129,6 @@ export class CatalogHooks {
         audience.artistNames.length ||
         audience.albumIds.length
       ),
-      ...catalogCache,
-      staleTime: 30 * 60 * 1000,
     })
   }
 
@@ -152,7 +140,6 @@ export class CatalogHooks {
         return CatalogService.detail(item, signal)
       },
       enabled: item !== null,
-      ...catalogCache,
     })
   }
 }

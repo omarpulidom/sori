@@ -1,11 +1,8 @@
-import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
-import { isCancelledError, MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
-import { persistQueryClient } from '@tanstack/react-query-persist-client'
+import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { clientStorage } from './mmkv'
 
-const clientPersister = createSyncStoragePersister({
-  storage: clientStorage,
-})
+// Remove the previous persisted query snapshot. New results live only in memory.
+clientStorage.removeItem('REACT_QUERY_OFFLINE_CACHE')
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -17,6 +14,8 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 1,
+      staleTime: Infinity,
+      gcTime: Infinity,
     },
   },
 })
@@ -25,16 +24,6 @@ function LogErrors(e: Error) {
   console.log('ERROR ---------------___>', e.message)
   console.error(e)
 }
-
-persistQueryClient({
-  queryClient,
-  persister: clientPersister,
-  dehydrateOptions: {
-    shouldDehydrateQuery: (query) =>
-      query.state.status === 'success' && query.state.fetchStatus === 'idle',
-    shouldRedactErrors: (error) => !isCancelledError(error),
-  },
-})
 
 function WARNING_CLEAR_QUERY_CLIENT() {
   queryClient.clear()

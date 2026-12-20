@@ -93,6 +93,7 @@ export class MusicRepository {
   constructor(private readonly db: MusicDatabase) {
     initializeMusicSchema(db)
     this.catalog = new CatalogRepository(db)
+    db.withTransactionSync(() => this.catalog.repairAlbumMetadata())
   }
 
   readArtist(id: string) {
@@ -157,6 +158,39 @@ export class MusicRepository {
     this.db.withTransactionSync(() => {
       for (const item of items) this.catalog.put(item)
     })
+  }
+
+  readLibraryArtworkUris(): string[] {
+    return this.db
+      .getAllSync<{
+        artwork_uri: string
+      }>(
+        `WITH library_tracks AS (
+         SELECT track_id FROM saved_tracks WHERE membership = 1 OR favorite_position IS NOT NULL
+         UNION
+         SELECT album_tracks.track_id FROM album_tracks
+         JOIN saved_albums ON saved_albums.album_id = album_tracks.album_id
+         LEFT JOIN saved_tracks ON saved_tracks.track_id = album_tracks.track_id
+         WHERE (saved_albums.added_at IS NOT NULL OR saved_albums.favorite_position IS NOT NULL)
+           AND COALESCE(saved_tracks.membership, 1) = 1
+         UNION
+         SELECT playlist_entries.track_id FROM playlist_entries
+         JOIN playlists ON playlists.id = playlist_entries.playlist_id
+         WHERE COALESCE(playlists.removed_from_library, 0) = 0
+       )
+       SELECT artwork_uri FROM albums JOIN saved_albums ON saved_albums.album_id = albums.id
+       WHERE artwork_uri IS NOT NULL
+       UNION
+       SELECT artwork_uri FROM artists JOIN saved_artists ON saved_artists.artist_id = artists.id
+       WHERE artwork_uri IS NOT NULL
+       UNION
+       SELECT artwork_uri FROM tracks JOIN library_tracks ON library_tracks.track_id = tracks.id
+       WHERE artwork_uri IS NOT NULL
+       UNION
+       SELECT artwork_uri FROM playlists
+       WHERE artwork_uri IS NOT NULL AND COALESCE(removed_from_library, 0) = 0`,
+      )
+      .map((row) => row.artwork_uri)
   }
 
   readAlbumLibrary(): AlbumLibraryData {

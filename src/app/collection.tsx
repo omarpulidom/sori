@@ -7,7 +7,7 @@ import {
   useLocalSearchParams,
   usePreventRemove,
 } from 'expo-router'
-import { type ReactElement, useCallback, useMemo, useState } from 'react'
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Keyboard,
@@ -76,6 +76,7 @@ import { CurveArtworkBackdrop } from '@/components/Elements/TrackWheel/CurveArtw
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { refreshLibraryArtwork } from '@/lib/artworkCache'
 import {
   catalogAlbum,
   catalogTrack,
@@ -157,6 +158,26 @@ export default function CollectionScreen() {
 
 function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: string }) {
   const detail = CatalogHooks.useDetail(item)
+  const albumSaved = useAlbumLibrary(
+    (state) =>
+      item.kind === 'album' &&
+      (state.addedAtById[item.id] !== undefined || state.favoriteIds.includes(item.id)),
+  )
+  const artistSaved = useArtistLibrary(
+    (state) =>
+      item.kind === 'artist' &&
+      (state.addedAtById[item.id] !== undefined || state.favoriteIds.includes(item.id)),
+  )
+  const resolvedItem = detail.data?.item
+  useEffect(() => {
+    if (!resolvedItem || (!albumSaved && !artistSaved)) return
+    getMusicRepository().rememberCatalogItem(resolvedItem)
+    refreshLibraryArtwork()
+  }, [
+    resolvedItem,
+    albumSaved,
+    artistSaved,
+  ])
   const songs = CatalogHooks.useArtistSongs(
     item.kind === 'artist' && view === 'songs' ? item : null,
   )

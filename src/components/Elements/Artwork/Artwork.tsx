@@ -1,5 +1,5 @@
 import { Image as ExpoImage, type ImageProps } from 'expo-image'
-import { type ComponentProps, memo } from 'react'
+import { type ComponentProps, memo, useEffect, useState } from 'react'
 import {
   Image,
   type ImageSourcePropType,
@@ -7,6 +7,8 @@ import {
   StyleSheet,
   View,
 } from 'react-native'
+
+import { cacheArtwork, discardArtwork, getCachedArtwork, isRemoteArtwork } from '@/lib/artworkCache'
 
 const pendingPrefetches = new Map<string, Promise<boolean>>()
 
@@ -22,9 +24,10 @@ export function preloadArtworkSource(source: ImageSourcePropType) {
         ? (source as ImageURISource[])[0]?.uri
         : (source as ImageURISource).uri
   if (!uri) return Promise.resolve(false)
+  if (isRemoteArtwork(uri)) return cacheArtwork(uri).then(Boolean)
   const pending = pendingPrefetches.get(uri)
   if (pending) return pending
-  const request = ExpoImage.prefetch(uri, 'memory-disk')
+  const request = ExpoImage.prefetch(uri, 'memory')
     .catch(() => false)
     .finally(() => pendingPrefetches.delete(uri))
   pendingPrefetches.set(uri, request)
@@ -38,6 +41,54 @@ function nativeSource(source: ImageSourcePropType): ImageProps['source'] {
         ...(source as readonly ImageURISource[]),
       ]
     : (source as ImageURISource)
+}
+
+function useArtworkSource(source: ImageSourcePropType) {
+  const uri =
+    typeof source === 'number' || Array.isArray(source) ? undefined : (source as ImageURISource).uri
+  const remote = isRemoteArtwork(uri) ? uri : undefined
+  const [result, setResult] = useState<{
+    remote: string
+    local?: string
+  }>()
+  const cached = remote ? getCachedArtwork(remote) : undefined
+  useEffect(() => {
+    if (!remote) return
+    let mounted = true
+    void cacheArtwork(remote).then((local) => {
+      if (mounted)
+        setResult({
+          remote,
+          local,
+        })
+    })
+    return () => {
+      mounted = false
+    }
+  }, [
+    remote,
+  ])
+
+  if (!remote)
+    return {
+      display: nativeSource(source),
+    }
+  const local = cached ?? (result?.remote === remote ? result.local : undefined)
+  if (local)
+    return {
+      display: {
+        uri: local,
+      },
+      onError: () => {
+        discardArtwork(remote, local)
+        setResult({
+          remote,
+        })
+      },
+    }
+  return {
+    display: result?.remote === remote ? nativeSource(source) : undefined,
+  }
 }
 
 type ArtworkProps = {
@@ -63,6 +114,7 @@ export const Artwork = memo(function Artwork({
   transition = 0,
   onLoad,
 }: ArtworkProps) {
+  const { display, onError } = useArtworkSource(source)
   return (
     <View
       ref={ref}
@@ -74,7 +126,7 @@ export const Artwork = memo(function Artwork({
       ]}
     >
       <ExpoImage
-        source={nativeSource(source)}
+        source={display}
         recyclingKey={
           transition
             ? undefined
@@ -84,7 +136,8 @@ export const Artwork = memo(function Artwork({
         }
         contentFit={resizeMode === 'stretch' ? 'fill' : resizeMode}
         blurRadius={blurRadius}
-        cachePolicy='memory-disk'
+        cachePolicy='memory'
+        onError={onError}
         allowDownscaling
         enforceEarlyResizing={size !== undefined}
         transition={transition}

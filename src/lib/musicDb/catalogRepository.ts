@@ -177,6 +177,41 @@ export class CatalogRepository {
       .map((row) => CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
   }
 
+  repairAlbumMetadata() {
+    const albums = this.db.getAllSync<{
+      id: string
+      catalog_json: string
+    }>(
+      `SELECT id, catalog_json FROM albums
+       WHERE catalog_json IS NOT NULL AND (artwork_uri IS NULL OR artist IS NULL)`,
+    )
+    for (const album of albums) {
+      const track = this.db.getFirstSync<{
+        catalog_json: string
+      }>(
+        `SELECT catalog_json FROM tracks WHERE album_id = ?
+         AND catalog_json IS NOT NULL AND (artwork_uri IS NOT NULL OR artist IS NOT NULL)
+         ORDER BY artwork_uri IS NULL, artist IS NULL LIMIT 1`,
+        album.id,
+      )
+      if (track) this.completeAlbum(CatalogItemSchema.parse(JSON.parse(track.catalog_json)))
+    }
+  }
+
+  private completeAlbum(track: CatalogItem) {
+    if (!track.album) return
+    const existing = this.get('album', track.album.id)
+    if (existing?.artworkUri && existing.subtitle) return
+    this.put({
+      provider: 'youtube-music',
+      kind: 'album',
+      id: track.album.id,
+      title: existing?.title ?? track.album.title,
+      artworkUri: existing?.artworkUri ?? track.artworkUri,
+      subtitle: existing?.subtitle ?? track.subtitle,
+    })
+  }
+
   putAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
     if (item.kind !== 'album') throw new Error('Selecciona un álbum')
     this.put(item)
@@ -252,13 +287,7 @@ export class CatalogRepository {
         break
       case 'song': {
         const trackId = musicTrackId(id)
-        if (album && !this.get('album', album.id))
-          this.put({
-            provider: 'youtube-music',
-            kind: 'album',
-            id: album.id,
-            title: album.title,
-          })
+        this.completeAlbum(merged)
         this.ensureTrack(trackId)
         this.db.runSync(
           'UPDATE tracks SET title = ?, artist = ?, album_id = ?, duration_ms = ?, artwork_uri = ?, catalog_json = ? WHERE id = ?',

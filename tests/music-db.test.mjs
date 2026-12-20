@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStore } from 'zustand/vanilla'
+import { fullArtworkUri } from '../src/lib/artworkUrl'
 import { withMusicPersistence } from '../src/lib/musicDb/persistence'
 import { MusicRepository } from '../src/lib/musicDb/repository'
 import { sortSongs } from '../src/lib/musicSorting'
@@ -352,6 +353,63 @@ test('incomplete later metadata retains available metadata', () => {
     title: remoteTrack.title,
   })
   expect(repository.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
+})
+
+test('album metadata is filled from a played song and library artwork is retained', () => {
+  const { repository, db, adapter } = connect()
+  repository.rememberCatalogItem(remoteTrack)
+  expect(repository.getCatalogItem('album', remoteAlbum.id).artworkUri).toBe(remoteTrack.artworkUri)
+  expect(repository.getCatalogItem('album', remoteAlbum.id).subtitle).toBe(remoteTrack.subtitle)
+
+  // Existing installs may already have an album with only its title.
+  const incomplete = {
+    provider: 'youtube-music',
+    kind: 'album',
+    id: remoteAlbum.id,
+    title: remoteAlbum.title,
+  }
+  db.query(
+    'UPDATE albums SET artwork_uri = NULL, artist = NULL, catalog_json = ? WHERE id = ?',
+  ).run(JSON.stringify(incomplete), remoteAlbum.id)
+  const reopened = new MusicRepository(adapter)
+  expect(reopened.getCatalogItem('album', remoteAlbum.id).artworkUri).toBe(remoteTrack.artworkUri)
+
+  expect(reopened.readLibraryArtworkUris()).toEqual([])
+  reopened.writeAlbumLibrary({
+    addedAtById: {
+      [remoteAlbum.id]: 1,
+    },
+    favoriteIds: [],
+  })
+  expect(reopened.readLibraryArtworkUris()).toEqual([
+    remoteTrack.artworkUri,
+  ])
+  reopened.writeAlbumLibrary({
+    addedAtById: {},
+    favoriteIds: [],
+  })
+  reopened.writeTrackLibrary({
+    addedAtById: {},
+    membershipById: {},
+    favoriteIds: [
+      remoteTrackId,
+    ],
+  })
+  expect(reopened.readLibraryArtworkUris()).toEqual([
+    remoteTrack.artworkUri,
+  ])
+})
+
+test('Google Music artwork requests reuse full resolution with their original aspect ratio', () => {
+  expect(fullArtworkUri('https://lh3.googleusercontent.com/cover=w60-h60-l90-rj')).toBe(
+    'https://lh3.googleusercontent.com/cover=w1024-h1024-l90-rj',
+  )
+  expect(fullArtworkUri('https://lh3.googleusercontent.com/cover=w300-h100-rj')).toBe(
+    'https://lh3.googleusercontent.com/cover=w1024-h341-rj',
+  )
+  expect(fullArtworkUri('https://example.com/cover=w60-h60')).toBe(
+    'https://example.com/cover=w60-h60',
+  )
 })
 
 test('Zustand publishes changes only after the database write succeeds', () => {
