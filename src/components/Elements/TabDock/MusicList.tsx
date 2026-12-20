@@ -41,11 +41,11 @@ import { useTrackLibrary } from '@/store/trackLibrary'
 import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
 
-type MusicListArtist = VinylAlbum & {
-  collectionKind: 'artist'
+type MusicListCollection = VinylAlbum & {
+  collectionKind: 'artist' | 'playlist'
 }
 
-export type MusicItem = VinylAlbum | PlayerTrack | MusicListArtist
+export type MusicItem = VinylAlbum | PlayerTrack | MusicListCollection
 
 const COLLECTION_LIST_INSET = TRACK_ROW_INSET
 
@@ -482,6 +482,7 @@ export function MusicList({
       />
       <MusicItemMenu
         item={menuItem && !isTrack(menuItem) ? menuItem : undefined}
+        kind={menuItem ? itemCollection(menuItem).kind : undefined}
         actionLabel={
           menuItem && itemCollection(menuItem).kind === 'artist'
             ? 'Ir al artista'

@@ -1,19 +1,71 @@
 import { Ionicons } from '@expo/vector-icons'
 import type { ComponentProps } from 'react'
 import { Text } from 'react-native'
-import { MenuAction, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { useAlbumLibrary } from '@/store/albumLibrary'
+import { useArtistLibrary } from '@/store/artistLibrary'
+
+function CollectionLibraryActions({
+  item,
+  kind,
+}: {
+  item: {
+    id: string
+    catalogItem?: CatalogItem
+  }
+  kind?: 'artist' | 'album' | 'playlist'
+}) {
+  const albumFavorite = useAlbumLibrary((state) => state.favoriteIds.includes(item.id))
+  const artistFavorite = useArtistLibrary((state) => state.favoriteIds.includes(item.id))
+  const artistSaved = useArtistLibrary((state) => state.addedAtById[item.id] !== undefined)
+  const toggleAlbumFavorite = useAlbumLibrary((state) => state.toggleFavorite)
+  const toggleArtistFavorite = useArtistLibrary((state) => state.toggleFavorite)
+  const addArtist = useArtistLibrary((state) => state.addArtist)
+  const removeArtist = useArtistLibrary((state) => state.removeArtist)
+  if (!kind || kind === 'playlist') return null
+  const favorite = kind === 'album' ? albumFavorite : artistFavorite
+
+  return (
+    <>
+      <MenuDivider />
+      <MenuAction
+        icon={favorite ? 'heart' : 'heart-outline'}
+        label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+        onPress={() => {
+          if (kind === 'album') toggleAlbumFavorite(item.id, item.catalogItem)
+          else toggleArtistFavorite(item.id, item.catalogItem)
+        }}
+      />
+      {kind === 'artist' && (
+        <MenuAction
+          icon={artistSaved ? 'trash-outline' : 'add-circle-outline'}
+          destructive={artistSaved}
+          label={artistSaved ? 'Eliminar de la biblioteca' : 'Agregar a biblioteca'}
+          onPress={() =>
+            artistSaved ? removeArtist(item.id) : addArtist(item.id, item.catalogItem)
+          }
+        />
+      )}
+    </>
+  )
+}
 
 export function MusicItemMenu({
   item,
+  kind,
   actionLabel,
   icon,
   onSelect,
   onClose,
 }: {
   item?: {
+    id: string
     title: string
     artist: string
+    catalogItem?: CatalogItem
   }
+  kind?: 'artist' | 'album' | 'playlist'
   actionLabel: string
   icon: ComponentProps<typeof Ionicons>['name']
   onSelect: () => void
@@ -36,6 +88,7 @@ export function MusicItemMenu({
             {item.artist}
           </Text>
           <MenuAction icon={icon} label={actionLabel} onPress={onSelect} />
+          <CollectionLibraryActions item={item} kind={kind} />
         </>
       )}
     </OptionsMenu>
