@@ -1,0 +1,449 @@
+import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
+import { CatalogRepository } from './catalogRepository'
+import type {
+  AlbumLibraryData,
+  ArtistLibraryData,
+  MusicPlaylist,
+  PlaylistData,
+  PlaylistEntry,
+  SearchHistoryData,
+  TrackLibraryData,
+} from './models'
+import { initializeMusicSchema, type MusicDatabase } from './schema'
+
+const PLAYLIST_PREFIX = 'youtube-music:playlist:'
+
+type SavedRow = {
+  id: string
+  value: number | null
+  favorite_position: number | null
+}
+type SavedTable = 'saved_albums' | 'saved_tracks' | 'saved_artists'
+
+const savedColumns = {
+  saved_albums: {
+    id: 'album_id',
+    value: 'added_at',
+  },
+  saved_tracks: {
+    id: 'track_id',
+    value: 'membership',
+  },
+  saved_artists: {
+    id: 'artist_id',
+    value: 'added_at',
+  },
+} as const
+
+function savedRows(
+  values: Partial<Record<string, number | boolean>>,
+  favorites: readonly string[],
+) {
+  const rows = new Map<string, SavedRow>()
+  for (const [id, value] of Object.entries(values)) {
+    if (value !== undefined)
+      rows.set(id, {
+        id,
+        value: Number(value),
+        favorite_position: null,
+      })
+  }
+  for (const [position, id] of favorites.entries()) {
+    const existing = rows.get(id)
+    if (existing?.favorite_position != null) continue
+    rows.set(id, {
+      id,
+      value: existing?.value ?? null,
+      favorite_position: position,
+    })
+  }
+  return rows
+}
+
+function favoriteIds(rows: SavedRow[]) {
+  return rows
+    .filter((row) => row.favorite_position !== null)
+    .sort((a, b) => (a.favorite_position ?? 0) - (b.favorite_position ?? 0))
+    .map((row) => row.id)
+}
+
+function optionalBool(value: number | null) {
+  return value === null ? undefined : value === 1
+}
+
+type PlaylistRow = {
+  id: string
+  title: string
+  description: string | null
+  artwork_uri: string | null
+  added_at: number
+  updated_at: number
+  last_played_at: number
+  is_favorite: number | null
+  removed_from_library: number | null
+}
+
+type EntryRow = {
+  playlist_id: string
+  track_id: string
+}
+
+export class MusicRepository {
+  private readonly catalog: CatalogRepository
+
+  constructor(private readonly db: MusicDatabase) {
+    initializeMusicSchema(db)
+    this.catalog = new CatalogRepository(db)
+  }
+
+  readArtist(id: string) {
+    return this.catalog.readArtist(id)
+  }
+
+  readAlbum(id: string) {
+    return this.catalog.readAlbum(id)
+  }
+
+  readTrack(id: string) {
+    return this.catalog.readTrack(id)
+  }
+
+  readPlaylistEntries(id: string): PlaylistEntry[] {
+    return this.db
+      .getAllSync<{
+        id: number
+        position: number
+        track_id: string
+      }>(
+        'SELECT id, position, track_id FROM playlist_entries WHERE playlist_id = ? ORDER BY position',
+        id,
+      )
+      .map((row) => ({
+        id: row.id,
+        position: row.position,
+        trackId: row.track_id,
+      }))
+  }
+
+  getCatalogItem(kind: CatalogKind, id: string) {
+    return this.catalog.get(kind, id)
+  }
+
+  rememberCatalogItem(item: CatalogItem) {
+    this.db.withTransactionSync(() => this.catalog.put(item))
+  }
+
+  readCatalogItems(kind: CatalogKind) {
+    return this.catalog.readItems(kind)
+  }
+
+  readAlbumCatalogTracks(id: string) {
+    return this.catalog.readAlbumTracks(id)
+  }
+
+  rememberAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
+    this.db.withTransactionSync(() => this.catalog.putAlbum(item, tracks))
+  }
+
+  rememberCatalogItems(items: readonly CatalogItem[]) {
+    this.db.withTransactionSync(() => {
+      for (const item of items) this.catalog.put(item)
+    })
+  }
+
+  readAlbumLibrary(): AlbumLibraryData {
+    const rows = this.readSaved('saved_albums')
+    return {
+      addedAtById: Object.fromEntries(
+        rows.flatMap((row) =>
+          row.value === null
+            ? []
+            : [
+                [
+                  row.id,
+                  row.value,
+                ],
+              ],
+        ),
+      ),
+      favoriteIds: favoriteIds(rows),
+    }
+  }
+
+  writeAlbumLibrary(next: AlbumLibraryData) {
+    this.db.withTransactionSync(() => {
+      this.syncSaved('saved_albums', savedRows(next.addedAtById, next.favoriteIds))
+    })
+  }
+
+  readTrackLibrary(): TrackLibraryData {
+    const rows = this.readSaved('saved_tracks')
+    return {
+      membershipById: Object.fromEntries(
+        rows.flatMap((row) =>
+          row.value === null
+            ? []
+            : [
+                [
+                  row.id,
+                  row.value === 1,
+                ],
+              ],
+        ),
+      ),
+      favoriteIds: favoriteIds(rows),
+    }
+  }
+
+  writeTrackLibrary(next: TrackLibraryData) {
+    this.db.withTransactionSync(() => {
+      this.syncSaved('saved_tracks', savedRows(next.membershipById, next.favoriteIds))
+    })
+  }
+
+  readArtistLibrary(): ArtistLibraryData {
+    const rows = this.readSaved('saved_artists')
+    return {
+      addedAtById: Object.fromEntries(
+        rows.flatMap((row) =>
+          row.value === null
+            ? []
+            : [
+                [
+                  row.id,
+                  row.value,
+                ],
+              ],
+        ),
+      ),
+      favoriteIds: favoriteIds(rows),
+    }
+  }
+
+  writeArtistLibrary(next: ArtistLibraryData) {
+    this.db.withTransactionSync(() => {
+      this.syncSaved('saved_artists', savedRows(next.addedAtById, next.favoriteIds))
+    })
+  }
+
+  private readSaved(table: SavedTable) {
+    const { id, value } = savedColumns[table]
+    return this.db.getAllSync<SavedRow>(
+      `SELECT ${id} AS id, ${value} AS value, favorite_position FROM ${table}`,
+    )
+  }
+
+  private syncSaved(table: SavedTable, next: Map<string, SavedRow>) {
+    const { id, value } = savedColumns[table]
+    const previous = new Map(
+      this.readSaved(table).map((row) => [
+        row.id,
+        row,
+      ]),
+    )
+    for (const key of previous.keys()) {
+      if (!next.has(key)) this.db.runSync(`DELETE FROM ${table} WHERE ${id} = ?`, key)
+    }
+    for (const row of next.values()) {
+      const old = previous.get(row.id)
+      if (old && old.value === row.value && old.favorite_position === row.favorite_position)
+        continue
+      if (table === 'saved_albums') this.catalog.ensureAlbum(row.id)
+      else if (table === 'saved_tracks') this.catalog.ensureTrack(row.id)
+      else this.catalog.ensureArtist(row.id)
+      this.db.runSync(
+        `INSERT INTO ${table} (${id}, ${value}, favorite_position) VALUES (?, ?, ?)
+         ON CONFLICT(${id}) DO UPDATE SET ${value} = excluded.${value}, favorite_position = excluded.favorite_position`,
+        row.id,
+        row.value,
+        row.favorite_position,
+      )
+    }
+  }
+
+  readPlaylists(): PlaylistData {
+    const rows = this.db.getAllSync<PlaylistRow>('SELECT * FROM playlists ORDER BY position')
+    const entries = this.db.getAllSync<EntryRow>(
+      'SELECT playlist_id, track_id FROM playlist_entries ORDER BY playlist_id, position',
+    )
+    const entriesByPlaylist = new Map<string, string[]>()
+    for (const entry of entries) {
+      const list = entriesByPlaylist.get(entry.playlist_id) ?? []
+      list.push(entry.track_id)
+      entriesByPlaylist.set(entry.playlist_id, list)
+    }
+    return {
+      playlists: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        description: row.description ?? undefined,
+        artworkUri: row.artwork_uri ?? undefined,
+        trackIds: entriesByPlaylist.get(row.id) ?? [],
+        isFavorite: optionalBool(row.is_favorite),
+        removedFromLibrary: optionalBool(row.removed_from_library),
+        addedAt: row.added_at,
+        updatedAt: row.updated_at,
+        lastPlayedAt: row.last_played_at,
+      })),
+    }
+  }
+
+  writePlaylists(next: PlaylistData, previous: PlaylistData) {
+    this.db.withTransactionSync(() => this.syncPlaylists(next, previous))
+  }
+
+  private syncPlaylists(
+    next: PlaylistData,
+    previous: PlaylistData = {
+      playlists: [],
+    },
+  ) {
+    const old = new Map(
+      previous.playlists.map((playlist, position) => [
+        playlist.id,
+        {
+          playlist,
+          position,
+        },
+      ]),
+    )
+    const currentIds = new Set(next.playlists.map((playlist) => playlist.id))
+    for (const id of old.keys()) {
+      if (!currentIds.has(id)) this.db.runSync('DELETE FROM playlists WHERE id = ?', id)
+    }
+    for (const [position, playlist] of next.playlists.entries()) {
+      const last = old.get(playlist.id)
+      if (last?.playlist === playlist && last.position === position) continue
+      const catalogId = playlist.id.startsWith(PLAYLIST_PREFIX)
+        ? playlist.id.slice(PLAYLIST_PREFIX.length)
+        : null
+      if (catalogId)
+        this.db.runSync(
+          'INSERT OR IGNORE INTO catalog_playlists (id, title) VALUES (?, ?)',
+          catalogId,
+          playlist.title,
+        )
+      this.db.runSync(
+        `INSERT INTO playlists (
+          id, title, description, artwork_uri, source_catalog_id, is_favorite, removed_from_library, added_at, updated_at, last_played_at,
+          position
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, artwork_uri = excluded.artwork_uri, source_catalog_id = excluded.source_catalog_id,
+          is_favorite = excluded.is_favorite, removed_from_library = excluded.removed_from_library,
+          added_at = excluded.added_at, updated_at = excluded.updated_at, last_played_at = excluded.last_played_at,
+          position = excluded.position`,
+        playlist.id,
+        playlist.title,
+        playlist.description ?? null,
+        playlist.artworkUri ?? null,
+        catalogId,
+        playlist.isFavorite === undefined ? null : Number(playlist.isFavorite),
+        playlist.removedFromLibrary === undefined ? null : Number(playlist.removedFromLibrary),
+        playlist.addedAt,
+        playlist.updatedAt,
+        playlist.lastPlayedAt,
+        position,
+      )
+      const lastPlaylist = last?.playlist
+      if (!lastPlaylist || lastPlaylist.trackIds !== playlist.trackIds)
+        this.syncPlaylistEntries(playlist)
+    }
+  }
+
+  private entries(playlist: MusicPlaylist): Omit<PlaylistEntry, 'id'>[] {
+    return playlist.trackIds.map((trackId, position) => ({
+      trackId,
+      position,
+    }))
+  }
+
+  private syncPlaylistEntries(playlist: MusicPlaylist) {
+    const entries = this.entries(playlist)
+    const old = this.readPlaylistEntries(playlist.id)
+    const same = (a: Omit<PlaylistEntry, 'id'>, b: Omit<PlaylistEntry, 'id'>) =>
+      a.trackId === b.trackId
+    let prefix = 0
+    while (prefix < old.length && prefix < entries.length && same(old[prefix], entries[prefix]))
+      prefix++
+    if (prefix === old.length && prefix === entries.length) return
+
+    // Move the changing suffix out of the way, then reuse occurrence IDs when
+    // possible. Positions can change without changing the identity of a song.
+    const offset = old.length + entries.length + 1
+    if (prefix < old.length) {
+      this.db.runSync(
+        'UPDATE playlist_entries SET position = position + ? WHERE playlist_id = ? AND position >= ?',
+        offset,
+        playlist.id,
+        prefix,
+      )
+    }
+    const entryKey = (entry: Omit<PlaylistEntry, 'id'>) => entry.trackId
+    const remaining = new Map<string, PlaylistEntry[]>()
+    for (const entry of old.slice(prefix)) {
+      const key = entryKey(entry)
+      const occurrences = remaining.get(key) ?? []
+      occurrences.push(entry)
+      remaining.set(key, occurrences)
+    }
+    for (const entry of entries.slice(prefix)) {
+      this.catalog.ensureTrack(entry.trackId)
+      const existing = remaining.get(entryKey(entry))?.shift()
+      if (existing) {
+        this.db.runSync(
+          'UPDATE playlist_entries SET position = ?, track_id = ? WHERE id = ?',
+          entry.position,
+          entry.trackId,
+          existing.id,
+        )
+      } else {
+        this.db.runSync(
+          'INSERT INTO playlist_entries (playlist_id, position, track_id) VALUES (?, ?, ?)',
+          playlist.id,
+          entry.position,
+          entry.trackId,
+        )
+      }
+    }
+    if (prefix < old.length)
+      this.db.runSync(
+        'DELETE FROM playlist_entries WHERE playlist_id = ? AND position >= ?',
+        playlist.id,
+        offset,
+      )
+  }
+
+  readSearchHistory(): SearchHistoryData {
+    const rows = this.db.getAllSync<{
+      kind: CatalogKind
+      item_id: string
+    }>('SELECT kind, item_id FROM search_history ORDER BY position')
+    return {
+      catalogRecent: rows.flatMap((row) => {
+        const item = this.catalog.get(row.kind, row.item_id)
+        return item
+          ? [
+              item,
+            ]
+          : []
+      }),
+    }
+  }
+
+  writeSearchHistory(next: SearchHistoryData) {
+    this.db.withTransactionSync(() => this.replaceSearch(next))
+  }
+
+  private replaceSearch(next: SearchHistoryData) {
+    this.db.execSync('DELETE FROM search_history')
+    next.catalogRecent.forEach((item, position) => {
+      this.catalog.put(item)
+      this.db.runSync(
+        'INSERT INTO search_history (position, kind, item_id) VALUES (?, ?, ?)',
+        position,
+        item.kind,
+        item.id,
+      )
+    })
+  }
+}

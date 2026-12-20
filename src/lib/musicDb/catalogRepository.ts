@@ -1,0 +1,313 @@
+import {
+  type CatalogItem,
+  CatalogItemSchema,
+  type CatalogKind,
+} from '@/api/Catalog/Catalog.Schemas'
+import {
+  type Album,
+  type Artist,
+  MUSIC_TRACK_PREFIX,
+  type MusicProvider,
+  musicTrackId,
+  type Track,
+} from './models'
+import type { MusicDatabase } from './schema'
+
+const catalogTables = {
+  song: 'tracks',
+  album: 'albums',
+  artist: 'artists',
+  playlist: 'catalog_playlists',
+} as const
+
+export class CatalogRepository {
+  constructor(private readonly db: MusicDatabase) {}
+
+  readArtist(id: string): Artist | undefined {
+    const row = this.db.getFirstSync<{
+      id: string
+      provider: MusicProvider
+      provider_id: string
+      name: string | null
+      artwork_uri: string | null
+    }>('SELECT id, provider, provider_id, name, artwork_uri FROM artists WHERE id = ?', id)
+    return row
+      ? {
+          id: row.id,
+          source: {
+            provider: row.provider,
+            externalId: row.provider_id,
+          },
+          name: row.name,
+          artworkUri: row.artwork_uri ?? undefined,
+        }
+      : undefined
+  }
+
+  readAlbum(id: string): Album | undefined {
+    const row = this.db.getFirstSync<{
+      id: string
+      provider: MusicProvider
+      provider_id: string
+      title: string | null
+      artist: string | null
+      year: number | null
+      release_type: Album['releaseType'] | null
+      artwork_uri: string | null
+    }>(
+      'SELECT id, provider, provider_id, title, artist, year, release_type, artwork_uri FROM albums WHERE id = ?',
+      id,
+    )
+    if (!row) return undefined
+    const artistIds = this.db
+      .getAllSync<{
+        artist_id: string
+      }>('SELECT artist_id FROM album_artists WHERE album_id = ? ORDER BY position', id)
+      .map((artist) => artist.artist_id)
+    return {
+      id: row.id,
+      source: {
+        provider: row.provider,
+        externalId: row.provider_id,
+      },
+      title: row.title,
+      artist: row.artist,
+      year: row.year ?? undefined,
+      releaseType: row.release_type ?? undefined,
+      artworkUri: row.artwork_uri ?? undefined,
+      artistIds,
+    }
+  }
+
+  readTrack(id: string): Track | undefined {
+    const row = this.db.getFirstSync<{
+      id: string
+      provider: MusicProvider
+      provider_id: string
+      title: string | null
+      artist: string | null
+      album_id: string | null
+      duration_ms: number | null
+      artwork_uri: string | null
+    }>(
+      `SELECT tracks.id, track_sources.provider, track_sources.provider_id, tracks.title, tracks.artist,
+       tracks.album_id, tracks.duration_ms, tracks.artwork_uri
+       FROM tracks JOIN track_sources ON tracks.id = track_sources.track_id WHERE tracks.id = ?
+       ORDER BY CASE track_sources.provider WHEN 'youtube-music' THEN 0 ELSE 1 END, track_sources.provider_id LIMIT 1`,
+      id,
+    )
+    if (!row) return undefined
+    const artistIds = this.db
+      .getAllSync<{
+        artist_id: string
+      }>('SELECT artist_id FROM track_artists WHERE track_id = ? ORDER BY position', id)
+      .map((artist) => artist.artist_id)
+    return {
+      id: row.id,
+      source: {
+        provider: row.provider,
+        externalId: row.provider_id,
+      },
+      title: row.title,
+      artist: row.artist,
+      albumId: row.album_id ?? undefined,
+      durationMs: row.duration_ms ?? undefined,
+      artworkUri: row.artwork_uri ?? undefined,
+      artistIds,
+    }
+  }
+
+  ensureArtist(id: string, name?: string) {
+    this.db.runSync(
+      'INSERT INTO artists (id, provider, provider_id, name) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = COALESCE(artists.name, excluded.name)',
+      id,
+      'youtube-music',
+      id,
+      name ?? null,
+    )
+  }
+
+  ensureAlbum(id: string, title?: string) {
+    this.db.runSync(
+      'INSERT INTO albums (id, provider, provider_id, title) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET title = COALESCE(albums.title, excluded.title)',
+      id,
+      'youtube-music',
+      id,
+      title ?? null,
+    )
+  }
+
+  ensureTrack(id: string) {
+    if (!id.startsWith(MUSIC_TRACK_PREFIX)) throw new Error('Identificador de canción inválido')
+    this.db.runSync('INSERT OR IGNORE INTO tracks (id) VALUES (?)', id)
+    this.db.runSync(
+      'INSERT OR IGNORE INTO track_sources (track_id, provider, provider_id) VALUES (?, ?, ?)',
+      id,
+      'youtube-music',
+      id.slice(MUSIC_TRACK_PREFIX.length),
+    )
+  }
+
+  get(kind: CatalogKind, id: string): CatalogItem | undefined {
+    const storageId = kind === 'song' ? musicTrackId(id) : id
+    const row = this.db.getFirstSync<{
+      catalog_json: string | null
+    }>(`SELECT catalog_json FROM ${catalogTables[kind]} WHERE id = ?`, storageId)
+    return row?.catalog_json ? CatalogItemSchema.parse(JSON.parse(row.catalog_json)) : undefined
+  }
+
+  readItems(kind: CatalogKind): CatalogItem[] {
+    return this.db
+      .getAllSync<{
+        catalog_json: string
+      }>(`SELECT catalog_json FROM ${catalogTables[kind]} WHERE catalog_json IS NOT NULL`)
+      .map((row) => CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
+  }
+
+  readAlbumTracks(id: string): CatalogItem[] {
+    return this.db
+      .getAllSync<{
+        catalog_json: string
+      }>(
+        `SELECT tracks.catalog_json FROM album_tracks
+       JOIN tracks ON tracks.id = album_tracks.track_id
+       WHERE album_tracks.album_id = ? AND tracks.catalog_json IS NOT NULL ORDER BY album_tracks.position`,
+        id,
+      )
+      .map((row) => CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
+  }
+
+  putAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
+    if (item.kind !== 'album') throw new Error('Selecciona un álbum')
+    this.put(item)
+    this.db.runSync('DELETE FROM album_tracks WHERE album_id = ?', item.id)
+    tracks.forEach((track, position) => {
+      if (track.kind !== 'song') return
+      this.put({
+        ...track,
+        album: {
+          id: item.id,
+          title: item.title,
+        },
+      })
+      this.db.runSync(
+        'INSERT INTO album_tracks (album_id, position, track_id) VALUES (?, ?, ?)',
+        item.id,
+        position,
+        musicTrackId(track.id),
+      )
+    })
+  }
+
+  // Only call inside a repository transaction. The canonical fields and the
+  // provider snapshot are written together. Incomplete later responses retain
+  // metadata already recovered from the provider.
+  put(item: CatalogItem) {
+    const incoming = CatalogItemSchema.parse(item)
+    const previous = this.get(incoming.kind, incoming.id)
+    const defined = Object.fromEntries(
+      Object.entries(incoming).filter(([, value]) => value !== undefined && value !== ''),
+    )
+    const merged = CatalogItemSchema.parse({
+      ...previous,
+      ...defined,
+      artists: incoming.artists?.length
+        ? incoming.artists
+        : (previous?.artists ?? incoming.artists),
+    })
+    const json = JSON.stringify(merged)
+    const { id, title, subtitle, artworkUri, year, releaseType, artists, album, durationMs } =
+      merged
+    if (previous && JSON.stringify(previous) === json) return
+
+    switch (merged.kind) {
+      case 'artist':
+        this.db.runSync(
+          `INSERT INTO artists (id, provider, provider_id, name, artwork_uri, catalog_json)
+           VALUES (?, 'youtube-music', ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET name = excluded.name, artwork_uri = excluded.artwork_uri, catalog_json = excluded.catalog_json`,
+          id,
+          id,
+          title,
+          artworkUri ?? null,
+          json,
+        )
+        break
+      case 'album':
+        this.db.runSync(
+          `INSERT INTO albums (id, provider, provider_id, title, artist, year, release_type, artwork_uri, catalog_json)
+           VALUES (?, 'youtube-music', ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET title = excluded.title, artist = excluded.artist, year = excluded.year,
+           release_type = excluded.release_type, artwork_uri = excluded.artwork_uri, catalog_json = excluded.catalog_json`,
+          id,
+          id,
+          title,
+          subtitle ?? null,
+          year ?? null,
+          releaseType ?? null,
+          artworkUri ?? null,
+          json,
+        )
+        this.replaceArtists('album_artists', 'album_id', id, artists)
+        break
+      case 'song': {
+        const trackId = musicTrackId(id)
+        if (album && !this.get('album', album.id))
+          this.put({
+            provider: 'youtube-music',
+            kind: 'album',
+            id: album.id,
+            title: album.title,
+          })
+        this.ensureTrack(trackId)
+        this.db.runSync(
+          'UPDATE tracks SET title = ?, artist = ?, album_id = ?, duration_ms = ?, artwork_uri = ?, catalog_json = ? WHERE id = ?',
+          title,
+          subtitle ?? null,
+          album?.id ?? null,
+          durationMs ?? null,
+          artworkUri ?? null,
+          json,
+          trackId,
+        )
+        this.replaceArtists('track_artists', 'track_id', trackId, artists)
+        break
+      }
+      case 'playlist':
+        this.db.runSync(
+          `INSERT INTO catalog_playlists (id, title, artwork_uri, catalog_json) VALUES (?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET title = excluded.title, artwork_uri = excluded.artwork_uri, catalog_json = excluded.catalog_json`,
+          id,
+          title,
+          artworkUri ?? null,
+          json,
+        )
+        break
+    }
+  }
+
+  private replaceArtists(
+    table: 'album_artists' | 'track_artists',
+    column: 'album_id' | 'track_id',
+    id: string,
+    artists: CatalogItem['artists'],
+  ) {
+    if (artists === undefined) return
+    this.db.runSync(`DELETE FROM ${table} WHERE ${column} = ?`, id)
+    artists.forEach((artist, position) => {
+      if (!this.get('artist', artist.id))
+        this.put({
+          provider: 'youtube-music',
+          kind: 'artist',
+          id: artist.id,
+          title: artist.title,
+        })
+      this.db.runSync(
+        `INSERT INTO ${table} (${column}, artist_id, position) VALUES (?, ?, ?)`,
+        id,
+        artist.id,
+        position,
+      )
+    })
+  }
+}
