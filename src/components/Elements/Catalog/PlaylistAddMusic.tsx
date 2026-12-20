@@ -1,0 +1,63 @@
+import { Ionicons } from '@expo/vector-icons'
+import { router } from 'expo-router'
+import { useMemo } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { Colors } from '@/components/colors'
+import { GlossyStyles } from '@/components/glossyStyles'
+import { usePlaylistStore } from '@/store/playlists'
+import { CatalogBrowser } from './CatalogBrowser'
+
+export function PlaylistAddMusic({ id }: { id: string }) {
+  const playlist = usePlaylistStore((state) =>
+    state.playlists.find((item) => item.id === id && !item.removedFromLibrary),
+  )
+  const addCatalogSongs = usePlaylistStore((state) => state.addCatalogSongs)
+  const addedIds = useMemo(
+    () => new Set(playlist?.catalogSongs?.map((song) => song.id) ?? []),
+    [
+      playlist?.catalogSongs,
+    ],
+  )
+  return (
+    <SafeAreaView className='flex-1 bg-background'>
+      <View className='flex-row items-center px-[16px] pt-[10px] gap-[12px]'>
+        <Pressable
+          onPress={() => router.back()}
+          accessibilityRole='button'
+          accessibilityLabel='Volver'
+          className='w-[44px] h-[44px] rounded-full items-center justify-center'
+          style={GlossyStyles.translucentButton}
+        >
+          <Ionicons name='chevron-back' size={26} color={Colors.primary} />
+        </Pressable>
+        <View className='flex-1 min-w-0 gap-[3px]'>
+          <Text className='font-inter-bold text-[20px] text-primary' accessibilityRole='header'>
+            Agregar música
+          </Text>
+          <Text className='font-inter-regular text-[13px] text-muted' numberOfLines={1}>
+            {playlist?.title ?? 'Playlist no disponible'}
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => router.back()}
+          accessibilityRole='button'
+          className='px-[14px] h-[44px] justify-center rounded-full'
+          style={GlossyStyles.button}
+        >
+          <Text className='font-inter-semibold text-[14px] text-primary'>Listo</Text>
+        </Pressable>
+      </View>
+      {playlist && (
+        <CatalogBrowser
+          onChooseSong={(item) =>
+            addCatalogSongs(id, [
+              item,
+            ])
+          }
+          addedIds={addedIds}
+        />
+      )}
+    </SafeAreaView>
+  )
+}

@@ -27,24 +27,25 @@ export function CollectionQueueActions({
   const hasQueue = usePlayerStore((state) => state.queue.length > 0)
   const playNext = usePlayerStore((state) => state.playNext)
   const addToQueue = usePlayerStore((state) => state.addToQueue)
+  const playableTracks = tracks.filter((track) => !track.catalogItem)
 
   return (
     <>
       <MenuAction
         icon='play-forward-outline'
         label='Poner a continuación'
-        disabled={!tracks.length}
+        disabled={!playableTracks.length}
         onPress={() => {
-          playNext(tracks)
+          playNext(playableTracks)
           onClose()
         }}
       />
-      {hasQueue && tracks.length > 0 && (
+      {hasQueue && playableTracks.length > 0 && (
         <MenuAction
           icon='add-outline'
           label='Agregar a la fila'
           onPress={() => {
-            addToQueue(tracks)
+            addToQueue(playableTracks)
             onClose()
           }}
         />
@@ -122,6 +123,13 @@ export function AddToPlaylistOptions({
               addTracks(
                 playlist.id,
                 tracks.map((track) => track.id),
+                tracks.flatMap((track) =>
+                  track.catalogItem
+                    ? [
+                        track.catalogItem,
+                      ]
+                    : [],
+                ),
               )
               onClose()
             }}

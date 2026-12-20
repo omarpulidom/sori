@@ -1,9 +1,10 @@
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { type CatalogAlbum, catalogAlbums, type MusicArtist } from '@/assets/mock/homeMusic'
+import { catalogAlbums, type MusicArtist } from '@/assets/mock/homeMusic'
+import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { AlbumRow } from '@/components/Elements/TabDock/AlbumRow'
 
-function ReleaseShelf({ title, albums }: { title: string; albums: CatalogAlbum[] }) {
+function ReleaseShelf({ title, albums }: { title: string; albums: VinylAlbum[] }) {
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const availableWidth = width - insets.left - insets.right
@@ -39,15 +40,25 @@ function ReleaseShelf({ title, albums }: { title: string; albums: CatalogAlbum[]
   )
 }
 
-export function ArtistReleases({ artist }: { artist: MusicArtist }) {
-  const releases = artist.albumIds.flatMap((id) => {
-    const release = catalogAlbums.find((item) => item.id === id)
-    return release
-      ? [
-          release,
-        ]
-      : []
-  })
+export function ArtistReleases({
+  artist,
+  remoteReleases,
+}: {
+  artist: MusicArtist
+  remoteReleases?: (VinylAlbum & {
+    releaseType?: 'single' | 'ep'
+  })[]
+}) {
+  const releases =
+    remoteReleases ??
+    artist.albumIds.flatMap((id) => {
+      const release = catalogAlbums.find((item) => item.id === id)
+      return release
+        ? [
+            release,
+          ]
+        : []
+    })
   const albums = releases.filter((release) => !release.releaseType)
   const singles = releases.filter((release) => release.releaseType)
 

@@ -27,6 +27,7 @@ import { Artwork as CachedArtwork, preloadArtwork } from '@/components/Elements/
 export type Collection = {
   kind: 'album' | 'artist' | 'playlist'
   id: string
+  catalogItem?: string
 }
 type Rect = {
   x: number

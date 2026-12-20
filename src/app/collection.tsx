@@ -10,10 +10,24 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
+import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
+import {
+  type CatalogDetail,
+  type CatalogItem,
+  CatalogItemSchema,
+} from '@/api/Catalog/Catalog.Schemas'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
-import { getAlbumTracks, getPlaylistTracks } from '@/assets/mock/playerTracks'
+import {
+  catalogAlbum,
+  catalogTrack,
+  getAlbumTracks,
+  getPlaylistTracks,
+} from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
+import { CatalogCollection } from '@/components/Elements/Catalog/CatalogCollection'
+import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
+import { PlaylistAddMusic } from '@/components/Elements/Catalog/PlaylistAddMusic'
 import {
   COLLECTION_ACTION_SIZE,
   CollectionActions,
@@ -65,21 +79,169 @@ type CollectionParams = {
   kind: string
   id: string
   view?: string
+  catalogItem?: string
 }
 
 export default function CollectionScreen() {
   const params = useLocalSearchParams<CollectionParams>()
+  if (params.catalogItem) {
+    const parsed = (() => {
+      try {
+        return CatalogItemSchema.safeParse(JSON.parse(params.catalogItem))
+      } catch {
+        return undefined
+      }
+    })()
+    if (parsed?.success) {
+      const item = parsed.data
+      if (item.kind === 'song') return <CatalogCollection key={item.id} item={item} />
+      return (
+        <RemoteCollectionContent
+          key={`${item.kind}:${item.id}:${params.view ?? ''}`}
+          item={item}
+          view={params.view}
+        />
+      )
+    }
+  }
+  if (params.kind === 'playlist' && params.view === 'add')
+    return <PlaylistAddMusic id={params.id} />
   return <CollectionContent key={`${params.kind}:${params.id}:${params.view ?? ''}`} {...params} />
 }
 
-function CollectionContent({ kind, id, view }: CollectionParams) {
-  const album = kind === 'album' ? catalogAlbums.find((item) => item.id === id) : undefined
-  const artist = kind === 'artist' ? musicArtists.find((item) => item.id === id) : undefined
+function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: string }) {
+  const detail = CatalogHooks.useDetail(item)
+  const songs = CatalogHooks.useArtistSongs(
+    item.kind === 'artist' && view === 'songs' ? item : null,
+  )
+  const remote = useMemo(
+    () => ({
+      item: detail.data?.item ?? item,
+      items: songs.data ?? detail.data?.items ?? [],
+    }),
+    [
+      detail.data,
+      item,
+      songs.data,
+    ],
+  )
+  const loading = detail.isPending || (view === 'songs' && songs.isPending)
+  const error = detail.isError || (view === 'songs' && songs.isError)
+  return (
+    <CollectionContent
+      kind={item.kind}
+      id={item.id}
+      view={view}
+      remote={remote}
+      remoteLoading={loading}
+      remoteError={error}
+    />
+  )
+}
+
+function CollectionContent({
+  kind,
+  id,
+  view,
+  remote,
+  remoteLoading,
+  remoteError,
+}: CollectionParams & {
+  remote?: CatalogDetail
+  remoteLoading?: boolean
+  remoteError?: boolean
+}) {
+  const remoteItem = remote?.item
+  const album = useMemo(
+    () =>
+      kind === 'album'
+        ? remoteItem
+          ? {
+              ...catalogAlbum(remoteItem),
+              year: remoteItem.year,
+            }
+          : catalogAlbums.find((item) => item.id === id)
+        : undefined,
+    [
+      kind,
+      id,
+      remoteItem,
+    ],
+  )
+  const artist = useMemo(
+    () =>
+      kind === 'artist'
+        ? remoteItem
+          ? {
+              id: remoteItem.id,
+              name: remoteItem.title,
+              artwork: catalogAlbum(remoteItem).artwork,
+              albumIds: [],
+              topTrackIds: [],
+            }
+          : musicArtists.find((item) => item.id === id)
+        : undefined,
+    [
+      kind,
+      id,
+      remoteItem,
+    ],
+  )
   const artistSongs = !!artist && view === 'songs'
   const artistDetail = !!artist && !artistSongs
-  const playlist = usePlaylistStore((state) =>
-    kind === 'playlist' ? state.playlists.find((item) => item.id === id) : undefined,
+  const localPlaylist = usePlaylistStore((state) =>
+    kind === 'playlist'
+      ? state.playlists.find(
+          (item) => item.id === (remoteItem ? `youtube-music:playlist:${id}` : id),
+        )
+      : undefined,
   )
+  const remoteTracks = useMemo(
+    () => remote?.items.filter((item) => item.kind === 'song').map(catalogTrack),
+    [
+      remote,
+    ],
+  )
+  const playlist = useMemo(
+    () =>
+      localPlaylist ??
+      (kind === 'playlist' && remoteItem
+        ? {
+            id: `youtube-music:playlist:${id}`,
+            title: remoteItem.title,
+            trackAlbumIds: [],
+            addedAt: 0,
+            updatedAt: 0,
+            lastPlayedAt: 0,
+          }
+        : undefined),
+    [
+      kind,
+      id,
+      localPlaylist,
+      remoteItem,
+    ],
+  )
+  const saveCatalogPlaylist = usePlaylistStore((state) => state.saveCatalogPlaylist)
+  const remoteReleases = useMemo(
+    () =>
+      remote?.items
+        .filter((item) => item.kind === 'album')
+        .map((item) => ({
+          ...catalogAlbum(item),
+          releaseType: item.releaseType,
+        })),
+    [
+      remote,
+    ],
+  )
+  function ensurePlaylist() {
+    if (!playlist || (remoteItem && !localPlaylist && (remoteLoading || remoteError)))
+      return undefined
+    if (remoteItem && (!localPlaylist || localPlaylist.removedFromLibrary))
+      return saveCatalogPlaylist(remoteItem, remote?.items ?? [])
+    return playlist.id
+  }
   const trackMenuSource: TrackMenuSource | undefined = playlist
     ? {
         kind: 'playlist',
@@ -119,7 +281,9 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
     (state) => !!artist && state.favoriteIds.includes(artist.id),
   )
   const toggleArtistFavorite = useArtistLibrary((state) => state.toggleFavorite)
-  const albumArtist = album && musicArtists.find((item) => item.albumIds.includes(album.id))
+  const remoteArtist = remoteItem?.kind === 'album' && remoteItem.artists?.[0]
+  const albumArtist =
+    album && (remoteArtist || musicArtists.find((item) => item.albumIds.includes(album.id)))
   const preferredLayout = useViewPreferences((state) => state.collectionLayout)
   const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
   const layout = artistDetail ? 'list' : artistSongs ? artistSongLayout : preferredLayout
@@ -127,7 +291,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
 
   useFocusEffect(
     useCallback(() => {
-      if (!artistDetail || !artistId || artistSongLayout !== 'wheel') return
+      if (remoteItem || !artistDetail || !artistId || artistSongLayout !== 'wheel') return
       // Prepare the likely next destination without blocking the profile's entry transition.
       let idle = 0
       const timer = setTimeout(() => {
@@ -155,6 +319,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       artistDetail,
       artistId,
       artistSongLayout,
+      remoteItem,
     ]),
   )
   const setLayout = useViewPreferences((state) => state.setCollectionLayout)
@@ -165,13 +330,15 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
   const [actionsVisible, setActionsVisible] = useState(false)
   const currentTrack = queue[trackIndex]
   const artistTracks = useMemo(
-    () => artist?.albumIds.flatMap(getAlbumTracks) ?? [],
+    () => remoteTracks ?? artist?.albumIds.flatMap(getAlbumTracks) ?? [],
     [
       artist,
+      remoteTracks,
     ],
   )
   const topTracks = useMemo(
     () =>
+      remoteTracks ??
       artist?.topTrackIds.flatMap((trackId) => {
         const track = artistTracks.find((item) => item.id === trackId)
         return track
@@ -179,21 +346,25 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
               track,
             ]
           : []
-      }) ?? [],
+      }) ??
+      [],
     [
       artist,
       artistTracks,
+      remoteTracks,
     ],
   )
   const baseTracks = useMemo(
     () =>
-      album
-        ? getAlbumTracks(album.id)
-        : artist
-          ? artistSongs
-            ? artistTracks
-            : topTracks
-          : getPlaylistTracks(playlist),
+      remoteTracks && !localPlaylist
+        ? remoteTracks
+        : album
+          ? getAlbumTracks(album.id)
+          : artist
+            ? artistSongs
+              ? artistTracks
+              : topTracks
+            : getPlaylistTracks(playlist),
     [
       album,
       artist,
@@ -201,6 +372,8 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       artistTracks,
       topTracks,
       playlist,
+      remoteTracks,
+      localPlaylist,
     ],
   )
   const playlistArtworks = useMemo(
@@ -210,7 +383,15 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
       playlist,
     ],
   )
-  const artwork = album?.artwork ?? artist?.artwork ?? playlistArtworks?.[0]
+  const artwork =
+    album?.artwork ??
+    artist?.artwork ??
+    playlistArtworks?.[0] ??
+    (remoteItem?.artworkUri
+      ? {
+          uri: remoteItem.artworkUri,
+        }
+      : undefined)
   const showListHero = layout === 'list' && !!(album || artistDetail || playlist)
   const heroMotion = useCollectionHeroMotion({
     active: showListHero,
@@ -262,6 +443,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
   const yearHeight = useSharedValue(0)
   const [yearVisible, setYearVisible] = useState(false)
   const hasTracks = tracks.length > 0
+  const hasPlayableTracks = tracks.some((track) => !track.catalogItem)
   const wheelArtwork = layout === 'wheel' && hasTracks ? artwork : undefined
   const useHeroMetadataInCurve = layout === 'wheel' && !!(album || playlist)
   const expandedLayout = useDerivedValue(() => {
@@ -355,6 +537,11 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
 
   const playTrack = useCallback(
     (index: number) => {
+      const catalogItem = tracks[index]?.catalogItem
+      if (catalogItem) {
+        openCatalogItem(catalogItem)
+        return
+      }
       if (sameQueue && trackIndex === index) {
         togglePlaying()
         if (playlist && !isPlaying) markPlayed(playlist.id)
@@ -379,10 +566,11 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
   )
 
   function playAll() {
-    if (!hasTracks) return
-    playQueue(tracks, 0, recentEntry)
+    const index = tracks.findIndex((track) => !track.catalogItem)
+    if (index < 0) return
+    playQueue(tracks, index, recentEntry)
     setFocusRequest({
-      index: 0,
+      index,
     })
     if (playlist) markPlayed(playlist.id)
   }
@@ -443,6 +631,15 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
             params: {
               kind: 'artist',
               id: albumArtist.id,
+              ...(remoteArtist
+                ? {
+                    catalogItem: JSON.stringify({
+                      provider: 'youtube-music',
+                      kind: 'artist',
+                      ...remoteArtist,
+                    }),
+                  }
+                : {}),
             },
           })
         }
@@ -460,11 +657,11 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
   ) : playlist ? (
     <Text className='font-inter-regular text-[13px] text-muted'>Playlist</Text>
   ) : null
-  const collectionYear = album && (
+  const collectionYear = album?.year !== undefined && (
     <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
   )
   const songActions = {
-    disabled: !hasTracks,
+    disabled: !hasPlayableTracks,
     shuffleActive,
     onShuffle: toggleShuffle,
     onDownload: () => setMenu('download'),
@@ -480,7 +677,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
             label: 'Reproducción aleatoria',
             onPress: toggleShuffle,
             selected: shuffleActive,
-            disabled: !hasTracks,
+            disabled: !hasPlayableTracks,
             translucent: true,
           },
         ]}
@@ -502,11 +699,32 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
             disabled: !hasTracks,
             onPress: () => setMenu('download'),
           },
+          ...(playlist
+            ? [
+                {
+                  icon: 'add' as const,
+                  label: 'Agregar música a la playlist',
+                  disabled: !!remoteLoading || !!remoteError,
+                  onPress: () => {
+                    const playlistId = ensurePlaylist()
+                    if (playlistId)
+                      router.push({
+                        pathname: '/collection',
+                        params: {
+                          kind: 'playlist',
+                          id: playlistId,
+                          view: 'add',
+                        },
+                      })
+                  },
+                },
+              ]
+            : []),
         ]}
         trailing={{
           icon: 'play',
           label: album ? 'Reproducir álbum' : 'Reproducir playlist',
-          disabled: !hasTracks,
+          disabled: !hasPlayableTracks,
           onPress: playAll,
         }}
       />
@@ -556,6 +774,11 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                   kind: 'artist',
                   id: artist.id,
                   view: 'songs',
+                  ...(remoteItem
+                    ? {
+                        catalogItem: JSON.stringify(remoteItem),
+                      }
+                    : {}),
                 },
               })
             }
@@ -596,7 +819,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
           trailing={{
             icon: 'play',
             label: 'Reproducir Top canciones',
-            disabled: !hasTracks,
+            disabled: !hasPlayableTracks,
             onPress: playAll,
           }}
         />
@@ -725,6 +948,13 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
           <View className='flex-1 relative'>
             <MusicList
               items={tracks}
+              emptyMessage={
+                remoteLoading
+                  ? 'Cargando…'
+                  : remoteError
+                    ? 'No se pudo cargar la colección'
+                    : undefined
+              }
               collection={{
                 playingTrackId,
                 trackMenuSource,
@@ -744,7 +974,7 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                   )),
                 footer:
                   artistDetail && artist ? (
-                    <ArtistReleases artist={artist} />
+                    <ArtistReleases artist={artist} remoteReleases={remoteReleases} />
                   ) : (
                     <View className='pt-[18px] pb-[8px]'>
                       <CollectionSummary tracks={tracks} />
@@ -785,7 +1015,16 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
           />
         ) : (
           <View className='flex-1 items-center justify-center'>
-            <Text className='font-inter-regular text-[15px] text-muted'>Sin canciones</Text>
+            <Text className='font-inter-regular text-[15px] text-muted'>
+              {remoteLoading
+                ? 'Cargando…'
+                : remoteError
+                  ? 'No se pudo cargar la colección'
+                  : 'Sin canciones'}
+            </Text>
+            {playlist && (
+              <View className='self-stretch px-[24px] mt-[18px]'>{collectionActions}</View>
+            )}
           </View>
         )}
         {layout === 'wheel' && (
@@ -849,7 +1088,13 @@ function CollectionContent({ kind, id, view }: CollectionParams) {
                 sortPreference={sortPreference}
                 onSelectSort={(criterion) => setCollectionSort(sortKey, criterion)}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
-                onEdit={() => setMenu('editPlaylist')}
+                onEdit={() => {
+                  if (ensurePlaylist()) setMenu('editPlaylist')
+                }}
+                onFavorite={() => {
+                  const playlistId = ensurePlaylist()
+                  if (playlistId) usePlaylistStore.getState().toggleFavorite(playlistId)
+                }}
                 onClose={() => setMenu(null)}
               />
             ) : artistSongs ? null : (

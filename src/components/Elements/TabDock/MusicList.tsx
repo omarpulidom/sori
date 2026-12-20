@@ -7,16 +7,21 @@ import {
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, type ScrollView, Text, View } from 'react-native'
 import {
-  scrollTo,
   type SharedValue,
+  scrollTo,
   useAnimatedReaction,
   useAnimatedRef,
   useScrollOffset,
 } from 'react-native-reanimated'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { getAlbumTracks, type PlayerTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
-import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
+import {
+  type Collection,
+  useCollectionArtwork,
+} from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { DownloadUnavailable } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
 import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import {
@@ -24,11 +29,6 @@ import {
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
-import {
-  TRACK_ACTION_HEIGHT,
-  TRACK_ACTION_WIDTH,
-} from '@/components/Elements/TrackWheel/TrackWheel'
-import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary } from '@/store/trackLibrary'
 import { TabLegendList } from './DockContext'
@@ -52,22 +52,35 @@ function isTrack(item: MusicItem): item is PlayerTrack {
   return 'albumId' in item
 }
 
+function itemCollection(item: MusicItem): Collection {
+  const catalog = item.catalogItem
+  return {
+    kind: catalog?.kind === 'artist' || catalog?.kind === 'playlist' ? catalog.kind : 'album',
+    id: item.id,
+    ...(catalog
+      ? {
+          catalogItem: JSON.stringify(catalog),
+        }
+      : {}),
+  }
+}
+
 const MusicRow = memo(function MusicRow({
   item,
   index,
   trackNumber,
-  collectionRow,
   playing,
   onSelect,
   onOptions,
   onDownload,
   artworkRef,
   isArtworkHidden,
+  added,
 }: {
   item: MusicItem
+  added?: boolean
   index: number
   trackNumber?: number
-  collectionRow: boolean
   playing: boolean
   onSelect: (item: MusicItem, index: number) => void
   artworkRef: ReturnType<typeof useCollectionArtwork>['artworkRef']
@@ -75,10 +88,7 @@ const MusicRow = memo(function MusicRow({
   onOptions: (selection: { item: MusicItem; index: number }) => void
   onDownload: () => void
 }) {
-  const albumCollection = {
-    kind: 'album' as const,
-    id: item.id,
-  }
+  const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
   const favorite = useTrackLibrary((state) => !isAlbum && state.favoriteIds.includes(item.id))
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
@@ -99,7 +109,7 @@ const MusicRow = memo(function MusicRow({
             : 'flex-1 min-w-0 flex-row items-center gap-[10px]'
         }
         accessibilityRole='button'
-        accessibilityLabel={`${isAlbum ? 'Abrir álbum' : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
+        accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? 'Ir al artista' : albumCollection.kind === 'playlist' ? 'Ir a la playlist' : 'Ir al álbum') : item.catalogItem ? 'Ir a la canción' : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
         onPress={() => onSelect(item, index)}
       >
         {trackNumber !== undefined ? (
@@ -112,7 +122,11 @@ const MusicRow = memo(function MusicRow({
             source={item.artwork}
             size={isAlbum ? 52 : 36}
             className={
-              isAlbum ? 'w-[52px] h-[52px] rounded-[5px]' : 'w-[36px] h-[36px] rounded-[6px]'
+              isAlbum
+                ? albumCollection.kind === 'artist'
+                  ? 'w-[52px] h-[52px] rounded-full'
+                  : 'w-[52px] h-[52px] rounded-[5px]'
+                : 'w-[36px] h-[36px] rounded-[6px]'
             }
             style={{
               opacity: isAlbum && isArtworkHidden(albumCollection) ? 0 : 1,
@@ -137,68 +151,65 @@ const MusicRow = memo(function MusicRow({
           )}
         </View>
       </Pressable>
-      <View className='flex-row items-center gap-[2px]'>
-        {!isAlbum && (
-          <>
-            <Pressable
-              className='w-[36px] h-[44px] items-center justify-center'
-              accessibilityRole='button'
-              accessibilityLabel={`Descargar ${item.title}`}
-              onPress={onDownload}
-            >
-              <Ionicons name='arrow-down' size={23} color={trackActionColor} />
-            </Pressable>
-            <Pressable
-              className='w-[36px] h-[44px] items-center justify-center'
-              accessibilityRole='button'
-              accessibilityLabel={`${favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'} ${item.title}`}
-              accessibilityState={{
-                selected: favorite,
-              }}
-              onPress={() => toggleFavorite(item.id)}
-            >
-              <Ionicons
-                name={favorite ? 'heart' : 'heart-outline'}
-                size={24}
-                color={favorite ? Colors.muted : trackActionColor}
-                style={favorite ? undefined : heartOutlineStyle}
-              />
-            </Pressable>
-          </>
-        )}
+      {added !== undefined ? (
         <Pressable
-          className={
-            isAlbum
-              ? 'rounded-full items-center justify-center'
-              : 'w-[36px] h-[44px] items-center justify-center'
-          }
-          style={
-            isAlbum
-              ? [
-                  collectionRow ? GlossyStyles.button : GlossyStyles.translucentButton,
-                  {
-                    width: collectionRow ? TRACK_ACTION_WIDTH : 34,
-                    height: collectionRow ? TRACK_ACTION_HEIGHT : 34,
-                  },
-                ]
-              : undefined
-          }
+          className='w-[36px] h-[44px] items-center justify-center'
           accessibilityRole='button'
-          accessibilityLabel={`Opciones de ${item.title}`}
-          onPress={() =>
-            onOptions({
-              item,
-              index,
-            })
-          }
+          accessibilityLabel={added ? 'Agregada a la playlist' : 'Agregar a la playlist'}
+          disabled={added}
+          onPress={() => onSelect(item, index)}
         >
           <Ionicons
-            name='ellipsis-horizontal'
-            size={isAlbum ? (collectionRow ? 21 : 19) : 23}
-            color={isAlbum ? Colors.primary : trackActionColor}
+            name={added ? 'checkmark-circle' : 'add-circle-outline'}
+            size={24}
+            color={Colors.muted}
           />
         </Pressable>
-      </View>
+      ) : (
+        <View className='flex-row items-center gap-[2px]'>
+          {!isAlbum && (
+            <>
+              <Pressable
+                className='w-[36px] h-[44px] items-center justify-center'
+                accessibilityRole='button'
+                accessibilityLabel={`Descargar ${item.title}`}
+                onPress={onDownload}
+              >
+                <Ionicons name='arrow-down' size={23} color={trackActionColor} />
+              </Pressable>
+              <Pressable
+                className='w-[36px] h-[44px] items-center justify-center'
+                accessibilityRole='button'
+                accessibilityLabel={`${favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'} ${item.title}`}
+                accessibilityState={{
+                  selected: favorite,
+                }}
+                onPress={() => toggleFavorite(item.id)}
+              >
+                <Ionicons
+                  name={favorite ? 'heart' : 'heart-outline'}
+                  size={24}
+                  color={favorite ? Colors.muted : trackActionColor}
+                  style={favorite ? undefined : heartOutlineStyle}
+                />
+              </Pressable>
+            </>
+          )}
+          <Pressable
+            className='w-[36px] h-[44px] items-center justify-center'
+            accessibilityRole='button'
+            accessibilityLabel={`Opciones de ${item.title}`}
+            onPress={() =>
+              onOptions({
+                item,
+                index,
+              })
+            }
+          >
+            <Ionicons name='ellipsis-horizontal' size={23} color={trackActionColor} />
+          </Pressable>
+        </View>
+      )}
     </View>
   )
 })
@@ -210,12 +221,20 @@ export function MusicList({
   footer,
   emptyMessage,
   onItemSelect,
+  onEndReached,
+  topFadeHeight,
+  onChooseCatalogSong,
+  addedCatalogIds,
 }: {
   items: MusicItem[]
   header?: ReactElement
   footer?: ReactElement
   emptyMessage?: string
   onItemSelect?: (item: MusicItem) => void
+  onEndReached?: () => void
+  topFadeHeight?: number
+  onChooseCatalogSong?: (item: CatalogItem) => void
+  addedCatalogIds?: ReadonlySet<string>
   collection?: {
     header: ReactElement
     footer: ReactElement
@@ -266,7 +285,7 @@ export function MusicList({
     : isPlaying
       ? currentTrack?.id
       : undefined
-  const List = collection ? LegendList<MusicItem> : TabLegendList<MusicItem>
+  const List = collection || onChooseCatalogSong ? LegendList<MusicItem> : TabLegendList<MusicItem>
   const tracks = useMemo(
     () => items.filter(isTrack),
     [
@@ -279,21 +298,27 @@ export function MusicList({
     () =>
       albumId
         ? new Map(
-            getAlbumTracks(albumId).map((track, index) => [
-              track.id,
-              index + 1,
-            ]),
+            (items.some((item) => item.catalogItem) ? tracks : getAlbumTracks(albumId)).map(
+              (track, index) => [
+                track.id,
+                index + 1,
+              ],
+            ),
           )
         : undefined,
     [
       albumId,
+      items,
+      tracks,
     ],
   )
   const collectionRow = collection !== undefined
   const collectionPlay = collection?.onPlay
   const keyExtractor = useCallback(
     (item: MusicItem, index: number) =>
-      collectionRow ? `${item.id}:${index}` : `${isTrack(item) ? 'track' : 'album'}:${item.id}`,
+      collectionRow
+        ? `${item.id}:${index}`
+        : `${isTrack(item) ? 'track' : itemCollection(item).kind}:${item.id}`,
     [
       collectionRow,
     ],
@@ -302,10 +327,15 @@ export function MusicList({
   const selectItem = useCallback(
     (item: MusicItem, index: number) => {
       if (items[index] !== item) return
+      if (onChooseCatalogSong && item.catalogItem?.kind === 'song') {
+        if (!addedCatalogIds?.has(item.catalogItem.id)) onChooseCatalogSong(item.catalogItem)
+        return
+      }
       if (isTrack(item)) {
         const trackIndex = collectionRow ? index : tracks.indexOf(item)
         if (trackIndex < 0) return
         if (collectionPlay) collectionPlay(trackIndex)
+        else if (item.catalogItem) openCatalogItem(item.catalogItem)
         else {
           const player = usePlayerStore.getState()
           if (player.queue[player.trackIndex]?.id === item.id) player.togglePlaying()
@@ -313,12 +343,9 @@ export function MusicList({
         }
       } else {
         openCollection(
-          {
-            kind: 'album',
-            id: item.id,
-          },
+          itemCollection(item),
           item.artwork,
-          5,
+          item.catalogItem?.kind === 'artist' ? 26 : 5,
         )
       }
       onItemSelect?.(item)
@@ -330,6 +357,8 @@ export function MusicList({
       collectionPlay,
       openCollection,
       onItemSelect,
+      onChooseCatalogSong,
+      addedCatalogIds,
     ],
   )
 
@@ -339,7 +368,11 @@ export function MusicList({
         item={item}
         index={index}
         trackNumber={albumTrackNumbers?.get(item.id)}
-        collectionRow={collectionRow}
+        added={
+          onChooseCatalogSong && item.catalogItem
+            ? (addedCatalogIds?.has(item.catalogItem.id) ?? false)
+            : undefined
+        }
         playing={playingTrackId === item.id}
         onSelect={selectItem}
         onOptions={setMenuSelection}
@@ -349,13 +382,14 @@ export function MusicList({
       />
     ),
     [
-      collectionRow,
       albumTrackNumbers,
       playingTrackId,
       selectItem,
       openDownload,
       artworkRef,
       isArtworkHidden,
+      onChooseCatalogSong,
+      addedCatalogIds,
     ],
   )
 
@@ -385,6 +419,7 @@ export function MusicList({
             }
           : {
               fadeEdges: true,
+              topFadeHeight,
               ListHeaderComponent: header,
               ListFooterComponent: footer,
               contentContainerStyle: {
@@ -392,6 +427,8 @@ export function MusicList({
               },
             })}
         data={items}
+        onEndReached={onEndReached}
+        keyboardShouldPersistTaps='handled'
         keyExtractor={keyExtractor}
         ListEmptyComponent={
           <Text className='font-inter-regular text-muted text-center p-[20px]'>
@@ -407,8 +444,20 @@ export function MusicList({
       />
       <MusicItemMenu
         item={menuItem && !isTrack(menuItem) ? menuItem : undefined}
-        actionLabel='Abrir álbum'
-        icon='albums-outline'
+        actionLabel={
+          menuItem?.catalogItem?.kind === 'artist'
+            ? 'Ir al artista'
+            : menuItem?.catalogItem?.kind === 'playlist'
+              ? 'Ir a la playlist'
+              : 'Ir al álbum'
+        }
+        icon={
+          menuItem?.catalogItem?.kind === 'artist'
+            ? 'person-outline'
+            : menuItem?.catalogItem?.kind === 'playlist'
+              ? 'list-outline'
+              : 'albums-outline'
+        }
         onClose={() => setMenuSelection(null)}
         onSelect={() => {
           setMenuSelection(null)

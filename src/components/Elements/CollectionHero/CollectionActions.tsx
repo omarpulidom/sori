@@ -25,6 +25,7 @@ function HeroActionButton({
 }) {
   const { icon, selectedIcon, label, onPress, disabled, selected, translucent } = action
   const highlighted = translucent && selected
+  const color = highlighted ? Colors.onPrimary : grouped && disabled ? Colors.muted : Colors.primary
   const style = grouped
     ? undefined
     : highlighted
@@ -49,11 +50,34 @@ function HeroActionButton({
       disabled={disabled}
       onPress={onPress}
     >
-      <Ionicons
-        name={selected && selectedIcon ? selectedIcon : icon}
-        size={icon === 'play' ? 23 : 22}
-        color={highlighted ? Colors.onPrimary : grouped && disabled ? Colors.muted : Colors.primary}
-      />
+      {icon === 'add' ? (
+        <View className='w-[22px] h-[22px] items-center justify-center' pointerEvents='none'>
+          <View
+            style={{
+              position: 'absolute',
+              width: 15.5,
+              height: 2.1,
+              borderRadius: 1.05,
+              backgroundColor: color,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              width: 2.1,
+              height: 15.5,
+              borderRadius: 1.05,
+              backgroundColor: color,
+            }}
+          />
+        </View>
+      ) : (
+        <Ionicons
+          name={selected && selectedIcon ? selectedIcon : icon}
+          size={icon === 'play' ? 23 : 22}
+          color={color}
+        />
+      )}
     </Pressable>
   )
 }

@@ -1,0 +1,218 @@
+import { Ionicons } from '@expo/vector-icons'
+import { AnimatedLegendList } from '@legendapp/list/reanimated'
+import { router } from 'expo-router'
+import { useMemo } from 'react'
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { useAnimatedScrollHandler } from 'react-native-reanimated'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
+import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
+import { Colors } from '@/components/colors'
+import {
+  CollectionHero,
+  CollectionHeroToolbar,
+  useCollectionHeroMotion,
+} from '@/components/Elements/CollectionHero/CollectionHero'
+import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
+import { PLAYER_HEIGHT } from '@/components/Elements/TabDock/DockContext'
+import { MiniPlayer } from '@/components/Elements/TabDock/MiniPlayer'
+import { GlossyStyles } from '@/components/glossyStyles'
+import { usePlaylistStore } from '@/store/playlists'
+import { CatalogRow, catalogLabels, openCatalogItem } from './CatalogRow'
+
+const kinds: CatalogKind[] = [
+  'song',
+  'album',
+  'playlist',
+  'artist',
+]
+
+export function CatalogCollection({ item }: { item: CatalogItem }) {
+  const detail = CatalogHooks.useDetail(item.kind === 'song' ? null : item)
+  const display = detail.data?.item ?? item
+  const { width, height } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const artwork = useMemo(
+    () =>
+      display.artworkUri
+        ? {
+            uri: display.artworkUri,
+          }
+        : undefined,
+    [
+      display.artworkUri,
+    ],
+  )
+  const motion = useCollectionHeroMotion({
+    active: true,
+    hasArtwork: !!artwork,
+    compactArtwork: !artwork,
+    width: width - insets.left - insets.right,
+    height,
+    topInset: insets.top,
+  })
+  const scrollOffset = motion.scrollOffset
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      scrollOffset.value = Math.max(0, event.contentOffset.y)
+    },
+  })
+  const saveCatalogPlaylist = usePlaylistStore((state) => state.saveCatalogPlaylist)
+  const localId = `youtube-music:playlist:${item.id}`
+  const saved = usePlaylistStore((state) =>
+    state.playlists.some((playlist) => playlist.id === localId && !playlist.removedFromLibrary),
+  )
+  const items = useMemo(() => {
+    const result = detail.data?.items ?? []
+    if (item.kind === 'artist')
+      return kinds.flatMap((kind) => result.filter((entry) => entry.kind === kind))
+    if (item.kind === 'song') {
+      const refs: CatalogItem[] = (item.artists ?? []).map((artist) => ({
+        provider: item.provider,
+        kind: 'artist',
+        ...artist,
+      }))
+      if (item.album)
+        refs.push({
+          provider: item.provider,
+          kind: 'album',
+          ...item.album,
+        })
+      return refs
+    }
+    return result
+  }, [
+    detail.data,
+    item,
+  ])
+
+  function openLocalPlaylist() {
+    const id = saveCatalogPlaylist(display, items)
+    router.push({
+      pathname: '/collection',
+      params: {
+        kind: 'playlist',
+        id,
+      },
+    })
+  }
+
+  return (
+    <SafeAreaView
+      className='flex-1 bg-background'
+      edges={[
+        'left',
+        'right',
+        'bottom',
+      ]}
+    >
+      <View className='flex-1 relative'>
+        <AnimatedLegendList
+          data={items}
+          estimatedItemSize={72}
+          recycleItems
+          keyExtractor={(entry, index) => `${entry.kind}:${entry.id}:${index}`}
+          showsVerticalScrollIndicator={false}
+          onScroll={scrollHandler}
+          scrollEventThrottle={16}
+          ListHeaderComponent={
+            <CollectionHero
+              title={display.title}
+              artwork={artwork}
+              motion={motion}
+              cover={
+                artwork ? (
+                  <CollectionCover
+                    collectionKey={`youtube-music:${item.kind}:${item.id}`}
+                    size={motion.width}
+                    bannerHeight={motion.coverHeight}
+                    artwork={artwork}
+                  />
+                ) : null
+              }
+            >
+              <Text className='font-inter-regular text-[13px] text-muted'>
+                {display.subtitle ||
+                  {
+                    song: 'Canción',
+                    album: 'Álbum',
+                    artist: 'Artista',
+                    playlist: 'Playlist',
+                  }[item.kind]}
+              </Text>
+              {item.kind === 'playlist' && (saved || detail.isSuccess) && (
+                <Pressable
+                  onPress={openLocalPlaylist}
+                  style={GlossyStyles.button}
+                  className='flex-row items-center gap-[8px] px-[18px] h-[44px] rounded-full mt-[7px]'
+                  accessibilityRole='button'
+                >
+                  <Ionicons name={saved ? 'checkmark' : 'add'} color={Colors.primary} size={22} />
+                  <Text className='font-inter-medium text-primary'>
+                    {saved ? 'Abrir en biblioteca' : 'Guardar playlist'}
+                  </Text>
+                </Pressable>
+              )}
+            </CollectionHero>
+          }
+          renderItem={({ item: entry, index }) => (
+            <View className='px-[22px]'>
+              {(item.kind === 'artist' || item.kind === 'song') &&
+                (index === 0 || items[index - 1]?.kind !== entry.kind) && (
+                  <Text
+                    className='font-inter-bold text-[20px] text-primary mt-[18px] mb-[5px]'
+                    accessibilityRole='header'
+                  >
+                    {entry.kind === 'song' ? 'Canciones' : catalogLabels[entry.kind]}
+                  </Text>
+                )}
+              <CatalogRow item={entry} onPress={() => openCatalogItem(entry)} />
+            </View>
+          )}
+          ListEmptyComponent={
+            item.kind === 'song' ? undefined : detail.isPending ? (
+              <ActivityIndicator
+                color={Colors.primary}
+                style={{
+                  marginTop: 25,
+                }}
+              />
+            ) : detail.isError ? (
+              <View className='items-center p-[22px] gap-[12px]'>
+                <Text className='font-inter-regular text-muted text-center'>
+                  No se pudo cargar la colección.
+                </Text>
+                <Pressable
+                  onPress={() => void detail.refetch()}
+                  style={GlossyStyles.button}
+                  className='px-[16px] py-[12px] rounded-full'
+                >
+                  <Text className='font-inter-medium text-primary'>Reintentar</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Text className='font-inter-regular text-muted text-center p-[22px]'>
+                Sin contenido disponible
+              </Text>
+            )
+          }
+          contentContainerStyle={{
+            paddingBottom: 20,
+          }}
+        />
+        <CollectionHeroToolbar
+          motion={motion}
+          onBack={() => (router.canGoBack() ? router.back() : router.replace('/search'))}
+        />
+      </View>
+      <View
+        className='self-center w-full max-w-[558px] px-[14px] my-[8px]'
+        style={{
+          height: PLAYER_HEIGHT,
+        }}
+      >
+        <MiniPlayer />
+      </View>
+    </SafeAreaView>
+  )
+}

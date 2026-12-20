@@ -1,23 +1,26 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { Keyboard, Pressable, Text, TextInput, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
+import type { CatalogItem, CatalogSearchKind } from '@/api/Catalog/Catalog.Schemas'
 import { catalogAlbums } from '@/assets/mock/homeMusic'
-import { catalogTracks } from '@/assets/mock/playerTracks'
+import { catalogMusicItem, catalogTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
+import { catalogLabels } from '@/components/Elements/Catalog/CatalogRow'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { useSearchHistory } from '@/store/searchHistory'
 
-const searchableItems = [
-  ...catalogAlbums,
-  ...catalogTracks,
-].map((item) => ({
-  item,
-  text: `${item.title} ${item.artist}`.toLocaleLowerCase(),
-}))
+const filters: CatalogSearchKind[] = [
+  'all',
+  'song',
+  'album',
+  'artist',
+  'playlist',
+]
 const searchTransition = LinearTransition.duration(180)
 
 export default function SearchScreen() {
@@ -25,11 +28,13 @@ export default function SearchScreen() {
     query?: string
   }>()
   const [query, setQuery] = useState(initialQuery ?? '')
+  const [kind, setKind] = useState<CatalogSearchKind>('all')
   const [searching, setSearching] = useState(!!initialQuery)
   useEffect(() => {
     if (!initialQuery) return
     setQuery(initialQuery)
     setSearching(true)
+    setKind('all')
     router.setParams({
       query: undefined,
     })
@@ -39,38 +44,58 @@ export default function SearchScreen() {
   const recent = useSearchHistory((state) => state.recent)
   const remember = useSearchHistory((state) => state.remember)
   const clearRecent = useSearchHistory((state) => state.clear)
-  const queryTerm = query.trim().toLocaleLowerCase()
-  const deferredTerm = useDeferredValue(queryTerm)
-  const term = queryTerm ? deferredTerm : ''
+  const catalogRecent = useSearchHistory((state) => state.catalogRecent)
+  const rememberCatalog = useSearchHistory((state) => state.rememberCatalog)
+  const term = query.trim()
+  const [debounced, setDebounced] = useState(term)
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(term), 300)
+    return () => clearTimeout(timer)
+  }, [
+    term,
+  ])
+  const waiting = term !== debounced
+  const results = CatalogHooks.useSearchPages(waiting ? '' : debounced, kind)
   const recentItems = useMemo(
     () =>
-      recent.flatMap<MusicItem>((entry) => {
-        const item =
-          entry.kind === 'album'
-            ? catalogAlbums.find((album) => album.id === entry.id)
-            : catalogTracks.find((track) => track.id === entry.id)
-        return item
-          ? [
-              item,
-            ]
-          : []
-      }),
+      catalogRecent.map(catalogMusicItem).concat(
+        recent.flatMap<MusicItem>((entry) => {
+          const item =
+            entry.kind === 'album'
+              ? catalogAlbums.find((album) => album.id === entry.id)
+              : catalogTracks.find((track) => track.id === entry.id)
+          return item
+            ? [
+                item,
+              ]
+            : []
+        }),
+      ),
     [
+      catalogRecent,
       recent,
     ],
   )
-  const items = useMemo(
-    () =>
-      term
-        ? searchableItems.filter(({ text }) => text.includes(term)).map(({ item }) => item)
-        : recentItems,
-    [
-      term,
-      recentItems,
-    ],
-  )
+  const items = useMemo(() => {
+    if (!term) return recentItems
+    if (waiting) return []
+    const unique = new Map<string, CatalogItem>()
+    for (const page of results.data?.pages ?? []) {
+      for (const item of page.items) unique.set(`${item.kind}:${item.id}`, item)
+    }
+    return Array.from(unique.values()).map(catalogMusicItem)
+  }, [
+    term,
+    waiting,
+    results.data,
+    recentItems,
+  ])
   const rememberItem = useCallback(
     (item: MusicItem) => {
+      if (item.catalogItem) {
+        rememberCatalog(item.catalogItem)
+        return
+      }
       remember({
         kind: 'albumId' in item ? 'track' : 'album',
         id: item.id,
@@ -78,6 +103,7 @@ export default function SearchScreen() {
     },
     [
       remember,
+      rememberCatalog,
     ],
   )
 
@@ -85,6 +111,7 @@ export default function SearchScreen() {
     Keyboard.dismiss()
     setQuery('')
     setSearching(false)
+    setKind('all')
   }
 
   return (
@@ -96,7 +123,7 @@ export default function SearchScreen() {
       ]}
       className='flex-1 bg-background'
     >
-      <View className='px-[22px] pt-[16px] pb-[8px]'>
+      <View className={`px-[22px] pt-[16px] ${term ? 'pb-0' : 'pb-[4px]'}`}>
         {!searching && (
           <Animated.View
             className='mb-[18px]'
@@ -148,10 +175,63 @@ export default function SearchScreen() {
             </Animated.View>
           )}
         </Animated.View>
+        {!!term && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps='handled'
+            className='mt-[7px] mx-[-22px]'
+            contentContainerStyle={{
+              gap: 8,
+              paddingHorizontal: 22,
+              paddingTop: 5,
+              paddingBottom: 8,
+            }}
+          >
+            {filters.map((filter) => (
+              <Pressable
+                key={filter}
+                className='h-[38px] px-[14px] rounded-full justify-center'
+                style={kind === filter ? GlossyStyles.darkButton : GlossyStyles.button}
+                accessibilityRole='button'
+                accessibilityState={{
+                  selected: kind === filter,
+                }}
+                onPress={() => setKind(filter)}
+              >
+                <Text
+                  className={
+                    kind === filter
+                      ? 'font-inter-semibold text-[13px] text-onPrimary'
+                      : 'font-inter-medium text-[13px] text-primary'
+                  }
+                >
+                  {filter === 'all' ? 'Todo' : catalogLabels[filter]}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
       </View>
       <MusicList
         items={items}
-        emptyMessage={term ? 'Sin resultados' : 'Sin búsquedas recientes'}
+        topFadeHeight={6}
+        emptyMessage={
+          term
+            ? waiting || results.isPending
+              ? 'Buscando…'
+              : results.isError
+                ? 'No se pudieron cargar los resultados'
+                : 'Sin resultados'
+            : 'Sin búsquedas recientes'
+        }
+        onEndReached={
+          term && !waiting && results.hasNextPage
+            ? () => {
+                if (!results.isFetching) void results.fetchNextPage()
+              }
+            : undefined
+        }
         onItemSelect={term ? rememberItem : undefined}
         footer={
           !term && recentItems.length > 0 ? (

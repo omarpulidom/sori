@@ -1,7 +1,7 @@
-import { useFocusEffect } from 'expo-router'
-import { createContext, type ReactNode, useCallback, useContext, useMemo } from 'react'
 import type { LegendListProps } from '@legendapp/list/react-native'
 import { AnimatedLegendList } from '@legendapp/list/reanimated'
+import { useFocusEffect } from 'expo-router'
+import { createContext, type ReactNode, useCallback, useContext, useMemo } from 'react'
 import { View } from 'react-native'
 import {
   GestureDetector,
@@ -191,7 +191,13 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
   }
 }
 
-function ScrollEdgeFade({ children }: { children: ReactNode }) {
+function ScrollEdgeFade({
+  children,
+  topFadeHeight = SCROLL_FADE_HEIGHT,
+}: {
+  children: ReactNode
+  topFadeHeight?: number
+}) {
   return (
     <View className='flex-1'>
       {children}
@@ -203,7 +209,7 @@ function ScrollEdgeFade({ children }: { children: ReactNode }) {
           left: 0,
           right: 0,
           zIndex: 20,
-          height: SCROLL_FADE_HEIGHT,
+          height: topFadeHeight,
           backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
         }}
       />
@@ -268,6 +274,7 @@ export function TabLegendList<Item>({
   style,
   fadeEdges = false,
   ListHeaderComponent,
+  topFadeHeight = SCROLL_FADE_HEIGHT,
   ...props
 }: Pick<
   LegendListProps<Item>,
@@ -283,8 +290,11 @@ export function TabLegendList<Item>({
   | 'drawDistance'
   | 'recycleItems'
   | 'maintainVisibleContentPosition'
+  | 'onEndReached'
+  | 'keyboardShouldPersistTaps'
 > & {
   fadeEdges?: boolean
+  topFadeHeight?: number
   data: readonly Item[]
   renderItem: NonNullable<LegendListProps<Item>['renderItem']>
 }) {
@@ -304,7 +314,7 @@ export function TabLegendList<Item>({
         contentContainerStyle={[
           contentContainerStyle,
           {
-            paddingTop: fadeEdges && !ListHeaderComponent ? SCROLL_FADE_HEIGHT : 0,
+            paddingTop: fadeEdges && !ListHeaderComponent ? topFadeHeight : 0,
             paddingBottom,
           },
         ]}
@@ -316,5 +326,9 @@ export function TabLegendList<Item>({
       />
     </GestureDetector>
   )
-  return fadeEdges ? <ScrollEdgeFade>{content}</ScrollEdgeFade> : content
+  return fadeEdges ? (
+    <ScrollEdgeFade topFadeHeight={topFadeHeight}>{content}</ScrollEdgeFade>
+  ) : (
+    content
+  )
 }

@@ -16,6 +16,7 @@ export function PlaylistOptions({
   onSelectSort,
   onChoosePlaylist,
   onEdit,
+  onFavorite,
   onClose,
 }: {
   playlist: RecentPlaylist
@@ -24,6 +25,7 @@ export function PlaylistOptions({
   onSelectSort: (criterion: SortCriterion) => void
   onChoosePlaylist: () => void
   onEdit: () => void
+  onFavorite?: () => void
   onClose: () => void
 }) {
   const toggleFavorite = usePlaylistStore((state) => state.toggleFavorite)
@@ -37,7 +39,7 @@ export function PlaylistOptions({
           compact
           icon={playlist.isFavorite ? 'heart' : 'heart-outline'}
           label={playlist.isFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
-          onPress={() => toggleFavorite(playlist.id)}
+          onPress={onFavorite ?? (() => toggleFavorite(playlist.id))}
         />
       </View>
       <MenuAction

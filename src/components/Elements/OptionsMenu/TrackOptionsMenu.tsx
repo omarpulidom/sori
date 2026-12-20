@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { catalogAlbums, musicArtists } from '@/assets/mock/homeMusic'
 import { getPlaylistTracks, type PlayerTrack } from '@/assets/mock/playerTracks'
+import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
@@ -69,6 +70,34 @@ function TrackOptions({
         pathname: '/collection',
         params: collection,
       })
+  }
+
+  if (track.catalogItem) {
+    const item = track.catalogItem
+    return (
+      <>
+        <MenuAction
+          icon='information-circle-outline'
+          label='Ir a la canción'
+          onPress={() => {
+            onClose()
+            openCatalogItem(item)
+          }}
+        />
+        <MenuAction icon='list-outline' label='Agregar a playlist' onPress={onChoosePlaylist} />
+        {playlistId && inSourcePlaylist && (
+          <MenuAction
+            destructive
+            icon='remove-circle-outline'
+            label='Eliminar de la playlist'
+            onPress={() => {
+              onClose()
+              removeTrack(playlistId, track.id)
+            }}
+          />
+        )}
+      </>
+    )
   }
 
   return (

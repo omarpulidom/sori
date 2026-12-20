@@ -1,7 +1,7 @@
-import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { Ionicons } from '@expo/vector-icons'
 import { type ImageSourcePropType, Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import {
   type Collection,
   useCollectionArtwork,
@@ -19,6 +19,11 @@ export function AlbumRow({ album, gridSize }: { album: VinylAlbum; gridSize?: nu
       collection={{
         kind: 'album',
         id: album.id,
+        ...(album.catalogItem
+          ? {
+              catalogItem: JSON.stringify(album.catalogItem),
+            }
+          : {}),
       }}
       title={album.title}
       subtitle={album.artist}
