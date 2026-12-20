@@ -4,12 +4,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
-import type { CatalogItem, CatalogSearchKind } from '@/api/Catalog/Catalog.Schemas'
+import { CatalogHooks, mergeCatalogItems } from '@/api/Catalog/Catalog.Hooks'
+import type { CatalogSearchKind } from '@/api/Catalog/Catalog.Schemas'
 import { catalogAlbums } from '@/assets/mock/homeMusic'
 import { catalogMusicItem, catalogTracks } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { catalogLabels } from '@/components/Elements/Catalog/CatalogRow'
+import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
+import {
+  SearchSuggestions,
+  selectSearchSuggestions,
+} from '@/components/Elements/Catalog/SearchSuggestions'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { useSearchHistory } from '@/store/searchHistory'
@@ -29,11 +34,13 @@ export default function SearchScreen() {
   }>()
   const [query, setQuery] = useState(initialQuery ?? '')
   const [kind, setKind] = useState<CatalogSearchKind>('all')
+  const [suggesting, setSuggesting] = useState(false)
   const [searching, setSearching] = useState(!!initialQuery)
   useEffect(() => {
     if (!initialQuery) return
     setQuery(initialQuery)
     setSearching(true)
+    setSuggesting(false)
     setKind('all')
     router.setParams({
       query: undefined,
@@ -56,6 +63,15 @@ export default function SearchScreen() {
   ])
   const waiting = term !== debounced
   const results = CatalogHooks.useSearchPages(waiting ? '' : debounced, kind)
+  const suggestions = CatalogHooks.useSuggestions(suggesting && !waiting ? debounced : '')
+  const visibleSuggestions =
+    suggesting && term && !waiting
+      ? selectSearchSuggestions(
+          term,
+          suggestions.data ?? [],
+          results.data?.pages.flatMap((page) => page.items) ?? [],
+        )
+      : []
   const recentItems = useMemo(
     () =>
       catalogRecent.map(catalogMusicItem).concat(
@@ -79,11 +95,9 @@ export default function SearchScreen() {
   const items = useMemo(() => {
     if (!term) return recentItems
     if (waiting) return []
-    const unique = new Map<string, CatalogItem>()
-    for (const page of results.data?.pages ?? []) {
-      for (const item of page.items) unique.set(`${item.kind}:${item.id}`, item)
-    }
-    return Array.from(unique.values()).map(catalogMusicItem)
+    return mergeCatalogItems(results.data?.pages.flatMap((page) => page.items) ?? []).map(
+      catalogMusicItem,
+    )
   }, [
     term,
     waiting,
@@ -92,6 +106,8 @@ export default function SearchScreen() {
   ])
   const rememberItem = useCallback(
     (item: MusicItem) => {
+      Keyboard.dismiss()
+      setSuggesting(false)
       if (item.catalogItem) {
         rememberCatalog(item.catalogItem)
         return
@@ -107,10 +123,18 @@ export default function SearchScreen() {
     ],
   )
 
+  function submitSearch(value = query) {
+    setQuery(value)
+    setDebounced(value.trim())
+    setSuggesting(false)
+    Keyboard.dismiss()
+  }
+
   function closeSearch() {
     Keyboard.dismiss()
     setQuery('')
     setSearching(false)
+    setSuggesting(false)
     setKind('all')
   }
 
@@ -151,8 +175,15 @@ export default function SearchScreen() {
               placeholder='Canciones, artistas y álbumes'
               placeholderTextColor={Colors.muted}
               value={query}
-              onChangeText={setQuery}
-              onFocus={() => setSearching(true)}
+              onChangeText={(value) => {
+                setQuery(value)
+                setSuggesting(true)
+              }}
+              onFocus={() => {
+                setSearching(true)
+                setSuggesting(true)
+              }}
+              onSubmitEditing={() => submitSearch()}
               returnKeyType='search'
               className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
             />
@@ -197,7 +228,10 @@ export default function SearchScreen() {
                 accessibilityState={{
                   selected: kind === filter,
                 }}
-                onPress={() => setKind(filter)}
+                onPress={() => {
+                  setKind(filter)
+                  submitSearch()
+                }}
               >
                 <Text
                   className={
@@ -212,10 +246,22 @@ export default function SearchScreen() {
             ))}
           </ScrollView>
         )}
+        {visibleSuggestions.length > 0 && (
+          <SearchSuggestions items={visibleSuggestions} onSelect={submitSearch} />
+        )}
       </View>
       <MusicList
         items={items}
+        scrollResetKey={`${term}:${kind}`}
         topFadeHeight={6}
+        emptyContent={
+          term && !waiting && results.isError ? (
+            <CatalogStatus
+              message='No se pudieron cargar los resultados'
+              onRetry={() => void results.refetch()}
+            />
+          ) : undefined
+        }
         emptyMessage={
           term
             ? waiting || results.isPending
@@ -226,9 +272,12 @@ export default function SearchScreen() {
             : 'Sin búsquedas recientes'
         }
         onEndReached={
-          term && !waiting && results.hasNextPage
+          term && !waiting && results.hasNextPage && !results.isFetchNextPageError
             ? () => {
-                if (!results.isFetching) void results.fetchNextPage()
+                if (!results.isFetching)
+                  void results.fetchNextPage({
+                    cancelRefetch: false,
+                  })
               }
             : undefined
         }
@@ -244,6 +293,22 @@ export default function SearchScreen() {
                 Eliminar búsquedas recientes
               </Text>
             </Pressable>
+          ) : term && !waiting && results.isFetchNextPageError ? (
+            <CatalogStatus
+              message='No se pudieron cargar más resultados'
+              onRetry={() =>
+                void results.fetchNextPage({
+                  cancelRefetch: false,
+                })
+              }
+            />
+          ) : term && !waiting && results.isRefetchError && items.length > 0 ? (
+            <CatalogStatus
+              message='No se pudo actualizar la búsqueda'
+              onRetry={() => void results.refetch()}
+            />
+          ) : term && !waiting && results.isFetchingNextPage ? (
+            <CatalogStatus message='Cargando más resultados…' />
           ) : undefined
         }
       />

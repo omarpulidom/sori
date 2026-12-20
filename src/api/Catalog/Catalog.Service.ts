@@ -1,9 +1,15 @@
 import Innertube, {
+  GridContinuation,
+  MusicPlaylistShelfContinuation,
   MusicShelfContinuation,
   Parser,
   YTNodes,
 } from 'youtubei.js/react-native'
+import { registerCatalogParsers } from './Catalog.Parser'
 import {
+  type CatalogArtistReleaseSources,
+  type CatalogBrowseReference,
+  CatalogBrowseReferenceSchema,
   type CatalogDetail,
   CatalogDetailSchema,
   type CatalogItem,
@@ -12,13 +18,20 @@ import {
   type CatalogPage,
   CatalogPageSchema,
   type CatalogSearchKind,
+  CatalogSuggestionsResponseSchema,
 } from './Catalog.Schemas'
 
 let session: Promise<Innertube> | undefined
 
 const catalogFetch: typeof fetch = async (input, init) => {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 15000)
+  const upstream = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+  const abort = () => controller.abort()
+  if (upstream?.aborted) abort()
+  upstream?.addEventListener('abort', abort, {
+    once: true,
+  })
+  const timeout = setTimeout(abort, 15000)
   try {
     return await fetch(input, {
       ...init,
@@ -26,10 +39,12 @@ const catalogFetch: typeof fetch = async (input, init) => {
     })
   } finally {
     clearTimeout(timeout)
+    upstream?.removeEventListener('abort', abort)
   }
 }
 
 function createSession() {
+  registerCatalogParsers()
   return Innertube.create({
     lang: 'es',
     location: 'MX',
@@ -99,12 +114,34 @@ function cardItem(node: YTNodes.MusicCardShelf): CatalogItem | undefined {
           : /^(canción|song)\b/i.test(node.subtitle.toString())
             ? 'song'
             : undefined
+  const subtitle = node.subtitle.toString()
+  const artists = node.subtitle.runs?.flatMap((run) => {
+    const id = 'endpoint' in run ? run.endpoint?.payload?.browseId : undefined
+    return typeof id === 'string' && id.startsWith('UC')
+      ? [
+          {
+            id,
+            title: run.text,
+          },
+        ]
+      : []
+  })
   const result = CatalogItemSchema.safeParse({
     provider: 'youtube-music',
     kind,
     id: endpoint.browseId ?? endpoint.videoId,
     title: node.title.toString(),
-    subtitle: textMetadata(node.subtitle.toString()) || (kind === 'artist' ? 'Artista' : undefined),
+    subtitle: textMetadata(subtitle) || (kind === 'artist' ? 'Artista' : undefined),
+    year: Number(subtitle.match(/\b(?:19|20)\d{2}\b/)?.[0]) || undefined,
+    releaseType:
+      kind === 'album'
+        ? /^(single|sencillo)\b/i.test(subtitle)
+          ? 'single'
+          : /^ep\b/i.test(subtitle)
+            ? 'ep'
+            : undefined
+        : undefined,
+    artists,
     artworkUri: bestArtwork(node.thumbnail?.contents ?? []),
   })
   return result.success ? result.data : undefined
@@ -127,6 +164,7 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
       subtitle:
         node.artists?.map((artist) => artist.name).join(', ') ||
         node.authors?.map((artist) => artist.name).join(', ') ||
+        (kind === 'album' ? textMetadata(node.flex_columns.at(1)?.title.toString()) : undefined) ||
         node.author?.name ||
         album?.subtitle ||
         textMetadata(node.flex_columns.at(1)?.title.toString()) ||
@@ -209,6 +247,53 @@ function normalizeItems(nodes: readonly unknown[], kind?: CatalogKind, album?: C
   return items
 }
 
+function continuationToken(nodes: readonly unknown[], fallback?: string | null) {
+  const item = nodes.find(
+    (node): node is YTNodes.ContinuationItem => node instanceof YTNodes.ContinuationItem,
+  )
+  const token = item?.endpoint.payload.token
+  return fallback || (typeof token === 'string' ? token : undefined)
+}
+
+function artistMetadata(entry: CatalogItem, artist: CatalogItem): CatalogItem {
+  return {
+    ...entry,
+    subtitle: entry.subtitle || artist.title,
+    artists: entry.artists?.length
+      ? entry.artists
+      : [
+          {
+            id: artist.id,
+            title: artist.title,
+          },
+        ],
+  }
+}
+
+function browsePage(page: ReturnType<typeof Parser.parseResponse>, kind: 'song' | 'album') {
+  const shelf =
+    kind === 'song'
+      ? page.contents_memo?.getType(YTNodes.MusicPlaylistShelf)?.[0]
+      : page.contents_memo?.getType(YTNodes.Grid)?.[0]
+  const continuation = page.continuation_contents
+  const continued =
+    continuation instanceof MusicPlaylistShelfContinuation ||
+    continuation instanceof GridContinuation
+      ? continuation
+      : undefined
+  const appendActions = page.on_response_received_actions?.filterType(
+    YTNodes.AppendContinuationItemsAction,
+  )
+  if (!continued && !shelf && !appendActions?.length)
+    throw new Error('El proveedor no devolvió la página de la colección')
+  const appended = appendActions?.flatMap((action) => action.contents ?? [])
+  const nodes = continued?.contents ?? shelf?.contents ?? appended ?? []
+  return {
+    items: normalizeItems(nodes, kind),
+    cursor: continuationToken(nodes, continued?.continuation ?? shelf?.continuation),
+  }
+}
+
 export class CatalogService {
   static async search(query: string, kind: CatalogKind, signal?: AbortSignal) {
     return (await CatalogService.searchPage(query, kind, undefined, signal)).items
@@ -234,12 +319,19 @@ export class CatalogService {
         client: 'YTMUSIC',
       })
       signal?.throwIfAborted()
-      const contents = Parser.parseResponse(response.data).continuation_contents?.as(
-        MusicShelfContinuation,
-      )
+      if (!response.success) throw new Error('No se pudieron cargar más resultados')
+      const page = Parser.parseResponse(response.data)
+      const contents = page.continuation_contents
+      const shelf = contents instanceof MusicShelfContinuation ? contents : undefined
+      const nodes =
+        shelf?.contents ??
+        page.on_response_received_actions
+          ?.filterType(YTNodes.AppendContinuationItemsAction)
+          .flatMap((action) => action.contents ?? []) ??
+        []
       return CatalogPageSchema.parse({
-        items: normalizeItems(contents?.contents ?? [], kind === 'all' ? undefined : kind),
-        cursor: contents?.continuation,
+        items: normalizeItems(nodes, kind === 'all' ? undefined : kind),
+        cursor: continuationToken(nodes, shelf?.continuation),
       })
     }
     const response = await catalog.music.search(term, {
@@ -250,20 +342,21 @@ export class CatalogService {
       response.contents?.flatMap((section) => {
         if (section instanceof YTNodes.MusicCardShelf) {
           const card = cardItem(section)
-          const children = normalizeItems(section.contents ?? []).map((item) =>
-            card?.kind === 'artist' && item.kind === 'song' && !item.subtitle
-              ? {
-                  ...item,
-                  subtitle: card.title,
-                  artists: [
-                    {
-                      id: card.id,
-                      title: card.title,
-                    },
-                  ],
-                }
-              : item,
-          )
+          const children = normalizeItems(section.contents ?? []).map((item) => {
+            if (card?.kind === 'artist' && (item.kind === 'song' || item.kind === 'album'))
+              return artistMetadata(item, card)
+            if (card?.kind === 'album' && item.kind === 'song')
+              return {
+                ...item,
+                subtitle: item.subtitle || card.subtitle,
+                artists: item.artists?.length ? item.artists : card.artists,
+                album: item.album ?? {
+                  id: card.id,
+                  title: card.title,
+                },
+              }
+            return item
+          })
           return card
             ? [
                 card,
@@ -280,7 +373,8 @@ export class CatalogService {
     )
     return CatalogPageSchema.parse({
       items: kind === 'all' ? items : items.filter((item) => item.kind === kind),
-      cursor: kind === 'all' ? undefined : shelf?.continuation,
+      cursor:
+        kind === 'all' ? undefined : continuationToken(shelf?.contents ?? [], shelf?.continuation),
     })
   }
 
@@ -288,23 +382,14 @@ export class CatalogService {
     if (!query.trim()) return []
     signal?.throwIfAborted()
     const catalog = await getSession()
-    const sections = await catalog.music.getSearchSuggestions(query.trim())
     signal?.throwIfAborted()
-    return [
-      ...new Set(
-        sections.flatMap((section) =>
-          section.contents.flatMap((item) =>
-            item instanceof YTNodes.SearchSuggestion
-              ? [
-                  item.suggestion.toString(),
-                ]
-              : [],
-          ),
-        ),
-      ),
-    ]
-      .filter(Boolean)
-      .slice(0, 8)
+    const response = await catalog.session.actions.execute('/music/get_search_suggestions', {
+      input: query.trim(),
+      client: 'YTMUSIC',
+    })
+    signal?.throwIfAborted()
+    if (!response.success) throw new Error('No se pudieron cargar las sugerencias')
+    return CatalogSuggestionsResponseSchema.parse(response.data)
   }
 
   static async detail(item: CatalogItem, signal?: AbortSignal): Promise<CatalogDetail> {
@@ -313,6 +398,7 @@ export class CatalogService {
     signal?.throwIfAborted()
     let items: CatalogItem[] = []
     let detail = item
+    let releaseSources: CatalogArtistReleaseSources | undefined
 
     switch (item.kind) {
       case 'song': {
@@ -376,50 +462,38 @@ export class CatalogService {
           title: artist.header?.title?.toString() || item.title,
           artworkUri: headerArtwork(artist.header) ?? item.artworkUri,
         }
-        items = artist.sections.flatMap((section) => {
-          if (section instanceof YTNodes.MusicShelf) {
-            const title = section.title.toString().toLocaleLowerCase()
+        releaseSources = {}
+        const sources = releaseSources
+        items = artist.sections
+          .flatMap((section) => {
             if (
-              /top songs|canciones más escuchadas|canciones principales|canciones populares/.test(
-                title,
+              section instanceof YTNodes.MusicShelf &&
+              /top songs|canciones más escuchadas|canciones principales|canciones populares/i.test(
+                section.title.toString(),
               )
             )
-              return normalizeItems(section.contents, 'song').map((song) => ({
-                ...song,
-                subtitle: song.subtitle || detail.title,
-                artists: song.artists?.length
-                  ? song.artists
-                  : [
-                      {
-                        id: detail.id,
-                        title: detail.title,
-                      },
-                    ],
-              }))
-          }
-          if (section instanceof YTNodes.MusicCarouselShelf) {
+              return normalizeItems(section.contents, 'song')
+            if (!(section instanceof YTNodes.MusicCarouselShelf)) return []
             const title = section.header?.title.toString().toLocaleLowerCase() ?? ''
-            if (/^(álbumes|albums)$/.test(title)) return normalizeItems(section.contents, 'album')
-            if (/single|sencillo|\beps?\b/.test(title))
-              return normalizeItems(section.contents, 'album').map((release) => ({
-                ...release,
-                releaseType: release.releaseType ?? ('single' as const),
-              }))
-          }
-          return []
-        })
-        items = items.map((entry) => ({
-          ...entry,
-          subtitle: entry.subtitle || detail.title,
-          artists: entry.artists?.length
-            ? entry.artists
-            : [
-                {
-                  id: detail.id,
-                  title: detail.title,
-                },
-              ],
-        }))
+            const group = /^(álbumes|albums)$/.test(title)
+              ? 'albums'
+              : /single|sencillo|\beps?\b/.test(title)
+                ? 'singles'
+                : undefined
+            if (!group) return []
+            const endpoint = section.header?.more_content?.endpoint?.payload
+            const ref = CatalogBrowseReferenceSchema.safeParse({
+              id: endpoint?.browseId,
+              params: endpoint?.params,
+            })
+            if (ref.success) sources[group] = ref.data
+            return normalizeItems(section.contents, 'album').map((release) => ({
+              ...release,
+              releaseType:
+                group === 'singles' ? (release.releaseType ?? ('single' as const)) : undefined,
+            }))
+          })
+          .map((entry) => artistMetadata(entry, detail))
         break
       }
       case 'playlist': {
@@ -433,17 +507,26 @@ export class CatalogService {
           title: title || item.title,
           artworkUri: headerArtwork(playlist.header) ?? item.artworkUri,
         }
-        items = normalizeItems(playlist.items ?? [])
+        items = normalizeItems(playlist.items ?? [], 'song')
         let page = playlist
         const seenPages = new Set([
-          items.map((entry) => entry.id).join(','),
+          playlist.items
+            .map((entry) =>
+              entry instanceof YTNodes.ContinuationItem ? entry.endpoint.payload.token : entry.id,
+            )
+            .join(','),
         ])
         while (page.has_continuation) {
           signal?.throwIfAborted()
           page = await page.getContinuation()
-          const nextItems = normalizeItems(page.items ?? [])
-          const key = nextItems.map((entry) => entry.id).join(',')
-          if (!nextItems.length || seenPages.has(key)) break
+          signal?.throwIfAborted()
+          const nextItems = normalizeItems(page.items ?? [], 'song')
+          const key = page.items
+            .map((entry) =>
+              entry instanceof YTNodes.ContinuationItem ? entry.endpoint.payload.token : entry.id,
+            )
+            .join(',')
+          if (seenPages.has(key)) break
           seenPages.add(key)
           items.push(...nextItems)
         }
@@ -455,13 +538,33 @@ export class CatalogService {
     return CatalogDetailSchema.parse({
       item: detail,
       items,
+      releaseSources,
     })
   }
 
-  static async artistSongs(item: CatalogItem, signal?: AbortSignal): Promise<CatalogItem[]> {
+  static async artistSongsPage(
+    item: CatalogItem,
+    cursor?: string,
+    signal?: AbortSignal,
+  ): Promise<CatalogPage> {
     signal?.throwIfAborted()
     const catalog = await getSession()
+    signal?.throwIfAborted()
+    if (cursor) {
+      const response = await catalog.session.actions.execute('/browse', {
+        client: 'YTMUSIC',
+        continuation: cursor,
+      })
+      signal?.throwIfAborted()
+      if (!response.success) throw new Error('No se pudieron cargar más canciones')
+      const page = browsePage(Parser.parseResponse(response.data), 'song')
+      return CatalogPageSchema.parse({
+        ...page,
+        items: page.items.map((song) => artistMetadata(song, item)),
+      })
+    }
     const artist = await catalog.music.getArtist(item.id)
+    signal?.throwIfAborted()
     const shelf = artist.sections.find(
       (section): section is YTNodes.MusicShelf =>
         section instanceof YTNodes.MusicShelf &&
@@ -469,28 +572,63 @@ export class CatalogService {
           section.title.toString(),
         ),
     )
-    signal?.throwIfAborted()
-    if (!shelf) return []
-    if (!shelf.endpoint) return normalizeItems(shelf.contents, 'song')
-    const page = await shelf.endpoint.call(catalog.session.actions, {
+    if (!shelf)
+      return {
+        items: [],
+      }
+    if (!shelf.endpoint)
+      return {
+        items: normalizeItems(shelf.contents, 'song').map((song) => artistMetadata(song, item)),
+      }
+    const response = await shelf.endpoint.call(catalog.session.actions, {
       client: 'YTMUSIC',
       parse: true,
     })
     signal?.throwIfAborted()
-    return normalizeItems(
-      page.contents_memo?.getType(YTNodes.MusicPlaylistShelf)?.[0]?.contents ?? shelf.contents,
-      'song',
-    ).map((song) => ({
-      ...song,
-      subtitle: song.subtitle || item.title,
-      artists: song.artists?.length
-        ? song.artists
-        : [
-            {
-              id: item.id,
-              title: item.title,
-            },
-          ],
-    }))
+    const page = browsePage(response, 'song')
+    return CatalogPageSchema.parse({
+      ...page,
+      items: page.items.map((song) => artistMetadata(song, item)),
+    })
+  }
+
+  static async artistReleasePage(
+    artist: CatalogItem,
+    source: CatalogBrowseReference,
+    group: 'albums' | 'singles',
+    cursor?: string,
+    signal?: AbortSignal,
+  ): Promise<CatalogPage> {
+    signal?.throwIfAborted()
+    const catalog = await getSession()
+    signal?.throwIfAborted()
+    const response = await catalog.session.actions.execute(
+      '/browse',
+      cursor
+        ? {
+            client: 'YTMUSIC',
+            continuation: cursor,
+          }
+        : {
+            client: 'YTMUSIC',
+            browseId: source.id,
+            params: source.params,
+          },
+    )
+    signal?.throwIfAborted()
+    if (!response.success) throw new Error('No se pudieron cargar los lanzamientos')
+    const page = browsePage(Parser.parseResponse(response.data), 'album')
+    return CatalogPageSchema.parse({
+      ...page,
+      items: page.items.map((entry) =>
+        artistMetadata(
+          {
+            ...entry,
+            releaseType: group === 'singles' ? (entry.releaseType ?? 'single') : undefined,
+          },
+          artist,
+        ),
+      ),
+    })
   }
 }

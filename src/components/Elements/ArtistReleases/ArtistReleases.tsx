@@ -1,10 +1,31 @@
+import { useMemo } from 'react'
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
+import type { CatalogArtistReleaseSources, CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { catalogAlbums, type MusicArtist } from '@/assets/mock/homeMusic'
+import { catalogAlbum } from '@/assets/mock/playerTracks'
+import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { AlbumRow } from '@/components/Elements/TabDock/AlbumRow'
 
-function ReleaseShelf({ title, albums }: { title: string; albums: VinylAlbum[] }) {
+type Release = VinylAlbum & {
+  releaseType?: 'single' | 'ep'
+}
+
+function ReleaseShelf({
+  title,
+  albums,
+  onLoadMore,
+  loading,
+  onRetry,
+}: {
+  title: string
+  albums: VinylAlbum[]
+  onLoadMore?: () => void
+  loading?: boolean
+  onRetry?: () => void
+}) {
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const availableWidth = width - insets.left - insets.right
@@ -26,6 +47,27 @@ function ReleaseShelf({ title, albums }: { title: string; albums: VinylAlbum[] }
         snapToInterval={cardSize + 12}
         snapToAlignment='start'
         decelerationRate='fast'
+        onScroll={
+          onLoadMore
+            ? ({ nativeEvent }) => {
+                if (
+                  nativeEvent.contentSize.width -
+                    nativeEvent.contentOffset.x -
+                    nativeEvent.layoutMeasurement.width <
+                  cardSize * 2
+                )
+                  onLoadMore()
+              }
+            : undefined
+        }
+        onContentSizeChange={
+          onLoadMore
+            ? (contentWidth) => {
+                if (contentWidth <= availableWidth) onLoadMore()
+              }
+            : undefined
+        }
+        scrollEventThrottle={64}
         contentContainerStyle={{
           paddingHorizontal: 22,
           gap: 12,
@@ -35,6 +77,19 @@ function ReleaseShelf({ title, albums }: { title: string; albums: VinylAlbum[] }
         {albums.map((album) => (
           <AlbumRow key={album.id} album={album} gridSize={cardSize} />
         ))}
+        {(loading || onRetry) && (
+          <View
+            className='justify-center'
+            style={{
+              width: cardSize,
+            }}
+          >
+            <CatalogStatus
+              message={loading ? 'Cargando…' : 'No se pudieron cargar más lanzamientos'}
+              onRetry={onRetry}
+            />
+          </View>
+        )}
       </ScrollView>
     </View>
   )
@@ -43,34 +98,110 @@ function ReleaseShelf({ title, albums }: { title: string; albums: VinylAlbum[] }
 export function ArtistReleases({
   artist,
   remoteReleases,
+  remoteArtist,
+  releaseSources,
 }: {
   artist: MusicArtist
-  remoteReleases?: (VinylAlbum & {
-    releaseType?: 'single' | 'ep'
-  })[]
+  remoteReleases?: Release[]
+  remoteArtist?: CatalogItem
+  releaseSources?: CatalogArtistReleaseSources
 }) {
-  const releases =
-    remoteReleases ??
-    artist.albumIds.flatMap((id) => {
-      const release = catalogAlbums.find((item) => item.id === id)
-      return release
-        ? [
-            release,
-          ]
-        : []
-    })
+  const albumsQuery = CatalogHooks.useArtistReleases(remoteArtist, releaseSources?.albums, 'albums')
+  const singlesQuery = CatalogHooks.useArtistReleases(
+    remoteArtist,
+    releaseSources?.singles,
+    'singles',
+  )
+  const releases = useMemo(() => {
+    const preview =
+      remoteReleases ??
+      artist.albumIds.flatMap((id) => {
+        const release = catalogAlbums.find((item) => item.id === id)
+        return release
+          ? [
+              release,
+            ]
+          : []
+      })
+    const entries = new Map(
+      preview.map((release) => [
+        release.id,
+        release,
+      ]),
+    )
+    for (const query of [
+      albumsQuery.data,
+      singlesQuery.data,
+    ]) {
+      for (const page of query?.pages ?? []) {
+        for (const item of page.items) {
+          if (!entries.has(item.id))
+            entries.set(item.id, {
+              ...catalogAlbum(item),
+              releaseType: item.releaseType,
+            })
+        }
+      }
+    }
+    return Array.from(entries.values())
+  }, [
+    remoteReleases,
+    artist,
+    albumsQuery.data,
+    singlesQuery.data,
+  ])
+
   const albums = releases.filter((release) => !release.releaseType)
   const singles = releases.filter((release) => release.releaseType)
+  function loadAlbums() {
+    if (albumsQuery.isFetching) return
+    if (albumsQuery.hasNextPage)
+      void albumsQuery.fetchNextPage({
+        cancelRefetch: false,
+      })
+    else if (!albumsQuery.data) void albumsQuery.refetch()
+  }
+  function loadSingles() {
+    if (singlesQuery.isFetching) return
+    if (singlesQuery.hasNextPage)
+      void singlesQuery.fetchNextPage({
+        cancelRefetch: false,
+      })
+    else if (!singlesQuery.data) void singlesQuery.refetch()
+  }
 
   return (
     <View className='gap-[28px] pt-[24px] pb-[12px]'>
-      {albums.length > 0 && <ReleaseShelf title='Álbumes' albums={albums} />}
+      {albums.length > 0 && (
+        <ReleaseShelf
+          title='Álbumes'
+          albums={albums}
+          onLoadMore={
+            releaseSources?.albums &&
+            !albumsQuery.isError &&
+            (!albumsQuery.data || albumsQuery.hasNextPage)
+              ? loadAlbums
+              : undefined
+          }
+          loading={albumsQuery.isFetching}
+          onRetry={albumsQuery.isError ? loadAlbums : undefined}
+        />
+      )}
       {singles.length > 0 && (
         <ReleaseShelf
           title={
             singles.some((release) => release.releaseType === 'ep') ? 'Sencillos y EP' : 'Sencillos'
           }
           albums={singles}
+          onLoadMore={
+            releaseSources?.singles &&
+            !singlesQuery.isError &&
+            (!singlesQuery.data || singlesQuery.hasNextPage)
+              ? loadSingles
+              : undefined
+          }
+          loading={singlesQuery.isFetching}
+          onRetry={singlesQuery.isError ? loadSingles : undefined}
         />
       )}
     </View>

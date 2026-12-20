@@ -2,13 +2,15 @@ import { Ionicons } from '@expo/vector-icons'
 import { useEffect, useMemo, useState } from 'react'
 import { Keyboard, Pressable, TextInput, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
-import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
+import { CatalogHooks, mergeCatalogItems } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { catalogTrack } from '@/assets/mock/playerTracks'
 import { Colors } from '@/components/colors'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { useSearchHistory } from '@/store/searchHistory'
+import { CatalogStatus } from './CatalogStatus'
+import { SearchSuggestions, selectSearchSuggestions } from './SearchSuggestions'
 
 const searchTransition = LinearTransition.duration(180)
 
@@ -20,12 +22,28 @@ export function CatalogBrowser({
   addedIds: ReadonlySet<string>
 }) {
   const [query, setQuery] = useState('')
+  const [suggesting, setSuggesting] = useState(false)
   const [searching, setSearching] = useState(false)
   const [debounced, setDebounced] = useState('')
   const recent = useSearchHistory((state) => state.catalogRecent)
   const term = query.trim()
   const waiting = term !== debounced
   const results = CatalogHooks.useSearchPages(waiting ? '' : debounced, 'song')
+  const suggestions = CatalogHooks.useSuggestions(suggesting && !waiting ? debounced : '')
+  const visibleSuggestions =
+    suggesting && term && !waiting
+      ? selectSearchSuggestions(
+          term,
+          suggestions.data ?? [],
+          results.data?.pages.flatMap((page) => page.items) ?? [],
+        )
+      : []
+  function submitSearch(value = query) {
+    setQuery(value)
+    setDebounced(value.trim())
+    setSuggesting(false)
+    Keyboard.dismiss()
+  }
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(term), 300)
     return () => clearTimeout(timer)
@@ -35,11 +53,9 @@ export function CatalogBrowser({
   const items = useMemo(() => {
     if (!term) return recent.filter((item) => item.kind === 'song').map(catalogTrack)
     if (waiting) return []
-    const unique = new Map<string, CatalogItem>()
-    for (const page of results.data?.pages ?? []) {
-      for (const item of page.items) unique.set(item.id, item)
-    }
-    return Array.from(unique.values()).map(catalogTrack)
+    return mergeCatalogItems(results.data?.pages.flatMap((page) => page.items) ?? []).map(
+      catalogTrack,
+    )
   }, [
     term,
     waiting,
@@ -62,8 +78,15 @@ export function CatalogBrowser({
               placeholder='Buscar canciones'
               placeholderTextColor={Colors.muted}
               value={query}
-              onChangeText={setQuery}
-              onFocus={() => setSearching(true)}
+              onChangeText={(value) => {
+                setQuery(value)
+                setSuggesting(true)
+              }}
+              onFocus={() => {
+                setSearching(true)
+                setSuggesting(true)
+              }}
+              onSubmitEditing={() => submitSearch()}
               returnKeyType='search'
               className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
             />
@@ -83,6 +106,7 @@ export function CatalogBrowser({
                   Keyboard.dismiss()
                   setQuery('')
                   setSearching(false)
+                  setSuggesting(false)
                 }}
               >
                 <Ionicons name='close' size={24} color={Colors.primary} />
@@ -90,9 +114,40 @@ export function CatalogBrowser({
             </Animated.View>
           )}
         </Animated.View>
+        {visibleSuggestions.length > 0 && (
+          <SearchSuggestions items={visibleSuggestions} onSelect={submitSearch} />
+        )}
       </View>
       <MusicList
         items={items}
+        scrollResetKey={term}
+        emptyContent={
+          term && !waiting && results.isError ? (
+            <CatalogStatus
+              message='No se pudieron cargar los resultados'
+              onRetry={() => void results.refetch()}
+            />
+          ) : undefined
+        }
+        footer={
+          term && !waiting && results.isFetchNextPageError ? (
+            <CatalogStatus
+              message='No se pudieron cargar más resultados'
+              onRetry={() =>
+                void results.fetchNextPage({
+                  cancelRefetch: false,
+                })
+              }
+            />
+          ) : term && !waiting && results.isRefetchError && items.length > 0 ? (
+            <CatalogStatus
+              message='No se pudo actualizar la búsqueda'
+              onRetry={() => void results.refetch()}
+            />
+          ) : term && !waiting && results.isFetchingNextPage ? (
+            <CatalogStatus message='Cargando más resultados…' />
+          ) : undefined
+        }
         onChooseCatalogSong={onChooseSong}
         addedCatalogIds={addedIds}
         emptyMessage={
@@ -105,9 +160,12 @@ export function CatalogBrowser({
             : 'Busca una canción para agregarla'
         }
         onEndReached={
-          term && !waiting && results.hasNextPage
+          term && !waiting && results.hasNextPage && !results.isFetchNextPageError
             ? () => {
-                if (!results.isFetching) void results.fetchNextPage()
+                if (!results.isFetching)
+                  void results.fetchNextPage({
+                    cancelRefetch: false,
+                  })
               }
             : undefined
         }

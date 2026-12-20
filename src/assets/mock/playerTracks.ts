@@ -19,7 +19,15 @@ export function catalogAlbum(item: CatalogItem): VinylAlbum {
   return {
     id: item.id,
     title: item.title,
-    artist: item.subtitle ?? '',
+    artist:
+      item.subtitle ||
+      (item.kind === 'song'
+        ? 'Canción'
+        : item.kind === 'artist'
+          ? 'Artista'
+          : item.kind === 'playlist'
+            ? 'Playlist'
+            : 'Álbum'),
     artwork: item.artworkUri
       ? {
           uri: item.artworkUri,

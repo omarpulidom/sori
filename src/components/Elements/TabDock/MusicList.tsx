@@ -2,9 +2,10 @@ import { Ionicons } from '@expo/vector-icons'
 import {
   LegendList,
   type LegendListProps,
+  type LegendListRef,
   type LegendListRenderItemProps,
 } from '@legendapp/list/react-native'
-import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, type ScrollView, Text, View } from 'react-native'
 import {
   type SharedValue,
@@ -34,7 +35,11 @@ import { useTrackLibrary } from '@/store/trackLibrary'
 import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
 
-export type MusicItem = VinylAlbum | PlayerTrack
+type MusicListArtist = VinylAlbum & {
+  collectionKind: 'artist'
+}
+
+export type MusicItem = VinylAlbum | PlayerTrack | MusicListArtist
 
 const COLLECTION_LIST_INSET = 22
 
@@ -55,7 +60,12 @@ function isTrack(item: MusicItem): item is PlayerTrack {
 function itemCollection(item: MusicItem): Collection {
   const catalog = item.catalogItem
   return {
-    kind: catalog?.kind === 'artist' || catalog?.kind === 'playlist' ? catalog.kind : 'album',
+    kind:
+      'collectionKind' in item
+        ? item.collectionKind
+        : catalog?.kind === 'artist' || catalog?.kind === 'playlist'
+          ? catalog.kind
+          : 'album',
     id: item.id,
     ...(catalog
       ? {
@@ -220,9 +230,11 @@ export function MusicList({
   header,
   footer,
   emptyMessage,
+  emptyContent,
   onItemSelect,
   onEndReached,
   topFadeHeight,
+  scrollResetKey,
   onChooseCatalogSong,
   addedCatalogIds,
 }: {
@@ -230,9 +242,11 @@ export function MusicList({
   header?: ReactElement
   footer?: ReactElement
   emptyMessage?: string
+  emptyContent?: ReactElement
   onItemSelect?: (item: MusicItem) => void
   onEndReached?: () => void
   topFadeHeight?: number
+  scrollResetKey?: string
   onChooseCatalogSong?: (item: CatalogItem) => void
   addedCatalogIds?: ReadonlySet<string>
   collection?: {
@@ -246,6 +260,18 @@ export function MusicList({
     trackMenuSource?: TrackMenuSource
   }
 }) {
+  const listRef = useRef<LegendListRef>(null)
+  useEffect(() => {
+    if (scrollResetKey !== undefined)
+      void listRef.current
+        ?.scrollToOffset({
+          offset: 0,
+          animated: false,
+        })
+        .catch(() => undefined)
+  }, [
+    scrollResetKey,
+  ])
   const scrollRef = useAnimatedRef<ScrollView>()
   const clampScrollStart = collection?.clampScrollStart ?? false
   const collectionScrollOffset = collection?.scrollOffset
@@ -342,11 +368,8 @@ export function MusicList({
           else player.playQueue(tracks, trackIndex)
         }
       } else {
-        openCollection(
-          itemCollection(item),
-          item.artwork,
-          item.catalogItem?.kind === 'artist' ? 26 : 5,
-        )
+        const collection = itemCollection(item)
+        openCollection(collection, item.artwork, collection.kind === 'artist' ? 26 : 5)
       }
       onItemSelect?.(item)
     },
@@ -396,6 +419,7 @@ export function MusicList({
   return (
     <>
       <List
+        ref={listRef}
         {...(collection
           ? {
               ListHeaderComponent: collection.header,
@@ -431,9 +455,11 @@ export function MusicList({
         keyboardShouldPersistTaps='handled'
         keyExtractor={keyExtractor}
         ListEmptyComponent={
-          <Text className='font-inter-regular text-muted text-center p-[20px]'>
-            {emptyMessage ?? (collection ? 'Sin canciones' : 'Sin resultados')}
-          </Text>
+          emptyContent ?? (
+            <Text className='font-inter-regular text-muted text-center p-[20px]'>
+              {emptyMessage ?? (collection ? 'Sin canciones' : 'Sin resultados')}
+            </Text>
+          )
         }
         renderItem={renderItem}
         extraData={renderItem}
@@ -445,16 +471,16 @@ export function MusicList({
       <MusicItemMenu
         item={menuItem && !isTrack(menuItem) ? menuItem : undefined}
         actionLabel={
-          menuItem?.catalogItem?.kind === 'artist'
+          menuItem && itemCollection(menuItem).kind === 'artist'
             ? 'Ir al artista'
-            : menuItem?.catalogItem?.kind === 'playlist'
+            : menuItem && itemCollection(menuItem).kind === 'playlist'
               ? 'Ir a la playlist'
               : 'Ir al álbum'
         }
         icon={
-          menuItem?.catalogItem?.kind === 'artist'
+          menuItem && itemCollection(menuItem).kind === 'artist'
             ? 'person-outline'
-            : menuItem?.catalogItem?.kind === 'playlist'
+            : menuItem && itemCollection(menuItem).kind === 'playlist'
               ? 'list-outline'
               : 'albums-outline'
         }

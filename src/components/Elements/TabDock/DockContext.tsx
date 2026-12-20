@@ -1,7 +1,7 @@
-import type { LegendListProps } from '@legendapp/list/react-native'
+import type { LegendListProps, LegendListRef } from '@legendapp/list/react-native'
 import { AnimatedLegendList } from '@legendapp/list/reanimated'
 import { useFocusEffect } from 'expo-router'
-import { createContext, type ReactNode, useCallback, useContext, useMemo } from 'react'
+import { createContext, type ReactNode, type Ref, useCallback, useContext, useMemo } from 'react'
 import { View } from 'react-native'
 import {
   GestureDetector,
@@ -295,6 +295,7 @@ export function TabLegendList<Item>({
 > & {
   fadeEdges?: boolean
   topFadeHeight?: number
+  ref?: Ref<LegendListRef>
   data: readonly Item[]
   renderItem: NonNullable<LegendListProps<Item>['renderItem']>
 }) {

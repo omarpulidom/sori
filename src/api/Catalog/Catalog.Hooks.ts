@@ -1,6 +1,36 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import type { CatalogItem, CatalogKind, CatalogSearchKind } from './Catalog.Schemas'
+import type {
+  CatalogBrowseReference,
+  CatalogItem,
+  CatalogKind,
+  CatalogPage,
+  CatalogSearchKind,
+} from './Catalog.Schemas'
 import { CatalogService } from './Catalog.Service'
+
+const catalogCache = {
+  staleTime: 5 * 60 * 1000,
+  gcTime: 24 * 60 * 60 * 1000,
+  retry: 1,
+}
+
+function nextCursor(
+  page: CatalogPage,
+  _pages: CatalogPage[],
+  _cursor: string | undefined,
+  cursors: (string | undefined)[],
+) {
+  return page.cursor && !cursors.includes(page.cursor) ? page.cursor : undefined
+}
+
+export function mergeCatalogItems(items: readonly CatalogItem[]) {
+  const unique = new Map<string, CatalogItem>()
+  for (const item of items) {
+    const key = `${item.kind}:${item.id}`
+    if (!unique.has(key)) unique.set(key, item)
+  }
+  return Array.from(unique.values())
+}
 
 export class CatalogHooks {
   static KEYS = {
@@ -16,7 +46,7 @@ export class CatalogHooks {
       [
         'catalog',
         'youtube-music',
-        'detail-v3',
+        'detail-v4',
         item?.kind,
         item?.id,
       ] as const,
@@ -28,8 +58,7 @@ export class CatalogHooks {
       queryKey: CatalogHooks.KEYS.search(term, kind),
       queryFn: ({ signal }) => CatalogService.search(term, kind, signal),
       enabled: term.length > 0,
-      staleTime: 5 * 60 * 1000,
-      retry: 0,
+      ...catalogCache,
     })
   }
 
@@ -39,16 +68,15 @@ export class CatalogHooks {
       queryKey: [
         'catalog',
         'youtube-music',
-        'search-pages-v2',
+        'search-pages-v4',
         kind,
         term,
       ],
       queryFn: ({ pageParam, signal }) => CatalogService.searchPage(term, kind, pageParam, signal),
       initialPageParam: undefined as string | undefined,
-      getNextPageParam: (page) => page.cursor,
+      getNextPageParam: nextCursor,
       enabled: !!term,
-      staleTime: 5 * 60 * 1000,
-      retry: 0,
+      ...catalogCache,
     })
   }
 
@@ -58,31 +86,56 @@ export class CatalogHooks {
       queryKey: [
         'catalog',
         'youtube-music',
-        'suggestions',
+        'suggestions-v2',
         term,
       ],
       queryFn: ({ signal }) => CatalogService.suggestions(term, signal),
       enabled: term.length > 1,
-      staleTime: 5 * 60 * 1000,
-      retry: 0,
+      ...catalogCache,
     })
   }
 
   static useArtistSongs(item: CatalogItem | null) {
-    return useQuery({
+    return useInfiniteQuery({
       queryKey: [
         'catalog',
         'youtube-music',
-        'artist-songs',
+        'artist-song-pages',
         item?.id,
       ],
-      queryFn: ({ signal }) => {
+      queryFn: ({ pageParam, signal }) => {
         if (!item) throw new Error('Selecciona un artista')
-        return CatalogService.artistSongs(item, signal)
+        return CatalogService.artistSongsPage(item, pageParam, signal)
       },
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: nextCursor,
       enabled: item !== null,
-      staleTime: 5 * 60 * 1000,
-      retry: 0,
+      ...catalogCache,
+    })
+  }
+
+  static useArtistReleases(
+    item: CatalogItem | undefined,
+    source: CatalogBrowseReference | undefined,
+    group: 'albums' | 'singles',
+  ) {
+    return useInfiniteQuery({
+      queryKey: [
+        'catalog',
+        'youtube-music',
+        'artist-releases',
+        item?.id,
+        group,
+        source,
+      ],
+      queryFn: ({ pageParam, signal }) => {
+        if (!item || !source) throw new Error('No hay más lanzamientos disponibles')
+        return CatalogService.artistReleasePage(item, source, group, pageParam, signal)
+      },
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: nextCursor,
+      enabled: false,
+      ...catalogCache,
     })
   }
 
@@ -94,8 +147,7 @@ export class CatalogHooks {
         return CatalogService.detail(item, signal)
       },
       enabled: item !== null,
-      staleTime: 5 * 60 * 1000,
-      retry: 0,
+      ...catalogCache,
     })
   }
 }

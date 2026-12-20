@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
-import { useCallback, useMemo, useState } from 'react'
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router'
+import { type ReactElement, useCallback, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   useAnimatedReaction,
@@ -10,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
-import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
+import { CatalogHooks, mergeCatalogItems } from '@/api/Catalog/Catalog.Hooks'
 import {
   type CatalogDetail,
   type CatalogItem,
@@ -27,6 +27,7 @@ import { Colors } from '@/components/colors'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CatalogCollection } from '@/components/Elements/Catalog/CatalogCollection'
 import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
+import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { PlaylistAddMusic } from '@/components/Elements/Catalog/PlaylistAddMusic'
 import {
   COLLECTION_ACTION_SIZE,
@@ -116,8 +117,11 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
   )
   const remote = useMemo(
     () => ({
+      ...detail.data,
       item: detail.data?.item ?? item,
-      items: songs.data ?? detail.data?.items ?? [],
+      items: songs.data
+        ? mergeCatalogItems(songs.data.pages.flatMap((page) => page.items))
+        : (detail.data?.items ?? []),
     }),
     [
       detail.data,
@@ -125,16 +129,51 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
       songs.data,
     ],
   )
-  const loading = detail.isPending || (view === 'songs' && songs.isPending)
-  const error = detail.isError || (view === 'songs' && songs.isError)
+  const viewingSongs = item.kind === 'artist' && view === 'songs'
+  const loading = detail.isPending || (viewingSongs && songs.isPending)
+  const error = detail.isError || (viewingSongs && songs.isError && !songs.isFetchNextPageError)
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = songs
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetching && !isFetchNextPageError)
+      void fetchNextPage({
+        cancelRefetch: false,
+      })
+  }, [
+    hasNextPage,
+    isFetching,
+    isFetchNextPageError,
+    fetchNextPage,
+  ])
+  function retry() {
+    if (detail.isError) void detail.refetch()
+    if (viewingSongs && songs.isError) void songs.refetch()
+  }
+  const pageStatus = songs.isFetchNextPageError ? (
+    <CatalogStatus
+      message='No se pudieron cargar más canciones'
+      onRetry={() =>
+        void songs.fetchNextPage({
+          cancelRefetch: false,
+        })
+      }
+    />
+  ) : songs.isFetchingNextPage ? (
+    <CatalogStatus message='Cargando más canciones…' />
+  ) : undefined
   return (
     <CollectionContent
       kind={item.kind}
       id={item.id}
       view={view}
       remote={remote}
+      remoteReady={detail.data !== undefined}
       remoteLoading={loading}
       remoteError={error}
+      remoteRetry={retry}
+      remoteLoadMore={
+        viewingSongs && songs.hasNextPage && !songs.isFetchNextPageError ? loadMore : undefined
+      }
+      remotePageStatus={pageStatus}
     />
   )
 }
@@ -144,12 +183,20 @@ function CollectionContent({
   id,
   view,
   remote,
+  remoteReady,
   remoteLoading,
   remoteError,
+  remoteRetry,
+  remoteLoadMore,
+  remotePageStatus,
 }: CollectionParams & {
   remote?: CatalogDetail
+  remoteReady?: boolean
   remoteLoading?: boolean
   remoteError?: boolean
+  remoteRetry?: () => void
+  remoteLoadMore?: () => void
+  remotePageStatus?: ReactElement
 }) {
   const remoteItem = remote?.item
   const album = useMemo(
@@ -236,8 +283,7 @@ function CollectionContent({
     ],
   )
   function ensurePlaylist() {
-    if (!playlist || (remoteItem && !localPlaylist && (remoteLoading || remoteError)))
-      return undefined
+    if (!playlist || (remoteItem && !localPlaylist && !remoteReady)) return undefined
     if (remoteItem && (!localPlaylist || localPlaylist.removedFromLibrary))
       return saveCatalogPlaylist(remoteItem, remote?.items ?? [])
     return playlist.id
@@ -443,6 +489,17 @@ function CollectionContent({
   const yearHeight = useSharedValue(0)
   const [yearVisible, setYearVisible] = useState(false)
   const hasTracks = tracks.length > 0
+  const collectionFocused = useIsFocused()
+  const canLoadWheelPage =
+    collectionFocused && layout === 'wheel' && !!remoteLoadMore && tracks.length > 0
+  const trackCount = tracks.length
+  useAnimatedReaction(
+    () =>
+      canLoadWheelPage && scrollPosition.value >= Math.max(0, trackCount - 5) ? trackCount : 0,
+    (nearEnd, previous) => {
+      if (nearEnd && nearEnd !== previous && remoteLoadMore) scheduleOnRN(remoteLoadMore)
+    },
+  )
   const hasPlayableTracks = tracks.some((track) => !track.catalogItem)
   const wheelArtwork = layout === 'wheel' && hasTracks ? artwork : undefined
   const useHeroMetadataInCurve = layout === 'wheel' && !!(album || playlist)
@@ -704,7 +761,7 @@ function CollectionContent({
                 {
                   icon: 'add' as const,
                   label: 'Agregar música a la playlist',
-                  disabled: !!remoteLoading || !!remoteError,
+                  disabled: !!remoteItem && !localPlaylist && !remoteReady,
                   onPress: () => {
                     const playlistId = ensurePlaylist()
                     if (playlistId)
@@ -948,6 +1005,12 @@ function CollectionContent({
           <View className='flex-1 relative'>
             <MusicList
               items={tracks}
+              onEndReached={remoteLoadMore}
+              emptyContent={
+                remoteError ? (
+                  <CatalogStatus message='No se pudo cargar la colección' onRetry={remoteRetry} />
+                ) : undefined
+              }
               emptyMessage={
                 remoteLoading
                   ? 'Cargando…'
@@ -974,10 +1037,30 @@ function CollectionContent({
                   )),
                 footer:
                   artistDetail && artist ? (
-                    <ArtistReleases artist={artist} remoteReleases={remoteReleases} />
+                    <>
+                      <ArtistReleases
+                        artist={artist}
+                        remoteReleases={remoteReleases}
+                        remoteArtist={remoteItem}
+                        releaseSources={remote?.releaseSources}
+                      />
+                      {remoteError && hasTracks && (
+                        <CatalogStatus
+                          message='No se pudo actualizar la colección'
+                          onRetry={remoteRetry}
+                        />
+                      )}
+                    </>
                   ) : (
                     <View className='pt-[18px] pb-[8px]'>
                       <CollectionSummary tracks={tracks} />
+                      {remoteError && hasTracks && (
+                        <CatalogStatus
+                          message='No se pudo actualizar la colección'
+                          onRetry={remoteRetry}
+                        />
+                      )}
+                      {remotePageStatus}
                     </View>
                   ),
               }}
@@ -1000,28 +1083,41 @@ function CollectionContent({
             />
           </View>
         ) : hasTracks ? (
-          <TrackWheel
-            key={`${kind}-${id}`}
-            collectionKey={`${kind}:${id}`}
-            tracks={tracks}
-            initialIndex={initialIndex}
-            scrollPosition={scrollPosition}
-            leadingSpace={leadingSpace}
-            topEdgeFade={!wheelArtwork}
-            focusRequest={focusRequest}
-            playingTrackId={playingTrackId}
-            trackMenuSource={trackMenuSource}
-            onPlay={playTrack}
-          />
+          <>
+            <TrackWheel
+              key={`${kind}-${id}`}
+              collectionKey={`${kind}:${id}`}
+              tracks={tracks}
+              initialIndex={initialIndex}
+              scrollPosition={scrollPosition}
+              leadingSpace={leadingSpace}
+              topEdgeFade={!wheelArtwork}
+              focusRequest={focusRequest}
+              playingTrackId={playingTrackId}
+              trackMenuSource={trackMenuSource}
+              onPlay={playTrack}
+            />
+            {(remoteError || remotePageStatus) && (
+              <View className='absolute inset-x-0 bottom-0 bg-background' pointerEvents='box-none'>
+                {remoteError && (
+                  <CatalogStatus
+                    message='No se pudo actualizar la colección'
+                    onRetry={remoteRetry}
+                  />
+                )}
+                {remotePageStatus}
+              </View>
+            )}
+          </>
         ) : (
           <View className='flex-1 items-center justify-center'>
-            <Text className='font-inter-regular text-[15px] text-muted'>
-              {remoteLoading
-                ? 'Cargando…'
-                : remoteError
-                  ? 'No se pudo cargar la colección'
-                  : 'Sin canciones'}
-            </Text>
+            {remoteError ? (
+              <CatalogStatus message='No se pudo cargar la colección' onRetry={remoteRetry} />
+            ) : (
+              <Text className='font-inter-regular text-[15px] text-muted'>
+                {remoteLoading ? 'Cargando…' : 'Sin canciones'}
+              </Text>
+            )}
             {playlist && (
               <View className='self-stretch px-[24px] mt-[18px]'>{collectionActions}</View>
             )}
