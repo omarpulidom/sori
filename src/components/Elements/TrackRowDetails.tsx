@@ -1,0 +1,62 @@
+import { Ionicons } from '@expo/vector-icons'
+import { Text, View } from 'react-native'
+import { Colors } from '@/components/colors'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import type { PlayerTrack } from '@/lib/musicData'
+
+export const TRACK_ROW_HEIGHT = 62
+export const TRACK_ROW_INSET = 22
+export const TRACK_ROW_CLASS =
+  'flex-row items-center gap-[8px] min-h-[62px] py-[8px] border-b-hairline border-border'
+export const QUEUE_ROW_HEIGHT = 64
+export const QUEUE_SECONDARY_COLOR = 'rgba(255, 255, 255, 0.76)'
+
+export function TrackRowDetails({ track, dark = false }: { track?: PlayerTrack; dark?: boolean }) {
+  const size = dark ? 44 : 36
+  const secondary = dark ? QUEUE_SECONDARY_COLOR : Colors.muted
+  return (
+    <>
+      {track ? (
+        <Artwork
+          source={track.artwork}
+          size={size}
+          className='rounded-[6px]'
+          style={{
+            width: size,
+            height: size,
+          }}
+        />
+      ) : (
+        <View
+          className='rounded-[6px] bg-surface items-center justify-center'
+          style={{
+            width: size,
+            height: size,
+          }}
+        >
+          <Ionicons name='musical-note-outline' size={20} color={secondary} />
+        </View>
+      )}
+      <View className={dark ? 'flex-1 min-w-0 gap-[3px]' : 'flex-1 min-w-0 gap-[4px]'}>
+        <Text
+          className={dark ? 'font-inter-semibold text-[14px]' : 'font-inter-medium text-[14px]'}
+          style={{
+            color: dark ? '#ffffff' : Colors.primary,
+          }}
+          numberOfLines={1}
+        >
+          {track?.title ?? 'Canción no disponible'}
+        </Text>
+        <Text
+          className='font-inter-regular text-[12px]'
+          style={{
+            color: secondary,
+          }}
+          numberOfLines={1}
+        >
+          {track?.artist}
+        </Text>
+      </View>
+    </>
+  )
+}

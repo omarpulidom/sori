@@ -29,6 +29,12 @@ import {
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
+import {
+  TRACK_ROW_CLASS,
+  TRACK_ROW_HEIGHT,
+  TRACK_ROW_INSET,
+  TrackRowDetails,
+} from '@/components/Elements/TrackRowDetails'
 import { getAlbumTracks, type PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary } from '@/store/trackLibrary'
@@ -41,7 +47,7 @@ type MusicListArtist = VinylAlbum & {
 
 export type MusicItem = VinylAlbum | PlayerTrack | MusicListArtist
 
-const COLLECTION_LIST_INSET = 22
+const COLLECTION_LIST_INSET = TRACK_ROW_INSET
 
 const trackActionColor = '#858d9a'
 const heartOutlineStyle = {
@@ -109,7 +115,7 @@ const MusicRow = memo(function MusicRow({
           ? 'flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'
           : trackNumber !== undefined
             ? 'flex-row items-center gap-[8px] min-h-[54px] py-[5px] border-b-hairline border-border'
-            : 'flex-row items-center gap-[8px] min-h-[62px] py-[8px] border-b-hairline border-border'
+            : TRACK_ROW_CLASS
       }
     >
       <Pressable
@@ -122,44 +128,48 @@ const MusicRow = memo(function MusicRow({
         accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? 'Ir al artista' : albumCollection.kind === 'playlist' ? 'Ir a la playlist' : 'Ir al álbum') : item.catalogItem ? 'Ir a la canción' : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
         onPress={() => onSelect(item, index)}
       >
-        {trackNumber !== undefined ? (
-          <Text className='w-[20px] text-center font-inter-regular text-[12px] text-muted'>
-            {trackNumber}
-          </Text>
+        {!isAlbum && trackNumber === undefined ? (
+          <TrackRowDetails track={item} />
         ) : (
-          <Artwork
-            ref={isAlbum ? artworkRef(albumCollection) : undefined}
-            source={item.artwork}
-            size={isAlbum ? 52 : 36}
-            className={
-              isAlbum
-                ? albumCollection.kind === 'artist'
-                  ? 'w-[52px] h-[52px] rounded-full'
-                  : 'w-[52px] h-[52px] rounded-[5px]'
-                : 'w-[36px] h-[36px] rounded-[6px]'
-            }
-            style={{
-              opacity: isAlbum && isArtworkHidden(albumCollection) ? 0 : 1,
-            }}
-          />
+          <>
+            {trackNumber !== undefined ? (
+              <Text className='w-[20px] text-center font-inter-regular text-[12px] text-muted'>
+                {trackNumber}
+              </Text>
+            ) : (
+              <Artwork
+                ref={artworkRef(albumCollection)}
+                source={item.artwork}
+                size={52}
+                className={
+                  albumCollection.kind === 'artist'
+                    ? 'w-[52px] h-[52px] rounded-full'
+                    : 'w-[52px] h-[52px] rounded-[5px]'
+                }
+                style={{
+                  opacity: isArtworkHidden(albumCollection) ? 0 : 1,
+                }}
+              />
+            )}
+            <View className='flex-1 min-w-0 gap-[4px]'>
+              <Text
+                className={
+                  isAlbum
+                    ? 'font-inter-semibold text-[15px] text-primary'
+                    : 'font-inter-medium text-[14px] text-primary'
+                }
+                numberOfLines={1}
+              >
+                {item.title}
+              </Text>
+              {trackNumber === undefined && (
+                <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
+                  {item.artist}
+                </Text>
+              )}
+            </View>
+          </>
         )}
-        <View className='flex-1 min-w-0 gap-[4px]'>
-          <Text
-            className={
-              isAlbum
-                ? 'font-inter-semibold text-[15px] text-primary'
-                : 'font-inter-medium text-[14px] text-primary'
-            }
-            numberOfLines={1}
-          >
-            {item.title}
-          </Text>
-          {trackNumber === undefined && (
-            <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-              {item.artist}
-            </Text>
-          )}
-        </View>
       </Pressable>
       {added !== undefined ? (
         <Pressable
@@ -463,7 +473,9 @@ export function MusicList({
         }
         renderItem={renderItem}
         extraData={renderItem}
-        estimatedItemSize={albumTrackNumbers ? 55 : tracks.length === items.length ? 62 : 73}
+        estimatedItemSize={
+          albumTrackNumbers ? 55 : tracks.length === items.length ? TRACK_ROW_HEIGHT : 73
+        }
         drawDistance={300}
         recycleItems
         maintainVisibleContentPosition={false}
