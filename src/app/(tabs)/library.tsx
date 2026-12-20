@@ -145,7 +145,14 @@ export default function LibraryScreen() {
     ],
   )
   const sortedArtists = useMemo(
-    () => sortMusic(musicArtists, librarySorts.artists, (artist) => artist.name),
+    () =>
+      sortMusic(musicArtists, librarySorts.artists, (artist) => artist.name).map((artist) => ({
+        id: artist.id,
+        title: artist.name,
+        artist: 'Artista',
+        artwork: artist.artwork,
+        collectionKind: 'artist' as const,
+      })),
     [
       librarySorts.artists,
     ],
@@ -263,6 +270,8 @@ export default function LibraryScreen() {
               }
             />
           )
+        ) : section === 'artists' ? (
+          <MusicList key='artists' items={sortedArtists} emptyMessage='Sin artistas' />
         ) : (
           <TabScrollView
             key={`${section}-${isGrid}`}
@@ -289,19 +298,6 @@ export default function LibraryScreen() {
                 })}
               </View>
             )}
-            {section === 'artists' &&
-              sortedArtists.map((artist) => (
-                <CollectionRow
-                  key={artist.id}
-                  collection={{
-                    kind: 'artist',
-                    id: artist.id,
-                  }}
-                  title={artist.name}
-                  subtitle={`${artist.albumIds.length} lanzamientos`}
-                  artwork={artist.artwork}
-                />
-              ))}
             {section === 'albums' && (
               <View className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}>
                 {sortedAlbums.map((album) => (
