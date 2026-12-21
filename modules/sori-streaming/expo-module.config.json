@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["SoriStreamingModule"] },
+  "android": { "modules": ["expo.modules.soristreaming.SoriStreamingModule"] }
+}

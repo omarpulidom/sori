@@ -6,6 +6,7 @@
     "scheme": "sori",
     "platforms": ["ios", "android"],
     "plugins": [
+      "./modules/sori-streaming/plugin.js",
       "expo-dev-client",
       "expo-router",
       "expo-font",
