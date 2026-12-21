@@ -39,7 +39,7 @@ export function TrackRowDetails({ track, dark = false }: { track?: PlayerTrack; 
       )}
       <View className={dark ? 'flex-1 min-w-0 gap-[3px]' : 'flex-1 min-w-0 gap-[4px]'}>
         <Text
-          className={dark ? 'font-inter-semibold text-[14px]' : 'font-inter-medium text-[14px]'}
+          className='font-inter-medium text-[14px]'
           style={{
             color: dark ? '#ffffff' : Colors.primary,
           }}
