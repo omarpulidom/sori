@@ -1042,6 +1042,7 @@ export class CatalogService {
     onResult: (line: string) => void,
     paced = false,
     mintPoToken?: () => Promise<Uint8Array>,
+    startTimeMs = 0,
   ) {
     signal.throwIfAborted()
     const catalog = await getSession(true)
@@ -1127,6 +1128,7 @@ export class CatalogService {
         preferredAudioCodec: 'aac',
       },
       isPostLiveDvr: false,
+      startTimeMs,
       maxRetries: 0,
       stallDetectionMs: paced ? 30000 : 15000,
     })

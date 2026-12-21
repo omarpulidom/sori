@@ -58,6 +58,17 @@ export async function verifyPlayer(
     ])
     await waitFor((state) => state.isPlaying && state.positionMs > 500, signal, 150000)
     report('F03 · audio real y progreso')
+    if (background) {
+      report('F03 · esperando segundo plano')
+      await waitFor(
+        (current) => AppState.currentState === 'background' && current.isPlaying,
+        signal,
+        45000,
+      )
+      const position = usePlayerStore.getState().positionMs
+      await waitFor((current) => current.isPlaying && current.positionMs > position + 3000, signal)
+      report('F03 · progreso real en segundo plano')
+    }
     usePlayerStore.getState().togglePlaying()
     await waitFor((state) => !state.isPlaying && !state.playRequested, signal)
     const paused = usePlayerStore.getState().positionMs
@@ -137,17 +148,6 @@ export async function verifyPlayer(
       150000,
     )
     report('F03 · segunda fuente de YouTube Music')
-    if (background) {
-      report('F03 · esperando segundo plano')
-      await waitFor(
-        (current) => AppState.currentState === 'background' && current.isPlaying,
-        signal,
-        45000,
-      )
-      const position = usePlayerStore.getState().positionMs
-      await waitFor((current) => current.isPlaying && current.positionMs > position + 3000, signal)
-      report('F03 · progreso real en segundo plano')
-    }
     const short = usePlayerStore.getState()
     short.seek(shortTrack.id, short.durationMs - 1000)
     await waitFor(
@@ -160,6 +160,7 @@ export async function verifyPlayer(
     const beforeReturn = directory
       .list()
       .map((file) => file.name)
+      .filter((name) => name.endsWith('.m4a'))
       .sort()
       .join(',')
     usePlayerStore.getState().previous()
@@ -170,6 +171,7 @@ export async function verifyPlayer(
     const afterReturn = directory
       .list()
       .map((file) => file.name)
+      .filter((name) => name.endsWith('.m4a'))
       .sort()
       .join(',')
     if (beforeReturn !== afterReturn) throw new Error('La pista anterior se volvió a descargar')

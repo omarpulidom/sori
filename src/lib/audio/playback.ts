@@ -8,6 +8,12 @@ import { Alert, AppState } from 'react-native'
 import type { PlayerTrack } from '@/lib/musicData'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
+import {
+  getCompleteProgressiveAudio,
+  openProgressiveSabrAudio,
+  type ProgressiveSource,
+  supportsProgressiveAudio,
+} from './progressiveSabr'
 import { initializePlaybackCache, resolveSabrAudio } from './sabrAudio'
 
 type MintToken = (
@@ -15,16 +21,32 @@ type MintToken = (
   signal: AbortSignal,
   onStage: (line: string) => void,
 ) => Promise<Uint8Array>
-type Source = Awaited<ReturnType<typeof resolveSabrAudio>>
-const cachedSources = new Map<string, Source>()
+type FileSource = Awaited<ReturnType<typeof resolveSabrAudio>>
+type Source = FileSource | ProgressiveSource
+const cachedSources = new Map<string, FileSource>()
+
+function progressive(source?: Source): source is ProgressiveSource {
+  return source !== undefined && 'uri' in source
+}
+
+function providerTrackId(track: PlayerTrack) {
+  return (
+    track.catalogItem?.id ??
+    (track.id.startsWith(MUSIC_TRACK_PREFIX)
+      ? track.id.slice(MUSIC_TRACK_PREFIX.length)
+      : undefined)
+  )
+}
 
 function cachedSource(trackId: string) {
   const source = cachedSources.get(trackId)
   if (source?.file.exists) return source
   cachedSources.delete(trackId)
+  if (trackId.startsWith(MUSIC_TRACK_PREFIX))
+    return getCompleteProgressiveAudio(trackId.slice(MUSIC_TRACK_PREFIX.length))
 }
 
-function discardSource(trackId: string, source: Source) {
+function discardSource(trackId: string, source: FileSource) {
   if (cachedSources.get(trackId) === source) cachedSources.delete(trackId)
   if (source.file.exists) source.file.delete()
 }
@@ -33,6 +55,7 @@ type Active = {
   controller: AbortController
   player?: AudioPlayer
   source?: Source
+  adoptedController?: AbortController
   subscription?: {
     remove(): void
   }
@@ -43,6 +66,7 @@ type Active = {
   commandTime: number
   timeout?: ReturnType<typeof setTimeout>
   statusPoll?: ReturnType<typeof setInterval>
+  prefetchPrepared?: boolean
 }
 
 export function startPlayback(mintToken: MintToken) {
@@ -55,18 +79,24 @@ export function startPlayback(mintToken: MintToken) {
       }
     | undefined
 
-  async function resolve(track: PlayerTrack, signal: AbortSignal) {
+  async function resolve(
+    track: PlayerTrack,
+    signal: AbortSignal,
+    positionMs = 0,
+    prefetch = false,
+  ): Promise<Source> {
     const existing = cachedSource(track.id)
     if (existing) return existing
-    const providerId =
-      track.catalogItem?.id ??
-      (track.id.startsWith(MUSIC_TRACK_PREFIX)
-        ? track.id.slice(MUSIC_TRACK_PREFIX.length)
-        : undefined)
+    const providerId = providerTrackId(track)
     if (!providerId) throw new Error('Fuente musical no disponible')
-    const source = await resolveSabrAudio(providerId, signal, () =>
-      mintToken(providerId, signal, () => undefined),
-    )
+    const mint = () => mintToken(providerId, signal, () => undefined)
+    if (supportsProgressiveAudio) {
+      return openProgressiveSabrAudio(providerId, positionMs, signal, mint, {
+        prefetch,
+        report: __DEV__ ? (line) => console.log('[Playback]', line) : undefined,
+      })
+    }
+    const source = await resolveSabrAudio(providerId, signal, mint)
     const alreadyCached = cachedSource(track.id)
     if (alreadyCached) {
       source.file.delete()
@@ -80,17 +110,28 @@ export function startPlayback(mintToken: MintToken) {
     const previous = upcoming
     upcoming = undefined
     previous?.controller.abort()
+    if (previous)
+      void previous.result.then((source) => {
+        if (progressive(source)) source.dispose()
+      })
   }
 
   function prepareUpcoming() {
     const state = usePlayerStore.getState()
     if (!active?.ready) return
+    if (
+      progressive(active.source) &&
+      !active.source.complete &&
+      active.source.bufferedUntilMs - state.positionMs < 12000
+    )
+      return
+    active.prefetchPrepared = true
     const nextIndex =
       getUpcomingQueueIndices(state)[0] ??
       (state.repeatMode === 'all' ? (state.shuffleOrder?.[0] ?? 0) : undefined)
     const track =
       nextIndex === undefined || state.repeatMode === 'one' ? undefined : state.queue[nextIndex]
-    if (!track || cachedSource(track.id)) {
+    if (!track || track.id === state.queue[state.trackIndex]?.id || cachedSource(track.id)) {
       cancelUpcoming()
       return
     }
@@ -105,7 +146,7 @@ export function startPlayback(mintToken: MintToken) {
     }
     upcoming = request
     request.result = Promise.resolve()
-      .then(() => resolve(track, controller.signal))
+      .then(() => resolve(track, controller.signal, 0, true))
       .catch(() => undefined)
   }
 
@@ -116,12 +157,14 @@ export function startPlayback(mintToken: MintToken) {
     clearTimeout(previous.timeout)
     clearInterval(previous.statusPoll)
     previous.controller.abort()
+    previous.adoptedController?.abort()
     previous.subscription?.remove()
     if (previous.player) {
       previous.player.pause()
       previous.player.clearLockScreenControls()
       previous.player.remove()
     }
+    if (progressive(previous.source)) previous.source.dispose()
   }
 
   function current(session: Active) {
@@ -141,7 +184,8 @@ export function startPlayback(mintToken: MintToken) {
     const trackId = state.queue[state.trackIndex]?.id
     release()
     cancelUpcoming()
-    if (trackId && session.source) discardSource(trackId, session.source)
+    if (trackId && session.source && !progressive(session.source))
+      discardSource(trackId, session.source)
     usePlayerStore.setState({
       isPlaying: false,
       playRequested: false,
@@ -175,9 +219,49 @@ export function startPlayback(mintToken: MintToken) {
     try {
       // Serialize native seeks. A newer gesture always wins over a pending one.
       do {
-        const { seekRevision, positionMs } = usePlayerStore.getState()
+        const { seekRevision, positionMs, durationMs, queue, trackIndex } =
+          usePlayerStore.getState()
+        const initialSeek = session.seekRevision < 0
         session.seekRevision = seekRevision
-        await player.seekTo(positionMs / 1000, 0, 0)
+        const source = session.source
+        const targetMs = Math.min(positionMs, Math.max(0, durationMs - 20))
+        if (progressive(source)) {
+          const trackId = queue[trackIndex]?.id
+          const outsideRange =
+            targetMs < source.startMs - (initialSeek ? 2000 : 100) ||
+            (targetMs >= source.bufferedUntilMs - 100 && !source.complete)
+          if (outsideRange || (!initialSeek && trackId && cachedSource(trackId))) {
+            release()
+            cancelUpcoming()
+            usePlayerStore.setState({
+              isPlaying: false,
+            })
+            reconcile()
+            return
+          }
+        }
+        const offset = progressive(source) ? source.startMs : 0
+        const relativeMs = Math.max(0, targetMs - offset)
+        // EVENT playback starts at zero. An initial seek to zero can make
+        // AVPlayer wait for a seekable range before starting audio.
+        if (!initialSeek || relativeMs > 50) {
+          await player.seekTo(relativeMs / 1000, 0, 0)
+          if (
+            current(session) &&
+            progressive(source) &&
+            !initialSeek &&
+            session.seekRevision === usePlayerStore.getState().seekRevision &&
+            Math.abs(player.currentStatus.currentTime * 1000 - relativeMs) > 1500
+          ) {
+            release()
+            cancelUpcoming()
+            usePlayerStore.setState({
+              isPlaying: false,
+            })
+            reconcile()
+            return
+          }
+        }
       } while (current(session) && session.seekRevision !== usePlayerStore.getState().seekRevision)
       if (!current(session)) return
       session.seeking = false
@@ -190,15 +274,23 @@ export function startPlayback(mintToken: MintToken) {
 
   function onStatus(session: Active, status: AudioStatus) {
     if (!current(session) || !session.player) return
+    const source = session.source
+    const streaming = progressive(source) ? source : undefined
     if (status.error) {
       fail(session, new Error('Error del motor de audio'))
       return
     }
-    if (!status.isLoaded || !Number.isFinite(status.duration) || status.duration <= 0) return
-    const durationMs = Math.round(status.duration * 1000)
+    if (streaming?.error && (!session.ready || !status.playing)) {
+      fail(session, streaming.error)
+      return
+    }
+    if (!status.isLoaded) return
+    const nativeDuration = Math.round(status.duration * 1000)
+    const durationMs = streaming?.durationMs || nativeDuration
+    if (!Number.isFinite(durationMs) || durationMs <= 0) return
     if (!session.ready) {
-      const expected = session.source?.durationMs ?? 0
-      if (expected > 0 && Math.abs(durationMs - expected) > 2000) {
+      const expected = source?.durationMs ?? 0
+      if (!streaming && expected > 0 && Math.abs(durationMs - expected) > 2000) {
         fail(session, new Error('Duración del audio incompleta'))
         return
       }
@@ -213,39 +305,51 @@ export function startPlayback(mintToken: MintToken) {
       return
     }
     if (session.seeking || session.seekRevision !== usePlayerStore.getState().seekRevision) return
+    const state = usePlayerStore.getState()
+    const positionMs = Math.max(
+      0,
+      Math.min(durationMs, Math.round(status.currentTime * 1000) + (streaming?.startMs ?? 0)),
+    )
+    const canFinish = !streaming || streaming.complete
     if (
-      status.didJustFinish ||
-      (!status.playing &&
-        !status.isBuffering &&
-        usePlayerStore.getState().playRequested &&
-        status.currentTime * 1000 >= durationMs - 30)
+      canFinish &&
+      (status.didJustFinish ||
+        (!status.playing &&
+          !status.isBuffering &&
+          state.playRequested &&
+          positionMs >= durationMs - 30))
     ) {
-      const state = usePlayerStore.getState()
       release()
       if (state.playRequested) state.finishTrack()
       else state.reportPlayback(false, durationMs, durationMs)
       if (!usePlayerStore.getState().playRequested) cancelUpcoming()
       return
     }
-    const state = usePlayerStore.getState()
     if (session.commanded === status.playing) session.commanded = undefined
     const pendingCommand =
       session.commanded !== undefined && Date.now() - session.commandTime < 1500
-    if (!pendingCommand && !status.isBuffering && status.playing !== state.playRequested) {
+    const waitingForSegments =
+      streaming &&
+      !streaming.complete &&
+      (status.didJustFinish || positionMs >= streaming.bufferedUntilMs - 250)
+    if (
+      !pendingCommand &&
+      !status.isBuffering &&
+      !waitingForSegments &&
+      status.playing !== state.playRequested
+    ) {
       session.commanded = undefined
-      // Native controls and interruptions can change playback outside the app.
       usePlayerStore.setState({
         playRequested: status.playing,
       })
     }
-    const positionMs = Math.max(0, Math.min(durationMs, Math.round(status.currentTime * 1000)))
     if (
       state.isPlaying !== status.playing ||
       state.positionMs !== positionMs ||
       state.durationMs !== durationMs
     )
       state.reportPlayback(status.playing, positionMs, durationMs)
-    if (status.playing && !state.isPlaying) prepareUpcoming()
+    if (status.playing && (!state.isPlaying || !session.prefetchPrepared)) prepareUpcoming()
   }
 
   async function load(session: Active) {
@@ -259,7 +363,7 @@ export function startPlayback(mintToken: MintToken) {
         interruptionMode: 'doNotMix',
       })
       if (!current(session)) return
-      let source = cachedSource(track.id)
+      let source: Source | undefined = cachedSource(track.id)
       if (source) {
         if (__DEV__) console.log('[Playback] Caché de sesión:', track.id)
         cancelUpcoming()
@@ -267,25 +371,29 @@ export function startPlayback(mintToken: MintToken) {
         if (upcoming?.trackId === track.id) {
           const request = upcoming
           upcoming = undefined
-          const abort = () => request.controller.abort()
-          session.controller.signal.addEventListener('abort', abort, {
-            once: true,
-          })
-          try {
-            source = await request.result
-          } finally {
-            session.controller.signal.removeEventListener('abort', abort)
-          }
+          session.adoptedController = request.controller
+          source = await request.result
         } else {
           cancelUpcoming()
         }
-        if (!source && current(session)) source = await resolve(track, session.controller.signal)
+        if (!source && current(session)) {
+          const currentState = usePlayerStore.getState()
+          const requested =
+            currentState.durationMs > 0
+              ? Math.min(currentState.positionMs, Math.max(0, currentState.durationMs - 20))
+              : currentState.positionMs
+          source = await resolve(track, session.controller.signal, requested)
+        }
       }
-      if (!source || !current(session)) return
+      if (!source || !current(session)) {
+        if (progressive(source)) source.dispose()
+        return
+      }
       session.source = source
+      if (progressive(source)) source.activate()
       const player = createAudioPlayer(
         {
-          uri: session.source.file.uri,
+          uri: progressive(source) ? source.uri : source.file.uri,
         },
         {
           updateInterval: 250,
@@ -312,6 +420,7 @@ export function startPlayback(mintToken: MintToken) {
         {
           showSeekForward: true,
           showSeekBackward: true,
+          isLiveStream: false,
         },
       )
       clearTimeout(session.timeout)
@@ -368,8 +477,10 @@ export function startPlayback(mintToken: MintToken) {
       state.shuffleOrder !== previous.shuffleOrder ||
       state.repeatMode !== previous.repeatMode ||
       state.trackIndex !== previous.trackIndex
-    )
+    ) {
+      if (active) active.prefetchPrepared = false
       prepareUpcoming()
+    }
   })
   const appStateSubscription = AppState.addEventListener('change', (state) => {
     if (state === 'active' && active?.player) onStatus(active, active.player.currentStatus)

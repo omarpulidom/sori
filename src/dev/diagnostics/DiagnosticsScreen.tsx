@@ -25,6 +25,7 @@ import {
   verifySabrPlayback,
 } from './media'
 import { verifyPlayer } from './player'
+import { verifyProgressiveSabr, verifyProgressiveSeek } from './progressive'
 
 const youtubeSample = {
   id: '2eZVbrO6Z1M',
@@ -382,6 +383,24 @@ function DiagnosticsContent() {
               ? 'short'
               : 'normal',
       )
+    } else if (verify === 'progressive' || verify === 'progressive-seek') {
+      autoStarted.current = true
+      void execute(async (signal) => {
+        setSource('SABR progresivo · HLS')
+        const report = (line: string) => {
+          console.log('[Diagnostics]', line)
+          setNotice((previous) => (previous ? `${previous}\n${line}` : line))
+        }
+        const verifyAudio =
+          verify === 'progressive-seek' ? verifyProgressiveSeek : verifyProgressiveSabr
+        await verifyAudio(
+          player,
+          youtubeSample.id,
+          signal,
+          () => mintWebPo(youtubeSample.id, signal, report),
+          report,
+        )
+      })
     } else if (verify === 'player' || verify === 'player-background' || verify === 'cache') {
       autoStarted.current = true
       void execute(async (signal) => {
@@ -407,6 +426,8 @@ function DiagnosticsContent() {
     }
   }, [
     verify,
+    player,
+    mintWebPo,
     runVerification,
     verifyYouTubeAudio,
     verifySabr,
