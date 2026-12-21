@@ -3,6 +3,7 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { getMusicRepository } from '@/lib/musicDb/database'
+import { hasInitialHlsBuffer } from './hlsBuffer'
 import { normalizeSabrMp4Duration } from './mp4'
 import { initializePlaybackCache } from './sabrAudio'
 
@@ -33,7 +34,6 @@ export function resetProgressiveTransport() {
   return serverReset
 }
 let sequence = 0
-const initialBufferMs = 8000
 const continuityToleranceMs = 150
 
 type Segment = {
@@ -104,11 +104,6 @@ function contiguousRange(cache: TrackCache, positionMs: number) {
 function reachesEnd(cache: TrackCache, range: Segment[]) {
   const last = range.at(-1)
   return !!last && cache.endSegmentNum !== undefined && last.number === cache.endSegmentNum
-}
-
-function bufferReady(cache: TrackCache, range: Segment[], positionMs: number) {
-  const last = range.at(-1)
-  return !!last && (reachesEnd(cache, range) || last.endTimeMs - positionMs >= initialBufferMs)
 }
 
 export function getCompleteProgressiveAudio(trackId: string) {
@@ -311,16 +306,25 @@ export async function openProgressiveSabrAudio(
     if (!next.length) return
     range = next
     bufferedUntilMs = range[range.length - 1].endTimeMs
-    if (!ready && !bufferReady(cache, range, positionMs) && !ended) return
     if (!manifest) {
-      anchor = range[0].number
-      startMs = range[0].startTimeMs
-      manifest = new File(cache.directory, `${nextName('playlist')}.m3u8`)
-      manifestPath = `${cache.directory.name}/${manifest.name}`
       cache.targetDuration = Math.max(
         cache.targetDuration,
         ...range.map((segment) => Math.ceil(segment.durationMs / 1000)),
       )
+      if (
+        !ended &&
+        !hasInitialHlsBuffer(
+          positionMs,
+          bufferedUntilMs,
+          cache.targetDuration,
+          reachesEnd(cache, range),
+        )
+      )
+        return
+      anchor = range[0].number
+      startMs = range[0].startTimeMs
+      manifest = new File(cache.directory, `${nextName('playlist')}.m3u8`)
+      manifestPath = `${cache.directory.name}/${manifest.name}`
     }
     await transport.publishPlaylist(manifestPath, playlistText(cache, range, ended))
     signal.throwIfAborted()
