@@ -41,15 +41,16 @@ import {
   useSharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { LyricsHooks } from '@/api/Lyrics/Lyrics.Hooks'
 import { Colors } from '@/components/colors'
 import { Artwork, ArtworkBackdrop } from '@/components/Elements/Artwork/Artwork'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
-import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary } from '@/store/trackLibrary'
+import { PlayerLyrics } from './PlayerLyrics'
 import { PlayerProgress } from './PlayerProgress'
 import { PlayerQueue } from './PlayerQueue'
 
@@ -92,9 +93,9 @@ function PlayerBackdrop(props: BottomSheetBackdropProps) {
 
 function PlayerBackground({
   style,
-  queueVisible = false,
+  panelVisible = false,
 }: BottomSheetBackgroundProps & {
-  queueVisible?: boolean
+  panelVisible?: boolean
 }) {
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
   const { height } = useWindowDimensions()
@@ -109,8 +110,8 @@ function PlayerBackground({
     >
       {track && (
         <>
-          <ArtworkBackdrop source={track.artwork} blurRadius={queueVisible ? 100 : 65} />
-          {!queueVisible && (
+          <ArtworkBackdrop source={track.artwork} blurRadius={panelVisible ? 100 : 65} />
+          {!panelVisible && (
             <ArtworkMask
               style={{
                 height: height * 0.71,
@@ -127,8 +128,8 @@ function PlayerBackground({
   )
 }
 
-function QueueBackground(props: BottomSheetBackgroundProps) {
-  return <PlayerBackground {...props} queueVisible />
+function PanelBackground(props: BottomSheetBackgroundProps) {
+  return <PlayerBackground {...props} panelVisible />
 }
 
 export function PlayerSheetProvider({ children }: { children: ReactNode }) {
@@ -136,7 +137,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const presented = useRef(false)
   const pendingCollection = useRef<Collection | null>(null)
   const [isOpen, setIsOpen] = useState(false)
-  const [queueVisible, setQueueVisible] = useState(false)
+  const [panel, setPanel] = useState<'queue' | 'lyrics' | null>(null)
   const insets = useSafeAreaInsets()
   const animatedPosition = useSharedValue(0)
   const sheetCorners = useAnimatedStyle(() => {
@@ -161,7 +162,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const open = useCallback(() => {
     if (presented.current || !sheet.current) return
     presented.current = true
-    setQueueVisible(false)
+    setPanel(null)
     setIsOpen(true)
     sheet.current.present()
   }, [])
@@ -169,7 +170,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const handleDismiss = useCallback(() => {
     presented.current = false
     setIsOpen(false)
-    setQueueVisible(false)
+    setPanel(null)
     const collection = pendingCollection.current
     pendingCollection.current = null
     if (collection)
@@ -187,14 +188,14 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isOpen || Platform.OS !== 'android') return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (queueVisible) setQueueVisible(false)
+      if (panel) setPanel(null)
       else sheet.current?.dismiss()
       return true
     })
     return () => subscription.remove()
   }, [
     isOpen,
-    queueVisible,
+    panel,
   ])
 
   return (
@@ -215,7 +216,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
         snapPoints={snapPoints}
         enableDynamicSizing={false}
         enableOverDrag={false}
-        enableContentPanningGesture={!queueVisible}
+        enableContentPanningGesture={panel === null}
         activeOffsetY={8}
         failOffsetX={[
           -15,
@@ -229,7 +230,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
           sheetCorners,
         ]}
         backdropComponent={PlayerBackdrop}
-        backgroundComponent={queueVisible ? QueueBackground : PlayerBackground}
+        backgroundComponent={panel ? PanelBackground : PlayerBackground}
         backgroundStyle={styles.background}
         handleStyle={{
           paddingTop: insets.top + 10,
@@ -239,8 +240,9 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
         onDismiss={handleDismiss}
       >
         <PlayerSheetContent
-          queueVisible={queueVisible}
-          onToggleQueue={() => setQueueVisible((visible) => !visible)}
+          panel={panel}
+          onToggleQueue={() => setPanel((current) => (current === 'queue' ? null : 'queue'))}
+          onToggleLyrics={() => setPanel((current) => (current === 'lyrics' ? null : 'lyrics'))}
           onNavigate={navigateToCollection}
         />
       </BottomSheetModal>
@@ -255,12 +257,14 @@ export function usePlayerSheet() {
 }
 
 function PlayerSheetContent({
-  queueVisible,
+  panel,
   onToggleQueue,
+  onToggleLyrics,
   onNavigate,
 }: {
-  queueVisible: boolean
+  panel: 'queue' | 'lyrics' | null
   onToggleQueue: () => void
+  onToggleLyrics: () => void
   onNavigate: (collection: Collection) => void
 }) {
   const insets = useSafeAreaInsets()
@@ -287,12 +291,29 @@ function PlayerSheetContent({
   )
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
-  const [lyricsVisible, setLyricsVisible] = useState(false)
+  const queueVisible = panel === 'queue'
+  const lyricsVisible = panel === 'lyrics'
+  const panelVisible = panel !== null
+  const lyricsQuery = LyricsHooks.useLyrics(lyricsVisible ? track : undefined)
+  const syncedLyricsVisible = lyricsVisible && lyricsQuery.data?.kind === 'synced'
+  const [unfollowedPlaybackId, setUnfollowedPlaybackId] = useState<number | null>(null)
+  const followingLyrics = unfollowedPlaybackId !== playbackId
+  const setFollowingLyrics = useCallback(
+    (following: boolean) => setUnfollowedPlaybackId(following ? null : playbackId),
+    [
+      playbackId,
+    ],
+  )
+  useEffect(() => {
+    if (!lyricsVisible) setUnfollowedPlaybackId(null)
+  }, [
+    lyricsVisible,
+  ])
   const { handlePanGestureHandler } = useBottomSheetGestureHandlers()
   const backgroundDismissGesture = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(queueVisible)
+        .enabled(panelVisible)
         .activeOffsetY(8)
         .failOffsetX([
           -15,
@@ -307,23 +328,23 @@ function PlayerSheetContent({
         .onFinalize(handlePanGestureHandler.handleOnFinalize),
     [
       handlePanGestureHandler,
-      queueVisible,
+      panelVisible,
     ],
   )
 
   if (!track) return null
 
   const trackMetadata = (
-    <View style={queueVisible ? styles.queueMetadata : styles.trackMetadata} pointerEvents='none'>
-      {queueVisible && (
+    <View style={panelVisible ? styles.queueMetadata : styles.trackMetadata} pointerEvents='none'>
+      {panelVisible && (
         <Artwork source={track.artwork} size={56} className='w-[56px] h-[56px] rounded-[7px]' />
       )}
-      <View style={queueVisible ? styles.queueText : styles.trackText}>
+      <View style={panelVisible ? styles.queueText : styles.trackText}>
         <Text
           className='font-inter-semibold'
           style={[
             styles.trackTitle,
-            queueVisible && styles.queueTitle,
+            panelVisible && styles.queueTitle,
           ]}
           numberOfLines={2}
         >
@@ -331,7 +352,7 @@ function PlayerSheetContent({
         </Text>
         <Text
           className='font-inter-regular'
-          style={queueVisible ? styles.queueArtist : styles.trackArtist}
+          style={panelVisible ? styles.queueArtist : styles.trackArtist}
           numberOfLines={1}
         >
           {track.artist}
@@ -372,22 +393,32 @@ function PlayerSheetContent({
       <BottomSheetView
         style={{
           height: contentHeight,
-          gap: compact || queueVisible ? 12 : 20,
+          gap: compact || panelVisible ? 12 : 20,
           paddingLeft: insets.left + 28,
           paddingRight: insets.right + 28,
           paddingTop: 8,
           paddingBottom: insets.bottom + (compact ? 8 : 18),
         }}
       >
-        {queueVisible && (
+        {panelVisible && (
           <GestureDetector gesture={backgroundDismissGesture}>
             <View style={StyleSheet.absoluteFill} collapsable={false} />
           </GestureDetector>
         )}
-        {queueVisible ? (
+        {panelVisible ? (
           <View className='flex-1 min-h-0 self-stretch gap-[16px]' pointerEvents='box-none'>
             {trackMetadata}
-            <PlayerQueue />
+            {queueVisible ? (
+              <PlayerQueue />
+            ) : (
+              <PlayerLyrics
+                key={playbackId}
+                track={track}
+                query={lyricsQuery}
+                following={followingLyrics}
+                onFollowingChange={setFollowingLyrics}
+              />
+            )}
           </View>
         ) : (
           <View style={styles.artworkSpace} pointerEvents='none' />
@@ -402,28 +433,55 @@ function PlayerSheetContent({
           ]}
           pointerEvents='box-none'
         >
-          {!queueVisible && trackMetadata}
+          {!panelVisible && trackMetadata}
 
           <View style={styles.actionRow} pointerEvents='box-none'>
             <Pressable
               style={[
                 styles.actionButton,
-                GlossyStyles.translucentButton,
+                lyricsVisible
+                  ? GlossyStyles.translucentSelectedButton
+                  : GlossyStyles.translucentButton,
               ]}
               accessibilityRole='button'
-              accessibilityLabel='Letras'
-              onPress={() => setLyricsVisible(true)}
+              accessibilityLabel={lyricsVisible ? 'Cerrar letras' : 'Letras'}
+              accessibilityState={{
+                selected: lyricsVisible,
+              }}
+              onPress={onToggleLyrics}
             >
-              <Ionicons name='chatbox-ellipses-outline' size={23} color={controlColor} />
+              <Ionicons
+                name='chatbox-ellipses-outline'
+                size={23}
+                color={lyricsVisible ? Colors.primary : controlColor}
+              />
             </Pressable>
 
             <View
               style={[
                 styles.actionGroup,
+                syncedLyricsVisible && styles.actionGroupWithLyrics,
                 GlossyStyles.translucentButton,
               ]}
               pointerEvents='box-none'
             >
+              {syncedLyricsVisible && (
+                <Pressable
+                  style={styles.groupButton}
+                  accessibilityRole='switch'
+                  accessibilityLabel='Seguir la letra automáticamente'
+                  accessibilityState={{
+                    checked: followingLyrics,
+                  }}
+                  onPress={() => setFollowingLyrics(!followingLyrics)}
+                >
+                  <Ionicons
+                    name={followingLyrics ? 'locate' : 'locate-outline'}
+                    size={22}
+                    color={controlColor}
+                  />
+                </Pressable>
+              )}
               <Pressable
                 style={styles.groupButton}
                 accessibilityRole='button'
@@ -564,12 +622,6 @@ function PlayerSheetContent({
         onClose={() => setMenuTrack(undefined)}
         onNavigate={onNavigate}
       />
-      <OptionsMenu visible={lyricsVisible} onClose={() => setLyricsVisible(false)}>
-        <View className='gap-[8px] p-[12px]'>
-          <Text className='font-inter-semibold text-[16px] text-primary'>Letras</Text>
-          <Text className='font-inter-regular text-[13px] text-muted'>Letras no disponibles.</Text>
-        </View>
-      </OptionsMenu>
     </>
   )
 }
@@ -689,6 +741,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     flexShrink: 1,
     flexBasis: 108,
+  },
+  actionGroupWithLyrics: {
+    flexBasis: 152,
   },
   groupButton: {
     flex: 1,

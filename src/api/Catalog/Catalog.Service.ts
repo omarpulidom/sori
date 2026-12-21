@@ -366,6 +366,39 @@ async function verifyAudioAccess(uri: string, signal?: AbortSignal) {
 }
 
 export class CatalogService {
+  static async lyrics(trackId: string, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const catalog = await getSession()
+    signal?.throwIfAborted()
+    try {
+      const shelf = await catalog.music.getLyrics(trackId)
+      signal?.throwIfAborted()
+      const text = shelf?.description.text?.trim()
+      return text
+        ? {
+            text,
+            source:
+              shelf?.footer.text
+                ?.trim()
+                .replace(
+                  /^(?:(?:fuente|source)\s*:\s*|(?:letra[s]? proporcionada[s]? por|lyrics provided by)\s+)/i,
+                  '',
+                ) || 'YouTube Music',
+          }
+        : null
+    } catch (error) {
+      signal?.throwIfAborted()
+      // The SDK uses these errors for a missing lyrics tab or a provider message in that tab.
+      if (
+        error instanceof Error &&
+        (error.message === 'Could not find target tab.' ||
+          ('info' in error && error.info === trackId))
+      )
+        return null
+      throw error
+    }
+  }
+
   static async search(query: string, kind: CatalogKind, signal?: AbortSignal) {
     return (await CatalogService.searchPage(query, kind, undefined, signal)).items
   }
