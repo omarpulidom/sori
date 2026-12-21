@@ -73,6 +73,7 @@ function useReleaseAudience() {
       const item = readArtistItem(id)
       artistIds.add(id)
       if (item) addItem(item)
+      return item
     }
     function addAlbum(id: string) {
       const item = readAlbumItem(id)
@@ -80,8 +81,17 @@ function useReleaseAudience() {
       if (!item?.artists?.length) albumIds.add(id)
     }
 
-    Object.keys(addedArtists).forEach(addArtist)
-    favoriteArtists.forEach(addArtist)
+    const priorityArtists = [
+      ...new Set([
+        ...Object.keys(addedArtists),
+        ...favoriteArtists,
+      ]),
+    ]
+      .sort()
+      .map((id) => ({
+        id,
+        title: addArtist(id)?.title,
+      }))
     Object.keys(addedAlbums).forEach(addAlbum)
     favoriteAlbums.forEach(addAlbum)
     for (const entry of history) {
@@ -104,6 +114,7 @@ function useReleaseAudience() {
     }
 
     return {
+      priorityArtists,
       artistIds: [
         ...artistIds,
       ].sort(),

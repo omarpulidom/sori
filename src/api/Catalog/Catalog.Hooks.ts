@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import type { MusicReleaseAudience } from '@/lib/musicReleaseAudience'
+import { type MusicReleaseAudience, NEW_RELEASE_LIMIT } from '@/lib/musicReleaseAudience'
 import type {
   CatalogBrowseReference,
   CatalogItem,
@@ -121,6 +121,7 @@ export class CatalogHooks {
         'catalog',
         'youtube-music',
         'personalized-new-releases',
+        NEW_RELEASE_LIMIT,
         audience,
       ],
       queryFn: ({ signal }) => CatalogService.newReleases(audience, signal),

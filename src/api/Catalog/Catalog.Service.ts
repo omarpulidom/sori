@@ -11,6 +11,8 @@ import {
   artistCreditNames,
   artistNameKey,
   type MusicReleaseAudience,
+  NEW_RELEASE_LIMIT,
+  prioritizeReleases,
   releaseMatchesAudience,
 } from '@/lib/musicReleaseAudience'
 import { registerCatalogParsers } from './Catalog.Parser'
@@ -287,6 +289,23 @@ function artistMetadata(entry: CatalogItem, artist: CatalogItem): CatalogItem {
           },
         ],
   }
+}
+
+function recentArtistReleases({ item: artist, items }: CatalogDetail): CatalogItem[] {
+  return items
+    .filter((item) => item.kind === 'album')
+    .sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
+    .slice(0, 2)
+    .map((item) => ({
+      ...item,
+      artists: [
+        {
+          id: artist.id,
+          title: artist.title,
+        },
+        ...(item.artists ?? []).filter((credit) => credit.id !== artist.id),
+      ],
+    }))
 }
 
 function browsePage(page: ReturnType<typeof Parser.parseResponse>, kind: 'song' | 'album') {
@@ -717,31 +736,38 @@ export class CatalogService {
     signal?.throwIfAborted()
     const catalog = await getSession()
     signal?.throwIfAborted()
-    const explore = await catalog.music.getExplore()
-    signal?.throwIfAborted()
-    const shelf = explore.sections.find((section) =>
-      /álbumes y singles nuevos|new albums and singles|nuevos álbumes|novedades/i.test(
-        section.header?.title.toString() ?? '',
-      ),
-    )
-    const releases = normalizeItems(shelf?.contents ?? [], 'album')
-    const more =
-      shelf instanceof YTNodes.MusicCarouselShelf
-        ? shelf.header?.more_content?.endpoint?.payload
-        : undefined
-    const moreRef = CatalogBrowseReferenceSchema.safeParse({
-      id: more?.browseId,
-      params: more?.params,
-    })
-    if (moreRef.success) {
-      const response = await catalog.session.actions.execute('/browse', {
-        client: 'YTMUSIC',
-        browseId: moreRef.data.id,
-        params: moreRef.data.params,
-      })
+    const releases: CatalogItem[] = []
+    let exploreError: unknown
+    try {
+      const explore = await catalog.music.getExplore()
       signal?.throwIfAborted()
-      if (response.success)
-        releases.push(...browsePage(Parser.parseResponse(response.data), 'album').items)
+      const shelf = explore.sections.find((section) =>
+        /álbumes y singles nuevos|new albums and singles|nuevos álbumes|novedades/i.test(
+          section.header?.title.toString() ?? '',
+        ),
+      )
+      releases.push(...normalizeItems(shelf?.contents ?? [], 'album'))
+      const more =
+        shelf instanceof YTNodes.MusicCarouselShelf
+          ? shelf.header?.more_content?.endpoint?.payload
+          : undefined
+      const moreRef = CatalogBrowseReferenceSchema.safeParse({
+        id: more?.browseId,
+        params: more?.params,
+      })
+      if (moreRef.success) {
+        const response = await catalog.session.actions.execute('/browse', {
+          client: 'YTMUSIC',
+          browseId: moreRef.data.id,
+          params: moreRef.data.params,
+        })
+        signal?.throwIfAborted()
+        if (response.success)
+          releases.push(...browsePage(Parser.parseResponse(response.data), 'album').items)
+      }
+    } catch (error) {
+      signal?.throwIfAborted()
+      exploreError = error
     }
     const candidates = [
       ...new Map(
@@ -785,11 +811,20 @@ export class CatalogService {
     const unresolvedArtists = audience.unresolvedArtistIds.filter(
       (id) => !candidates.some((item) => item.artists?.some((artist) => artist.id === id)),
     )
+    const priorityArtistIds = new Set(audience.priorityArtists.map((artist) => artist.id))
+    const artistDetailIds = [
+      ...new Set([
+        ...priorityArtistIds,
+        ...unresolvedArtists,
+      ]),
+    ]
     const artistDetails = new Map<string, CatalogDetail>()
-    for (let i = 0; i < unresolvedArtists.length; i += 4) {
+    // Explicitly saved artists have their own release candidates even when
+    // Explore already supplied enough releases from other artists.
+    for (let i = 0; i < artistDetailIds.length; i += 4) {
       signal?.throwIfAborted()
       const details = await Promise.allSettled(
-        unresolvedArtists.slice(i, i + 4).map((id) =>
+        artistDetailIds.slice(i, i + 4).map((id) =>
           CatalogService.detail(
             {
               provider: 'youtube-music',
@@ -811,10 +846,64 @@ export class CatalogService {
       }
     }
 
-    const matches = candidates.filter((item) =>
-      releaseMatchesAudience(item, artistIds, artistNames),
+    const priorityArtists = audience.priorityArtists.map((artist) => ({
+      ...artist,
+      title: artistDetails.get(artist.id)?.item.title ?? artist.title,
+    }))
+    const matches = new Map(
+      candidates
+        .filter((item) => releaseMatchesAudience(item, artistIds, artistNames))
+        .map((item) => [
+          item.id,
+          item,
+        ]),
     )
-    if (matches.length < 6) {
+    function appendReleases(releases: CatalogItem[]) {
+      for (const release of releases.sort((a, b) => (b.year ?? 0) - (a.year ?? 0))) {
+        const existing = matches.get(release.id)
+        if (!existing) {
+          matches.set(release.id, release)
+          continue
+        }
+        const artists = new Map(
+          [
+            ...(existing.artists ?? []),
+            ...(release.artists ?? []),
+          ].map((credit) => [
+            credit.id,
+            credit,
+          ]),
+        )
+        matches.set(release.id, {
+          ...existing,
+          year: existing.year ?? release.year,
+          releaseType: existing.releaseType ?? release.releaseType,
+          artists: [
+            ...artists.values(),
+          ],
+        })
+      }
+    }
+    appendReleases(
+      [
+        ...artistDetails.values(),
+      ]
+        .filter((detail) => priorityArtistIds.has(detail.item.id))
+        .flatMap(recentArtistReleases),
+    )
+
+    function rankedReleases() {
+      return prioritizeReleases(
+        [
+          ...matches.values(),
+        ],
+        priorityArtists,
+        artistIds,
+        artistNames,
+      )
+    }
+
+    if (rankedReleases().length < NEW_RELEASE_LIMIT) {
       const names = [
         ...unresolvedNames,
       ]
@@ -855,49 +944,17 @@ export class CatalogService {
         signal?.throwIfAborted()
         for (const result of details) {
           if (result.status !== 'fulfilled') continue
-          const { item: artist, items } = result.value
+          const { item: artist } = result.value
           artistNames.add(artistNameKey(artist.title))
-          fallback.push(
-            ...items
-              .filter((item) => item.kind === 'album')
-              .sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
-              .slice(0, 2)
-              .map((item) => ({
-                ...item,
-                artists: [
-                  {
-                    id: artist.id,
-                    title: artist.title,
-                  },
-                  ...(item.artists ?? []).filter((credit) => credit.id !== artist.id),
-                ],
-              })),
-          )
+          fallback.push(...recentArtistReleases(result.value))
         }
       }
-      const seen = new Set(matches.map((item) => item.id))
-      for (const item of fallback.sort((a, b) => (b.year ?? 0) - (a.year ?? 0))) {
-        if (seen.has(item.id)) continue
-        seen.add(item.id)
-        matches.push(item)
-      }
+      appendReleases(fallback)
     }
 
+    if (!matches.size && exploreError) throw exploreError
     return CatalogPageSchema.parse({
-      items: matches.slice(0, 6).map((item) => {
-        const artist = item.artists?.find(
-          (credit) => artistIds.has(credit.id) || artistNames.has(artistNameKey(credit.title)),
-        )
-        return artist
-          ? {
-              ...item,
-              artists: [
-                artist,
-                ...(item.artists ?? []).filter((credit) => credit.id !== artist.id),
-              ],
-            }
-          : item
-      }),
+      items: rankedReleases().slice(0, NEW_RELEASE_LIMIT),
     }).items
   }
 
