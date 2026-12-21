@@ -1,0 +1,127 @@
+diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+index fb2d0b57fb8718df04e5c073b70837b2658f2c16..b7bf9682c36beb245139e51a41d24ac2638136a5 100644
+--- a/android/src/main/java/expo/modules/audio/AudioPlayer.kt
++++ b/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+@@ -66,6 +66,22 @@ class AudioPlayer(
+   override var isActiveForLockScreen = false
+   override var metadata: Metadata? = null
+   override var lockScreenOptions: AudioLockScreenOptions? = null
++  override val supportsNextTrack: Boolean
++    get() = lockScreenOptions?.showNextTrack == true
++  override val supportsPreviousTrack: Boolean
++    get() = lockScreenOptions?.showPreviousTrack == true
++
++  override fun nextTrack() {
++    if (isActiveForLockScreen && supportsNextTrack) {
++      emit("remoteTrackCommand", mapOf("direction" to "next"))
++    }
++  }
++
++  override fun previousTrack() {
++    if (isActiveForLockScreen && supportsPreviousTrack) {
++      emit("remoteTrackCommand", mapOf("direction" to "previous"))
++    }
++  }
+   override var mediaSession: MediaSession = buildBasicMediaSession(context, ref) { requestPlay() }
+   override val serviceConnection = AudioPlaybackServiceConnection(WeakReference(this), appContext)
+ 
+diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
+index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..58f3d684ad50e720544019d742e90dc56b787ef7 100644
+--- a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
++++ b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
+@@ -23,6 +23,7 @@ import androidx.media3.session.MediaSession
+ import androidx.media3.session.MediaSessionService
+ import androidx.media3.session.MediaStyleNotificationHelper
+ import androidx.media3.session.SessionCommand
++import expo.modules.audio.AudioPlayer
+ import expo.modules.audio.AudioLockScreenOptions
+ import expo.modules.audio.LockScreenPlayable
+ import expo.modules.audio.Metadata
+@@ -419,8 +420,38 @@ class AudioControlsService : MediaSessionService() {
+         seekTo((currentPosition - backwardMs).coerceAtLeast(0))
+       }
+ 
++      override fun seekToNext() {
++        if (playable is AudioPlayer && playable.supportsNextTrack) playable.nextTrack()
++        else super.seekToNext()
++      }
++
++      override fun seekToNextMediaItem() {
++        if (playable is AudioPlayer && playable.supportsNextTrack) playable.nextTrack()
++        else super.seekToNextMediaItem()
++      }
++
++      override fun seekToPrevious() {
++        if (playable is AudioPlayer && playable.supportsPreviousTrack) playable.previousTrack()
++        else super.seekToPrevious()
++      }
++
++      override fun seekToPreviousMediaItem() {
++        if (playable is AudioPlayer && playable.supportsPreviousTrack) playable.previousTrack()
++        else super.seekToPreviousMediaItem()
++      }
++
++      override fun isCommandAvailable(command: Int): Boolean = getAvailableCommands().contains(command)
++
+       override fun getAvailableCommands(): Player.Commands {
+         val commands = super.getAvailableCommands().buildUpon()
++        if (playable is AudioPlayer) {
++          if (playable.supportsNextTrack) {
++            commands.add(Player.COMMAND_SEEK_TO_NEXT).add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
++          }
++          if (playable.supportsPreviousTrack) {
++            commands.add(Player.COMMAND_SEEK_TO_PREVIOUS).add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
++          }
++        }
+         if (isLive) {
+           commands.remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+         }
+diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
+index 0d63c9b949cfae7a101902fc3bb70fcf46094f68..04ad2416a6403270ebb2595231592726025f2d32 100644
+--- a/build/AudioModule.types.d.ts
++++ b/build/AudioModule.types.d.ts
+@@ -220,6 +220,8 @@ export type AudioSampleChannel = {
+ export type AudioEvents = {
+     /** Fired when the player's status changes (play/pause/seek/load and so on.). */
+     playbackStatusUpdate(status: AudioStatus): void;
++    /** Fired when a system media control requests a track change. */
++    remoteTrackCommand(event: { direction: 'next' | 'previous' }): void;
+     /** Fired when audio sampling is enabled and new sample data is available. */
+     audioSampleUpdate(data: AudioSample): void;
+ };
+diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
+index 0f68a52003416eb0e7be03d44dba1be76cd38116..a16a6f2d718ab8d2dc01675934023bb65bb52dde 100644
+--- a/ios/AudioPlayer.swift
++++ b/ios/AudioPlayer.swift
+@@ -13,6 +13,18 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+   var isActiveForLockScreen = false
+   var metadata: Metadata?
+   var lockScreenOptions: LockScreenOptions?
++  var supportsNextTrack: Bool { lockScreenOptions?.showNextTrack == true }
++  var supportsPreviousTrack: Bool { lockScreenOptions?.showPreviousTrack == true }
++
++  func nextTrack() {
++    guard isActiveForLockScreen, supportsNextTrack else { return }
++    emit(event: "remoteTrackCommand", payload: ["direction": "next"])
++  }
++
++  func previousTrack() {
++    guard isActiveForLockScreen, supportsPreviousTrack else { return }
++    emit(event: "remoteTrackCommand", payload: ["direction": "previous"])
++  }
+   var currentRate: Float = 1.0 {
+     didSet {
+       currentRate = max(0, currentRate)
+diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
+index 3194a8ebd1b91793d03a1692c563b5d2e83c2738..f75d66221d31d8e1cd2b612e0ea152cf38fc26da 100644
+--- a/src/AudioModule.types.ts
++++ b/src/AudioModule.types.ts
+@@ -279,6 +279,8 @@ export type AudioSampleChannel = {
+ export type AudioEvents = {
+   /** Fired when the player's status changes (play/pause/seek/load and so on.). */
+   playbackStatusUpdate(status: AudioStatus): void;
++  /** Fired when a system media control requests a track change. */
++  remoteTrackCommand(event: { direction: 'next' | 'previous' }): void;
+   /** Fired when audio sampling is enabled and new sample data is available. */
+   audioSampleUpdate(data: AudioSample): void;
+ };

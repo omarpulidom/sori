@@ -59,6 +59,9 @@ type Active = {
   subscription?: {
     remove(): void
   }
+  remoteSubscription?: {
+    remove(): void
+  }
   ready: boolean
   seeking: boolean
   seekRevision: number
@@ -168,6 +171,7 @@ export function startPlayback(mintToken: MintToken) {
     previous.controller.abort()
     previous.adoptedController?.abort()
     previous.subscription?.remove()
+    previous.remoteSubscription?.remove()
     if (previous.player) {
       previous.player.pause()
       previous.player.clearLockScreenControls()
@@ -414,6 +418,12 @@ export function startPlayback(mintToken: MintToken) {
       session.subscription = player.addListener('playbackStatusUpdate', (status) =>
         onStatus(session, status),
       )
+      session.remoteSubscription = player.addListener('remoteTrackCommand', ({ direction }) => {
+        if (!current(session)) return
+        const state = usePlayerStore.getState()
+        if (direction === 'next') state.next()
+        else state.previousOrRestart()
+      })
       // AVPlayer may stop emitting periodic time updates when paused, including
       // a pause from the lock screen before the first progress event.
       session.statusPoll = setInterval(() => {
@@ -428,8 +438,8 @@ export function startPlayback(mintToken: MintToken) {
           artworkUrl: track.catalogItem?.artworkUri,
         },
         {
-          showSeekForward: true,
-          showSeekBackward: true,
+          showNextTrack: true,
+          showPreviousTrack: true,
           isLiveStream: false,
         },
       )
@@ -443,12 +453,13 @@ export function startPlayback(mintToken: MintToken) {
 
   function reconcile() {
     const state = usePlayerStore.getState()
-    if (active && active.id !== state.playbackId) {
+    const switching = active !== undefined && active.id !== state.playbackId
+    if (switching) {
       release()
       if (upcoming?.trackId !== state.queue[state.trackIndex]?.id) cancelUpcoming()
     }
     const track = state.queue[state.trackIndex]
-    if (!track || (!state.playRequested && !active)) return
+    if (!track || (!state.playRequested && !active && !switching)) return
     if (!active) {
       const session: Active = {
         id: state.playbackId,
