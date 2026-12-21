@@ -34,11 +34,14 @@ import {
   type ViewProps,
 } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import {
+import Animated, {
+  Easing,
   Extrapolation,
   interpolate,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
+  withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LyricsHooks } from '@/api/Lyrics/Lyrics.Hooks'
@@ -57,6 +60,8 @@ import { PlayerQueue } from './PlayerQueue'
 const PlayerSheetContext = createContext<(() => void) | null>(null)
 const HANDLE_HEIGHT = 32
 const SHEET_CORNER_RADIUS = 28
+// The two existing buttons each occupy 47 points inside the capsule's padding and border.
+const GROUP_BUTTON_WIDTH = 47
 const playerForeground = '#ffffff'
 const waveformHeights = [
   7,
@@ -296,6 +301,16 @@ function PlayerSheetContent({
   const panelVisible = panel !== null
   const lyricsQuery = LyricsHooks.useLyrics(lyricsVisible ? track : undefined)
   const syncedLyricsVisible = lyricsVisible && lyricsQuery.data?.kind === 'synced'
+  const followWidth = useDerivedValue(() =>
+    withTiming(syncedLyricsVisible ? GROUP_BUTTON_WIDTH : 0, {
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+    }),
+  )
+  const followButtonStyle = useAnimatedStyle(() => ({
+    width: followWidth.value,
+    opacity: followWidth.value / GROUP_BUTTON_WIDTH,
+  }))
   const [unfollowedPlaybackId, setUnfollowedPlaybackId] = useState<number | null>(null)
   const followingLyrics = unfollowedPlaybackId !== playbackId
   const setFollowingLyrics = useCallback(
@@ -460,14 +475,22 @@ function PlayerSheetContent({
             <View
               style={[
                 styles.actionGroup,
-                syncedLyricsVisible && styles.actionGroupWithLyrics,
                 GlossyStyles.translucentButton,
               ]}
               pointerEvents='box-none'
             >
-              {syncedLyricsVisible && (
+              <Animated.View
+                style={[
+                  styles.followButtonSlot,
+                  followButtonStyle,
+                ]}
+                pointerEvents={syncedLyricsVisible ? 'auto' : 'none'}
+                accessibilityElementsHidden={!syncedLyricsVisible}
+                importantForAccessibility={syncedLyricsVisible ? 'auto' : 'no-hide-descendants'}
+              >
                 <Pressable
                   style={styles.groupButton}
+                  disabled={!syncedLyricsVisible}
                   accessibilityRole='switch'
                   accessibilityLabel='Seguir la letra automáticamente'
                   accessibilityState={{
@@ -481,7 +504,7 @@ function PlayerSheetContent({
                     color={controlColor}
                   />
                 </Pressable>
-              )}
+              </Animated.View>
               <Pressable
                 style={styles.groupButton}
                 accessibilityRole='button'
@@ -723,7 +746,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
   },
   actionButton: {
     width: 48,
@@ -737,16 +759,17 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-evenly',
     paddingHorizontal: 6,
     flexShrink: 1,
-    flexBasis: 108,
   },
-  actionGroupWithLyrics: {
-    flexBasis: 152,
+  followButtonSlot: {
+    height: 46,
+    overflow: 'hidden',
+    flexShrink: 1,
   },
   groupButton: {
-    flex: 1,
+    width: GROUP_BUTTON_WIDTH,
+    flexShrink: 1,
     height: 46,
     justifyContent: 'center',
     alignItems: 'center',
