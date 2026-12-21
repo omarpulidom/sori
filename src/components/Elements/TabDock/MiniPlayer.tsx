@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { memo, useCallback, useEffect } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
@@ -24,6 +24,7 @@ const TRACK_SWIPE_MIN_DISTANCE = 36
 const TRACK_SWIPE_MIN_SPEED = 650
 const SCRUB_CONFIRM_MAX_SPEED = 500
 const SCRUB_CONFIRM_MIN_DURATION = 24
+const LOADING_DELAY_MS = 1200
 const trackFadeIn = FadeIn.duration(150)
 const trackFadeOut = FadeOut.duration(150)
 const backdropTransition = {
@@ -45,6 +46,8 @@ export const MiniPlayer = memo(function MiniPlayer({
   const playbackId = usePlayerStore((state) => state.playbackId)
   const playRequested = usePlayerStore((state) => state.playRequested ?? state.isPlaying)
   const isLoading = usePlayerStore((state) => state.playRequested === true && !state.isPlaying)
+  const [loadingPlaybackId, setLoadingPlaybackId] = useState<number | null>(null)
+  const showLoading = isLoading && loadingPlaybackId === playbackId
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const next = usePlayerStore((state) => state.next)
   const openPlayer = usePlayerSheet()
@@ -58,6 +61,22 @@ export const MiniPlayer = memo(function MiniPlayer({
   const scrubConfirmed = useSharedValue(false)
   const trackId = track?.id
   const durationMs = usePlayerStore((state) => state.durationMs)
+
+  useEffect(() => {
+    setLoadingPlaybackId(null)
+    if (!isLoading) return
+
+    const timer = setTimeout(() => {
+      const state = usePlayerStore.getState()
+      if (state.playbackId === playbackId && state.playRequested && !state.isPlaying) {
+        setLoadingPlaybackId(playbackId)
+      }
+    }, LOADING_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [
+    isLoading,
+    playbackId,
+  ])
 
   useEffect(() => {
     progress.value = playbackFraction(usePlayerStore.getState())
@@ -253,16 +272,16 @@ export const MiniPlayer = memo(function MiniPlayer({
           <Pressable
             accessibilityRole='button'
             accessibilityLabel={
-              isLoading ? 'Cargando audio, pausar' : playRequested ? 'Pausar' : 'Reproducir'
+              showLoading ? 'Cargando audio, pausar' : playRequested ? 'Pausar' : 'Reproducir'
             }
             accessibilityState={{
-              busy: isLoading,
+              busy: showLoading,
             }}
             requireToFail={scrubGesture}
             onPress={togglePlaying}
             style={styles.control}
           >
-            {isLoading ? (
+            {showLoading ? (
               <ActivityIndicator size='small' color={Colors.onPrimary} />
             ) : (
               <Ionicons
