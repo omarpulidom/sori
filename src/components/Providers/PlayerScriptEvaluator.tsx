@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
 import WebView, { type WebViewMessageEvent } from 'react-native-webview'
 import z from 'zod'
-import { registerPlayerScriptEvaluator } from '@/lib/playerScript'
+import { registerPlayerScriptEvaluator } from '@/lib/audio/playerScript'
 
 const origin = 'https://sori-evaluator.invalid/'
 

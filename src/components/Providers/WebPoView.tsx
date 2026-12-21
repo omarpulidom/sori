@@ -2,7 +2,8 @@ import { useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
 import WebView, { type WebViewMessageEvent } from 'react-native-webview'
 import z from 'zod'
-import browserBundle from '@/lib/diagnostics/webPoBrowser.bundle.json'
+import type { WebPoJob } from '@/lib/audio/useWebPo'
+import browserBundle from '@/lib/audio/webPoBrowser.bundle.json'
 
 const origin = 'https://www.youtube.com'
 const messageSchema = z.object({
@@ -12,15 +13,7 @@ const messageSchema = z.object({
   error: z.string().optional(),
 })
 
-export type WebPoJob = {
-  id: number
-  trackId: string
-  onStage: (line: string) => void
-  onToken: (token: Uint8Array) => void
-  onError: (error: Error) => void
-}
-
-export function WebPoProbe({ job }: { job: WebPoJob }) {
+export function WebPoView({ job }: { job: WebPoJob }) {
   const view = useRef<WebView<object>>(null)
   const started = useRef(false)
 

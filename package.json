@@ -6,6 +6,7 @@
     "start": "expo start --dev-client",
     "dev": "expo start --dev-client --clear",
     "build:webpo": "bun scripts/build-webpo.mjs",
+    "postinstall": "bun run build:webpo",
     "ios": "expo run:ios",
     "android": "expo run:android",
     "build:dev:android": "bunx eas-cli@28.5.0 build -e development -p android --local --non-interactive",
@@ -15,7 +16,7 @@
     "build:prev:ios": "bunx eas-cli@28.5.0 build -e preview -p ios --local --non-interactive",
     "build:prod:ios": "bunx eas-cli@28.5.0 build -e production -p ios --local --non-interactive",
     "prebuild": "expo prebuild",
-    "ts": "tsc --noEmit"
+    "ts": "bun run build:webpo && tsc --noEmit"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",

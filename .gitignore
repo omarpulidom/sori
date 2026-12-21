@@ -30,6 +30,9 @@ android
 build-*.ipa
 build-*.apk
 
+# Generated WebView script
+/src/lib/audio/webPoBrowser.bundle.json
+
 # Markdown
 *.md
 !/README.md

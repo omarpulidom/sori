@@ -1,5 +1,12 @@
 import { useCallback, useRef, useState } from 'react'
-import type { WebPoJob } from '@/components/Elements/YouTubePlayer/WebPoProbe'
+
+export type WebPoJob = {
+  id: number
+  trackId: string
+  onStage: (line: string) => void
+  onToken: (token: Uint8Array) => void
+  onError: (error: Error) => void
+}
 
 export function useWebPo() {
   const [webPoJob, setWebPoJob] = useState<WebPoJob | null>(null)

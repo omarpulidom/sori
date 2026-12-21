@@ -978,7 +978,7 @@ export class CatalogService {
     return source
   }
 
-  /** Experimental audio-only SABR transport for the development diagnostics. */
+  /** Audio-only SABR transport for the native player. */
   static async openSabrAudio(
     trackId: string,
     signal: AbortSignal,

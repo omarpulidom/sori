@@ -10,7 +10,7 @@ import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { GlossyStyles } from '@/components/glossyStyles'
-import { WebPoProbe } from '@/components/Elements/YouTubePlayer/WebPoProbe'
+import { WebPoView } from '@/components/Providers/WebPoView'
 import { useWebPo } from '@/lib/audio/useWebPo'
 import { verifyArtworkCache } from './cache'
 import {
@@ -759,7 +759,7 @@ function DiagnosticsContent() {
           ))}
         </Section>
       </ScrollView>
-      {webPoJob && <WebPoProbe key={webPoJob.id} job={webPoJob} />}
+      {webPoJob && <WebPoView key={webPoJob.id} job={webPoJob} />}
     </SafeAreaView>
   )
 }
