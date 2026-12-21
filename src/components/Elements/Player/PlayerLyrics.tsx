@@ -232,9 +232,6 @@ export function PlayerLyrics({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.plainContent}
           >
-            <Text className='font-inter-regular text-[12px] mb-[12px]' style={styles.secondary}>
-              Letra sin sincronización
-            </Text>
             <Text
               className='font-inter-semibold text-[22px] leading-[32px]'
               style={styles.foreground}
