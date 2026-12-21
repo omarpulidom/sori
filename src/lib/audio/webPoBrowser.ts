@@ -14,7 +14,7 @@ type WebPoWindow = Window & {
 
 const browser = window as unknown as WebPoWindow
 
-browser.soriMintWebPo = async (requestId, trackId) => {
+async function mint(requestId: number, trackId: string) {
   const post = (payload: object) => {
     browser.ReactNativeWebView.postMessage(
       JSON.stringify({
@@ -96,4 +96,13 @@ browser.soriMintWebPo = async (requestId, trackId) => {
   } finally {
     await client?.shutdown().catch(() => undefined)
   }
+}
+
+// The same anonymous provider document can serve consecutive requests. Each
+// request still obtains its own attestation bound to the selected track.
+let previous = Promise.resolve()
+browser.soriMintWebPo = (requestId, trackId) => {
+  const operation = previous.then(() => mint(requestId, trackId))
+  previous = operation.catch(() => undefined)
+  return operation
 }

@@ -11,5 +11,5 @@ export function PlaybackProvider() {
       mintWebPo,
     ],
   )
-  return webPoJob ? <WebPoView key={webPoJob.id} job={webPoJob} /> : null
+  return <WebPoView job={webPoJob} />
 }

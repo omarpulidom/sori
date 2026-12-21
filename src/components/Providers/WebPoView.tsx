@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import WebView, { type WebViewMessageEvent } from 'react-native-webview'
 import z from 'zod'
@@ -13,9 +13,41 @@ const messageSchema = z.object({
   error: z.string().optional(),
 })
 
-export function WebPoView({ job }: { job: WebPoJob }) {
+export function WebPoView({ job }: { job: WebPoJob | null }) {
   const view = useRef<WebView<object>>(null)
-  const started = useRef(false)
+  const running = useRef<number | null>(null)
+  const injected = useRef(false)
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (running.current !== null && running.current !== job?.id) {
+      // A canceled challenge must not interfere with a newer song.
+      running.current = null
+      injected.current = false
+      setLoaded(false)
+      view.current?.reload()
+      return
+    }
+    if (!job) return
+    if (failed) {
+      setFailed(false)
+      setLoaded(false)
+      view.current?.reload()
+      return
+    }
+    if (!loaded || running.current !== null) return
+    running.current = job.id
+    const script = injected.current ? '' : browserBundle.script
+    injected.current = true
+    view.current?.injectJavaScript(
+      `${script}\nwindow.soriMintWebPo(${job.id}, ${JSON.stringify(job.trackId)}); true;`,
+    )
+  }, [
+    job,
+    loaded,
+    failed,
+  ])
 
   function onMessage(event: WebViewMessageEvent) {
     if (new URL(event.nativeEvent.url).origin !== origin) return
@@ -26,10 +58,15 @@ export function WebPoView({ job }: { job: WebPoJob }) {
       return
     }
     const parsed = messageSchema.safeParse(value)
-    if (!parsed.success || parsed.data.requestId !== job.id) return
-    if (parsed.data.token) job.onToken(Uint8Array.from(parsed.data.token))
-    else if (parsed.data.error) job.onError(new Error(parsed.data.error))
-    else if (parsed.data.stage) job.onStage(parsed.data.stage)
+    if (!parsed.success || !job || parsed.data.requestId !== job.id || running.current !== job.id)
+      return
+    if (parsed.data.token) {
+      running.current = null
+      job.onToken(Uint8Array.from(parsed.data.token))
+    } else if (parsed.data.error) {
+      running.current = null
+      job.onError(new Error(parsed.data.error))
+    } else if (parsed.data.stage) job.onStage(parsed.data.stage)
   }
 
   return (
@@ -52,14 +89,20 @@ export function WebPoView({ job }: { job: WebPoJob }) {
           if (request.isTopFrame === false) return true
           return request.url === 'about:blank' || new URL(request.url).origin === origin
         }}
-        onLoadEnd={(event) => {
-          if (started.current || new URL(event.nativeEvent.url).origin !== origin) return
-          started.current = true
-          view.current?.injectJavaScript(
-            `${browserBundle.script}\nwindow.soriMintWebPo(${job.id}, ${JSON.stringify(job.trackId)}); true;`,
-          )
+        onLoadStart={() => {
+          injected.current = false
+          running.current = null
+          setLoaded(false)
         }}
-        onError={() => job.onError(new Error('No se pudo cargar el contexto WebPO'))}
+        onLoadEnd={(event) => {
+          if (new URL(event.nativeEvent.url).origin === origin) setLoaded(true)
+        }}
+        onError={() => {
+          running.current = null
+          setLoaded(false)
+          setFailed(true)
+          job?.onError(new Error('No se pudo cargar el contexto WebPO'))
+        }}
         onMessage={onMessage}
         javaScriptEnabled
         javaScriptCanOpenWindowsAutomatically={false}
