@@ -250,11 +250,19 @@ export class CatalogRepository {
       artists: incoming.artists?.length
         ? incoming.artists
         : (previous?.artists ?? incoming.artists),
+      equivalentSongIds: incoming.equivalentSongIds?.length
+        ? [
+            ...new Set([
+              ...(previous?.equivalentSongIds ?? []),
+              ...incoming.equivalentSongIds,
+            ]),
+          ]
+        : previous?.equivalentSongIds,
     })
     const json = JSON.stringify(merged)
     const { id, title, subtitle, artworkUri, year, releaseType, artists, album, durationMs } =
       merged
-    if (previous && JSON.stringify(previous) === json) return
+    if (previous && JSON.stringify(previous) === json) return false
 
     switch (merged.kind) {
       case 'artist':
@@ -314,6 +322,7 @@ export class CatalogRepository {
         )
         break
     }
+    return true
   }
 
   private replaceArtists(

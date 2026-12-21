@@ -1,17 +1,31 @@
-import { useMemo } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import type { PlayerTrack } from '@/lib/musicData'
+import {
+  emptyDownloadedIds,
+  getLibraryRecordingIndex,
+  type PlayerTrack,
+  readTrackItem,
+  recordingStatus,
+} from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { TrackLibraryData } from '@/lib/musicDb/models'
 import { withMusicPersistence } from '@/lib/musicDb/persistence'
 import { useAlbumLibrary } from '@/store/albumLibrary'
-import { usePlaylistStore, useTrackInSavedPlaylist } from '@/store/playlists'
+import { usePlaylistStore } from '@/store/playlists'
 
 type TrackLibrary = TrackLibraryData & {
   setMembership: (id: string, inLibrary: boolean, item?: CatalogItem) => void
   saveTracks: (tracks: readonly PlayerTrack[]) => void
   toggleFavorite: (id: string, item?: CatalogItem) => void
+}
+
+function currentRecordingIndex(state: TrackLibraryData) {
+  return getLibraryRecordingIndex(
+    useAlbumLibrary.getState().addedAtById,
+    state,
+    usePlaylistStore.getState().playlists,
+  )
 }
 
 export const useTrackLibrary = create<TrackLibrary>()(
@@ -38,10 +52,23 @@ export const useTrackLibrary = create<TrackLibrary>()(
             ...state.addedAtById,
           }
           const now = Date.now()
+          // Include the entire batch once so equivalent songs share a representative.
+          const candidates = {
+            ...membershipById,
+          }
           for (const track of tracks) {
-            if (membershipById[track.id] === true) continue
-            membershipById[track.id] = true
-            addedAtById[track.id] = now
+            if (!(track.id in candidates)) candidates[track.id] = undefined
+          }
+          const index = currentRecordingIndex({
+            ...state,
+            membershipById: candidates,
+          })
+          for (const track of tracks) {
+            const group = index.find(track.id, track.catalogItem) ?? []
+            const id = group[0]?.id ?? track.id
+            if (membershipById[id] === true || recordingStatus(group).explicitlySaved) continue
+            membershipById[id] = true
+            addedAtById[id] = now
           }
           return {
             membershipById,
@@ -52,31 +79,50 @@ export const useTrackLibrary = create<TrackLibrary>()(
       setMembership: (id, inLibrary, item) => {
         if (item) getMusicRepository().rememberCatalogItem(item)
         set((state) => {
-          if (state.membershipById[id] === inLibrary) return state
+          const group = currentRecordingIndex(state).find(id, item ?? readTrackItem(id)) ?? []
+          const membershipById = {
+            ...state.membershipById,
+          }
           const addedAtById = {
             ...state.addedAtById,
           }
-          if (inLibrary) addedAtById[id] = Date.now()
-          else delete addedAtById[id]
+          if (inLibrary) {
+            if (recordingStatus(group).explicitlySaved) return state
+            const targetId = group[0]?.id ?? id
+            membershipById[targetId] = true
+            addedAtById[targetId] = Date.now()
+          } else {
+            for (const targetId of new Set([
+              id,
+              ...group.map((entry) => entry.id),
+            ])) {
+              membershipById[targetId] = false
+              delete addedAtById[targetId]
+            }
+          }
           return {
-            membershipById: {
-              ...state.membershipById,
-              [id]: inLibrary,
-            },
+            membershipById,
             addedAtById,
           }
         })
       },
       toggleFavorite: (id, item) => {
         if (item) getMusicRepository().rememberCatalogItem(item)
-        set((state) => ({
-          favoriteIds: state.favoriteIds.includes(id)
-            ? state.favoriteIds.filter((favoriteId) => favoriteId !== id)
-            : [
-                ...state.favoriteIds,
-                id,
-              ],
-        }))
+        set((state) => {
+          const group = currentRecordingIndex(state).find(id, item ?? readTrackItem(id)) ?? []
+          const ids = new Set([
+            id,
+            ...group.map((entry) => entry.id),
+          ])
+          return {
+            favoriteIds: state.favoriteIds.some((favoriteId) => ids.has(favoriteId))
+              ? state.favoriteIds.filter((favoriteId) => !ids.has(favoriteId))
+              : [
+                  ...state.favoriteIds,
+                  group[0]?.id ?? id,
+                ],
+          }
+        })
       },
     }),
     {
@@ -91,79 +137,69 @@ export const useTrackLibrary = create<TrackLibrary>()(
   ),
 )
 
-export function useTrackInLibrary(trackId?: string, albumId?: string, downloaded = false) {
-  const membership = useTrackLibrary((state) =>
-    trackId ? state.membershipById[trackId] : undefined,
-  )
-  const favorite = useTrackLibrary((state) => !!trackId && state.favoriteIds.includes(trackId))
-  const inPlaylist = useTrackInSavedPlaylist(trackId)
-  const albums = useAlbumLibrary((state) => state.addedAtById)
-
-  return useMemo(() => {
-    if (!trackId) return false
-    return resolveTrackMembership(
-      trackId,
-      albumId,
-      membership,
-      albums,
-      downloaded || inPlaylist || favorite,
-    )
-  }, [
-    trackId,
-    albumId,
-    membership,
-    albums,
-    downloaded,
-    inPlaylist,
-    favorite,
-  ])
+export function useCatalogVersion() {
+  const repository = getMusicRepository()
+  return useSyncExternalStore(repository.subscribeCatalog, repository.getCatalogVersion)
 }
 
-function resolveTrackMembership(
-  trackId: string,
-  albumId: string | undefined,
-  membership: boolean | undefined,
+function useRecordingIndex(downloadedIds: ReadonlySet<string>) {
+  useCatalogVersion()
+  const membershipById = useTrackLibrary((state) => state.membershipById)
+  const addedAtById = useTrackLibrary((state) => state.addedAtById)
+  const favoriteIds = useTrackLibrary((state) => state.favoriteIds)
+  const albums = useAlbumLibrary((state) => state.addedAtById)
+  const playlists = usePlaylistStore((state) => state.playlists)
+  return {
+    index: getLibraryRecordingIndex(
+      albums,
+      {
+        membershipById,
+        addedAtById,
+        favoriteIds,
+      },
+      playlists,
+      downloadedIds,
+    ),
+    albums,
+  }
+}
+
+function trackStatus(
+  track: PlayerTrack | undefined,
+  index: ReturnType<typeof getLibraryRecordingIndex>,
   albums: Record<string, number>,
-  savedThroughOtherSource: boolean,
 ) {
-  if (savedThroughOtherSource) return true
-  if (membership !== undefined) return membership
-  if (albumId && albums[albumId] !== undefined) return true
-  return Object.keys(albums).length > 0 && getMusicRepository().isTrackInSavedAlbum(trackId)
+  const group = track
+    ? (index.find(track.id, track.catalogItem ?? readTrackItem(track.id)) ?? [])
+    : []
+  const status = recordingStatus(group)
+  return {
+    ...status,
+    inLibrary:
+      status.inLibrary ||
+      (!status.excluded && !!track?.albumId && albums[track.albumId] !== undefined),
+  }
+}
+
+export function useTrackLibraryStatus(
+  track?: PlayerTrack,
+  downloadedIds: ReadonlySet<string> = emptyDownloadedIds,
+) {
+  const { index, albums } = useRecordingIndex(downloadedIds)
+  return trackStatus(track, index, albums)
 }
 
 export function useTracksOutsideLibrary(
   tracks: readonly PlayerTrack[],
   downloadedIds: ReadonlySet<string>,
 ) {
-  const membership = useTrackLibrary((state) => state.membershipById)
-  const favorites = useTrackLibrary((state) => state.favoriteIds)
-  const albums = useAlbumLibrary((state) => state.addedAtById)
-  const playlists = usePlaylistStore((state) => state.playlists)
-  return useMemo(() => {
-    const savedIds = new Set([
-      ...favorites,
-      ...playlists
-        .filter((playlist) => !playlist.removedFromLibrary)
-        .flatMap((playlist) => playlist.trackIds),
-      ...downloadedIds,
-    ])
-    return tracks.filter(
-      (track) =>
-        !resolveTrackMembership(
-          track.id,
-          track.albumId,
-          membership[track.id],
-          albums,
-          savedIds.has(track.id),
-        ),
-    )
-  }, [
-    tracks,
-    downloadedIds,
-    membership,
-    favorites,
-    albums,
-    playlists,
-  ])
+  const { index, albums } = useRecordingIndex(downloadedIds)
+  return useMemo(
+    () => tracks.filter((track) => !trackStatus(track, index, albums).inLibrary),
+    [
+      tracks,
+      index,
+      albums,
+    ],
+  )
 }

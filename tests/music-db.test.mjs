@@ -609,12 +609,14 @@ test('production library and playlist actions retain dates, edits and manual ord
     const playlistTrack = {
       ...remoteTrack,
       id: 'playlist-only',
+      title: 'Playlist recording',
       album: undefined,
     }
     const playlistTrackId = 'youtube-music:playlist-only'
     const offlineTrack = {
       ...remoteTrack,
       id: 'offline-only',
+      title: 'Offline recording',
       album: undefined,
     }
     const offlineId = 'youtube-music:offline-only'
@@ -672,6 +674,92 @@ test('production library and playlist actions retain dates, edits and manual ord
       [offlineId]: 7000,
       [standaloneId]: 2800,
     })
+    // The same recording can have different IDs in a single, album and video.
+    const { getLibraryRecordingIndex, recordingStatus } = await import('../src/lib/musicData')
+    const alternate = {
+      ...remoteTrack,
+      id: 'alternate-recording',
+      album: {
+        id: 'MPREsingle',
+        title: 'Single',
+      },
+      durationMs: remoteTrack.durationMs + 1000,
+    }
+    const video = {
+      ...remoteTrack,
+      id: 'official-video',
+      title: `${remoteTrack.title} (Video Oficial)`,
+      durationMs: remoteTrack.durationMs + 19000,
+      equivalentSongIds: [
+        remoteTrack.id,
+      ],
+    }
+    const remix = {
+      ...remoteTrack,
+      id: 'remix',
+      title: `${remoteTrack.title} (Remix)`,
+    }
+    const alternateId = 'youtube-music:alternate-recording'
+    const videoId = 'youtube-music:official-video'
+    const remixId = 'youtube-music:remix'
+    const index = () =>
+      getLibraryRecordingIndex(
+        restoredAlbums.getState().addedAtById,
+        restoredTracks.getState(),
+        restoredPlaylists.getState().playlists,
+      )
+    expect(recordingStatus(index().find(alternateId, alternate)).inLibrary).toBe(true)
+    const incomplete = {
+      ...remoteTrack,
+      id: 'incomplete-search-result',
+      durationMs: undefined,
+      album: undefined,
+    }
+    expect(
+      recordingStatus(index().find('youtube-music:incomplete-search-result', incomplete)).inLibrary,
+    ).toBe(true)
+    expect(recordingStatus(index().find(videoId, video)).inLibrary).toBe(true)
+    expect(index().find(remixId, remix)).toBeUndefined()
+    activeRepository.rememberCatalogItems([
+      alternate,
+      video,
+      remix,
+    ])
+    restoredPlaylists.getState().addCatalogSongs(id, [
+      alternate,
+      video,
+      remix,
+    ])
+    const occurrencesBefore = activeRepository.readPlaylistEntries(id)
+    const matching = index().find(alternateId, alternate)
+    expect(matching.map((entry) => entry.id)).toContain(remoteTrackId)
+    expect(matching.map((entry) => entry.id)).toContain(videoId)
+    expect(
+      currentLibraryIds().filter((trackId) =>
+        [
+          remoteTrackId,
+          videoId,
+          alternateId,
+        ].includes(trackId),
+      ),
+    ).toEqual([
+      remoteTrackId,
+    ])
+    expect(currentLibraryIds()).toContain(remixId)
+    restoredTracks.getState().toggleFavorite(alternateId, alternate)
+    expect(recordingStatus(index().find(videoId, video)).favorite).toBe(true)
+    restoredTracks.getState().toggleFavorite(videoId, video)
+    expect(recordingStatus(index().find(alternateId, alternate)).favorite).toBe(false)
+    expect(activeRepository.readPlaylistEntries(id)).toEqual(occurrencesBefore)
+    restoredTracks.getState().setMembership(videoId, false, video)
+    expect(recordingStatus(index().find(alternateId, alternate)).explicitlySaved).toBe(false)
+    expect(recordingStatus(index().find(alternateId, alternate)).inLibrary).toBe(true)
+    restoredPlaylists.getState().removeTrack(id, alternateId)
+    restoredPlaylists.getState().removeTrack(id, videoId)
+    restoredPlaylists.getState().removeTrack(id, remoteTrackId)
+    expect(recordingStatus(index().find(alternateId, alternate)).inLibrary).toBe(false)
+    restoredTracks.getState().setMembership(alternateId, true, alternate)
+    expect(recordingStatus(index().find(videoId, video)).inLibrary).toBe(true)
     expect(reopened.db.query('PRAGMA integrity_check').get().integrity_check).toBe('ok')
     expect(reopened.db.query('PRAGMA foreign_key_check').all()).toEqual([])
   } finally {

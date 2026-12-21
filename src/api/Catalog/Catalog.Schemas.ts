@@ -39,6 +39,7 @@ export const CatalogItemSchema = z.object({
     .optional(),
   durationMs: z.number().int().nonnegative().optional(),
   musicVideoType: CatalogMusicVideoTypeSchema.optional(),
+  equivalentSongIds: z.array(z.string().min(1)).optional(),
   artists: z.array(CatalogReferenceSchema).optional(),
   album: CatalogReferenceSchema.optional(),
 })

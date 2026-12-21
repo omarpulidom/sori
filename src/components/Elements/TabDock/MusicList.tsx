@@ -36,7 +36,7 @@ import {
 import { getAlbumTracks, type PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useTrackInLibrary, useTrackLibrary } from '@/store/trackLibrary'
+import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
 import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
 
@@ -111,14 +111,12 @@ const MusicRow = memo(function MusicRow({
 }) {
   const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
-  const downloaded = useTrackDownloads((state) => !isAlbum && state.trackIds.has(item.id))
-  const inLibrary = useTrackInLibrary(
-    !isAlbum && added === undefined ? item.id : undefined,
-    !isAlbum && added === undefined ? item.albumId : undefined,
-    downloaded,
+  const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const { inLibrary, favorite, downloaded } = useTrackLibraryStatus(
+    !isAlbum ? item : undefined,
+    downloadedIds,
   )
   const setMembership = useTrackLibrary((state) => state.setMembership)
-  const favorite = useTrackLibrary((state) => !isAlbum && state.favoriteIds.includes(item.id))
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   return (
     <View

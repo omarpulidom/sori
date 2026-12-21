@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo'
 import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import { getMusicRepository } from '@/lib/musicDb/database'
 import { normalizeSabrMp4Duration } from './mp4'
 import { initializePlaybackCache } from './sabrAudio'
 
@@ -345,7 +346,7 @@ export async function openProgressiveSabrAudio(
       const resumeAt = range.length
         ? Math.max(positionMs, range[range.length - 1].endTimeMs - 1)
         : positionMs
-      const { stream, audioStream, format, providerId, recentAlbum } =
+      const { stream, audioStream, format, providerId, recentAlbum, equivalentSongIds } =
         await CatalogService.openSabrAudio(
           trackId,
           signal,
@@ -362,6 +363,14 @@ export async function openProgressiveSabrAudio(
         once: true,
       })
       signal.throwIfAborted()
+      if (options.catalogItem && equivalentSongIds?.length && !signal.aborted) {
+        const repository = getMusicRepository()
+        const item = repository.getCatalogItem('song', trackId) ?? options.catalogItem
+        repository.rememberCatalogItem({
+          ...item,
+          equivalentSongIds,
+        })
+      }
       if (providerId !== trackId && format.approxDurationMs > 0) {
         positionMs = Math.min(positionMs, Math.max(0, format.approxDurationMs - 20))
       }

@@ -42,6 +42,31 @@ let playbackMetadataSession: Promise<Innertube> | undefined
 type TrackInfo = Awaited<ReturnType<Innertube['music']['getInfo']>>
 const selectedAudioIds = new Map<string, string>()
 const selectedAudioAlbums = new Map<string, CatalogItem>()
+const confirmedAudioIds = new Map<string, string[]>()
+
+function linkedRecordingIds(info: TrackInfo, id: string) {
+  const wrapper = info.page[1]?.contents_memo
+    ?.getType(YTNodes.PlaylistPanelVideoWrapper)
+    .find(
+      (entry) =>
+        entry.primary?.video_id === id ||
+        entry.counterpart?.some((variant) => variant?.video_id === id),
+    )
+  return [
+    ...new Set(
+      [
+        wrapper?.primary,
+        ...(wrapper?.counterpart ?? []),
+      ].flatMap((variant) =>
+        variant?.video_id && variant.video_id !== id
+          ? [
+              variant.video_id,
+            ]
+          : [],
+      ),
+    ),
+  ]
+}
 
 function albumFromTrackInfo(info: TrackInfo, id: string): CatalogItem | undefined {
   const memo = info.page[1]?.contents_memo
@@ -363,6 +388,8 @@ async function preferredSabrTrack(
 
   const original = await catalog.music.getInfo(originalId)
   signal.throwIfAborted()
+  const linkedIds = linkedRecordingIds(original, originalId)
+  if (linkedIds.length) confirmedAudioIds.set(originalId, linkedIds)
   const originalAlbum = albumFromTrackInfo(original, originalId)
   if (originalAlbum) selectedAudioAlbums.set(originalId, originalAlbum)
   const result = {
@@ -723,6 +750,12 @@ export class CatalogService {
         detail = {
           ...item,
           title: info.title ?? item.title,
+          equivalentSongIds: [
+            ...new Set([
+              ...(item.equivalentSongIds ?? []),
+              ...linkedRecordingIds(track, item.id),
+            ]),
+          ],
           durationMs:
             info.duration === undefined ? item.durationMs : Math.round(info.duration * 1000),
         }
@@ -1406,6 +1439,7 @@ export class CatalogService {
       format: selectedFormats.audioFormat,
       providerId,
       recentAlbum,
+      equivalentSongIds: confirmedAudioIds.get(trackId),
     }
   }
 }

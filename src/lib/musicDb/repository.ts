@@ -89,6 +89,22 @@ type EntryRow = {
 
 export class MusicRepository {
   private readonly catalog: CatalogRepository
+  private catalogVersion = 0
+  private readonly catalogListeners = new Set<() => void>()
+
+  getCatalogVersion = () => this.catalogVersion
+
+  subscribeCatalog = (listener: () => void) => {
+    this.catalogListeners.add(listener)
+    return () => {
+      this.catalogListeners.delete(listener)
+    }
+  }
+
+  private catalogChanged() {
+    this.catalogVersion++
+    for (const listener of this.catalogListeners) listener()
+  }
 
   constructor(private readonly db: MusicDatabase) {
     initializeMusicSchema(db)
@@ -130,7 +146,11 @@ export class MusicRepository {
   }
 
   rememberCatalogItem(item: CatalogItem) {
-    this.db.withTransactionSync(() => this.catalog.put(item))
+    let changed = false
+    this.db.withTransactionSync(() => {
+      changed = this.catalog.put(item)
+    })
+    if (changed) this.catalogChanged()
   }
 
   readCatalogItems(kind: CatalogKind) {
@@ -152,12 +172,16 @@ export class MusicRepository {
 
   rememberAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
     this.db.withTransactionSync(() => this.catalog.putAlbum(item, tracks))
+    this.catalogChanged()
   }
 
   rememberCatalogItems(items: readonly CatalogItem[]) {
+    if (!items.length) return
+    let changed = false
     this.db.withTransactionSync(() => {
-      for (const item of items) this.catalog.put(item)
+      for (const item of items) if (this.catalog.put(item)) changed = true
     })
+    if (changed) this.catalogChanged()
   }
 
   readLibraryArtworkUris(): string[] {

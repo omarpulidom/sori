@@ -52,7 +52,7 @@ import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptions
 import { GlossyStyles } from '@/components/glossyStyles'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
-import { useTrackLibrary } from '@/store/trackLibrary'
+import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
 import { PlayerLyrics } from './PlayerLyrics'
 import { PlayerProgress } from './PlayerProgress'
 import { PlayerQueue } from './PlayerQueue'
@@ -291,9 +291,7 @@ function PlayerSheetContent({
   const repeatMode = usePlayerStore((state) => state.repeatMode)
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle)
   const cycleRepeat = usePlayerStore((state) => state.cycleRepeat)
-  const favorite = useTrackLibrary(
-    (state) => track !== undefined && state.favoriteIds.includes(track.id),
-  )
+  const { favorite } = useTrackLibraryStatus(track)
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const queueVisible = panel === 'queue'

@@ -38,7 +38,7 @@ import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useTrackLibrary } from '@/store/trackLibrary'
+import { useCatalogVersion, useTrackLibrary } from '@/store/trackLibrary'
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const SECTIONS = [
@@ -268,6 +268,8 @@ export default function LibraryScreen() {
       favoriteOnly,
     ],
   )
+  const catalogVersion = useCatalogVersion()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Catalog updates can change recording equivalence without changing saved IDs.
   const allSongs = useMemo(
     () =>
       sortSongs(
@@ -287,6 +289,7 @@ export default function LibraryScreen() {
       ),
     [
       librarySorts.songs,
+      catalogVersion,
       addedAtById,
       trackMembership,
       trackAddedAt,

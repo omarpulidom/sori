@@ -1,6 +1,7 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import { getMusicRepository } from '@/lib/musicDb/database'
 import { normalizeSabrMp4Duration } from './mp4'
 
 const directory = new Directory(Paths.cache, 'sori-playback')
@@ -20,7 +21,7 @@ export async function resolveSabrAudio(
   mintToken: (providerId: string) => Promise<Uint8Array>,
   catalogItem?: CatalogItem,
 ) {
-  const { stream, audioStream, format, providerId, recentAlbum } =
+  const { stream, audioStream, format, providerId, recentAlbum, equivalentSongIds } =
     await CatalogService.openSabrAudio(
       trackId,
       signal,
@@ -41,6 +42,14 @@ export async function resolveSabrAudio(
   let complete = false
   try {
     signal.throwIfAborted()
+    if (catalogItem && equivalentSongIds?.length && !signal.aborted) {
+      const repository = getMusicRepository()
+      const item = repository.getCatalogItem('song', trackId) ?? catalogItem
+      repository.rememberCatalogItem({
+        ...item,
+        equivalentSongIds,
+      })
+    }
     directory.create({
       idempotent: true,
       intermediates: true,

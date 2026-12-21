@@ -5,9 +5,9 @@ import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { getPlaylistTracks, type PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
-import { usePlaylistStore, useTrackInSavedPlaylist } from '@/store/playlists'
+import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useTrackInLibrary, useTrackLibrary } from '@/store/trackLibrary'
+import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
 import {
   AddToPlaylistOptions,
   CollectionQueueActions,
@@ -37,11 +37,14 @@ function TrackOptions({
   onClose: () => void
   onNavigate?: (collection: Collection) => void
 }) {
-  const downloaded = useTrackDownloads((state) => state.trackIds.has(track.id))
-  const inLibrary = useTrackInLibrary(track.id, track.albumId, downloaded)
+  const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const {
+    inLibrary,
+    favorite,
+    inPlaylist: inSavedPlaylist,
+    downloaded,
+  } = useTrackLibraryStatus(track, downloadedIds)
   const canAddToLibrary = showAddToLibrary && !inLibrary
-  const favorite = useTrackLibrary((state) => state.favoriteIds.includes(track.id))
-  const inSavedPlaylist = useTrackInSavedPlaylist(track.id)
   const canRemoveFromLibrary = inLibrary && !favorite && !inSavedPlaylist && !downloaded
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   const setMembership = useTrackLibrary((state) => state.setMembership)
