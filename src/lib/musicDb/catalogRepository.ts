@@ -279,7 +279,7 @@ export class CatalogRepository {
           title,
           subtitle ?? null,
           year ?? null,
-          releaseType ?? null,
+          releaseType === 'album' ? null : (releaseType ?? null),
           artworkUri ?? null,
           json,
         )

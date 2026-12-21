@@ -678,3 +678,21 @@ test('production library and playlist actions retain dates, edits and manual ord
     dates.mockRestore()
   }
 })
+
+test('an explicit album release corrects an earlier single classification', () => {
+  const { repository, db } = connect()
+  repository.rememberCatalogItem({
+    ...remoteAlbum,
+    releaseType: 'single',
+  })
+  repository.rememberCatalogItem({
+    ...remoteAlbum,
+    releaseType: 'album',
+  })
+  expect(repository.getCatalogItem('album', remoteAlbum.id).releaseType).toBe('album')
+  expect(
+    db.query('SELECT release_type FROM albums WHERE id = ?').get(remoteAlbum.id).release_type,
+  ).toBeNull()
+  repository.rememberCatalogItem(remoteAlbum)
+  expect(repository.getCatalogItem('album', remoteAlbum.id).releaseType).toBe('album')
+})

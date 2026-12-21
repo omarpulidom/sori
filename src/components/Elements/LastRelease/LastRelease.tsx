@@ -197,12 +197,7 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
     id: album.id,
     catalogItem: JSON.stringify(album),
   }
-  const track = albumQuery.data?.items.find((entry) => entry.kind === 'song')
-  const seconds = track?.durationMs === undefined ? undefined : Math.floor(track.durationMs / 1000)
-  const duration =
-    seconds === undefined
-      ? undefined
-      : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  const trackCount = albumQuery.data?.items.filter((entry) => entry.kind === 'song').length
 
   return (
     <View
@@ -261,21 +256,25 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
             }}
           />
           <View className='flex-1 min-w-0 gap-[4px]'>
-            <Text className='font-inter-regular text-[12px] text-muted'>
-              {album.releaseType === 'single'
-                ? 'Single'
-                : album.releaseType === 'ep'
-                  ? 'EP'
-                  : 'Álbum'}
-            </Text>
+            {album.releaseType && (
+              <Text className='font-inter-regular text-[12px] text-muted'>
+                {album.releaseType === 'single'
+                  ? 'Single'
+                  : album.releaseType === 'ep'
+                    ? 'EP'
+                    : 'Álbum'}
+              </Text>
+            )}
             <Text
               className='font-inter-bold text-[15px] tracking-[-0.3px] text-primary'
               numberOfLines={2}
             >
-              {track?.title ?? album.title}
+              {album.title}
             </Text>
-            {duration && (
-              <Text className='font-inter-regular text-[12px] text-muted'>{duration}</Text>
+            {trackCount !== undefined && trackCount > 0 && (
+              <Text className='font-inter-regular text-[12px] text-muted'>
+                {trackCount} {trackCount === 1 ? 'canción' : 'canciones'}
+              </Text>
             )}
           </View>
         </Pressable>
@@ -283,7 +282,7 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
           className='w-[42px] h-[44px] items-center justify-center rounded-full opacity-40'
           style={GlossyStyles.translucentButton}
           accessibilityRole='button'
-          accessibilityLabel={`Reproducir ${track?.title ?? album.title}`}
+          accessibilityLabel={`Reproducir ${album.title}`}
           disabled
         >
           <Ionicons name='play' size={24} color={Colors.primary} />

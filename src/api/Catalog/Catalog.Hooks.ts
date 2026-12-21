@@ -41,7 +41,7 @@ export class CatalogHooks {
       [
         'catalog',
         'youtube-music',
-        'detail-v4',
+        'detail-v5',
         item?.kind,
         item?.id,
       ] as const,
@@ -120,7 +120,7 @@ export class CatalogHooks {
       queryKey: [
         'catalog',
         'youtube-music',
-        'personalized-new-releases',
+        'personalized-new-releases-v2',
         NEW_RELEASE_LIMIT,
         audience,
       ],

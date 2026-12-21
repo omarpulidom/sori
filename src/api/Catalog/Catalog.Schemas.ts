@@ -32,6 +32,7 @@ export const CatalogItemSchema = z.object({
   year: z.number().int().optional(),
   releaseType: z
     .enum([
+      'album',
       'single',
       'ep',
     ])

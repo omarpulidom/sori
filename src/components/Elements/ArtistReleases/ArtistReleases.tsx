@@ -9,7 +9,7 @@ import { AlbumRow } from '@/components/Elements/TabDock/AlbumRow'
 import { catalogAlbum } from '@/lib/musicData'
 
 type Release = VinylAlbum & {
-  releaseType?: 'single' | 'ep'
+  releaseType?: CatalogItem['releaseType']
 }
 
 function ReleaseShelf({
@@ -138,8 +138,12 @@ export function ArtistReleases({
     singlesQuery.data,
   ])
 
-  const albums = releases.filter((release) => !release.releaseType)
-  const singles = releases.filter((release) => release.releaseType)
+  const albums = releases.filter(
+    (release) => !release.releaseType || release.releaseType === 'album',
+  )
+  const singles = releases.filter(
+    (release) => release.releaseType === 'single' || release.releaseType === 'ep',
+  )
   function loadAlbums() {
     if (albumsQuery.isFetching) return
     if (albumsQuery.hasNextPage)

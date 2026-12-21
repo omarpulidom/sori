@@ -25,7 +25,7 @@ export function catalogTrackId(item: CatalogItem) {
 
 export function catalogAlbum(item: CatalogItem): VinylAlbum & {
   year?: number
-  releaseType?: 'single' | 'ep'
+  releaseType?: CatalogItem['releaseType']
 } {
   return {
     id: item.id,

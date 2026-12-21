@@ -100,3 +100,17 @@ test('only the first release of each related artist is selected', () => {
     releases[3],
   ])
 })
+
+test('provider release type takes precedence over the shelf and the track count', async () => {
+  const { readReleaseType, resolveReleaseType } = await import(
+    '../src/api/Catalog/Catalog.ReleaseTypes'
+  )
+  expect(readReleaseType('Sencillo • 2026')).toBe('single')
+  expect(readReleaseType('EP · 2026')).toBe('ep')
+  expect(readReleaseType('The Singles • 2026')).toBeUndefined()
+  expect(resolveReleaseType('Álbum • 2026', 'single', 1)).toBe('album')
+  expect(resolveReleaseType('Single • 2026', 'album', 3)).toBe('single')
+  expect(resolveReleaseType('EP • 2026', 'single', 5)).toBe('ep')
+  expect(resolveReleaseType(undefined, undefined, 1)).toBe('single')
+  expect(resolveReleaseType(undefined, undefined, 10)).toBe('album')
+})

@@ -16,6 +16,7 @@ import {
   releaseMatchesAudience,
 } from '@/lib/musicReleaseAudience'
 import { registerCatalogParsers } from './Catalog.Parser'
+import { readReleaseType, resolveReleaseType } from './Catalog.ReleaseTypes'
 import {
   type CatalogArtistReleaseSources,
   type CatalogAudioSource,
@@ -175,14 +176,7 @@ function cardItem(node: YTNodes.MusicCardShelf): CatalogItem | undefined {
     title: node.title.toString(),
     subtitle: textMetadata(subtitle) || (kind === 'artist' ? 'Artista' : undefined),
     year: Number(subtitle.match(/\b(?:19|20)\d{2}\b/)?.[0]) || undefined,
-    releaseType:
-      kind === 'album'
-        ? /^(single|sencillo)\b/i.test(subtitle)
-          ? 'single'
-          : /^ep\b/i.test(subtitle)
-            ? 'ep'
-            : undefined
-        : undefined,
+    releaseType: kind === 'album' ? readReleaseType(subtitle) : undefined,
     artists,
     artworkUri: bestArtwork(node.thumbnail?.contents ?? []),
   })
@@ -213,6 +207,8 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
         textMetadata(node.flex_columns.at(1)?.title.toString()) ||
         (kind === 'artist' ? 'Artista' : undefined),
       year: Number(node.year) || undefined,
+      releaseType:
+        kind === 'album' ? readReleaseType(node.flex_columns.at(1)?.title.toString()) : undefined,
       artworkUri: bestArtwork(node.thumbnails) ?? album?.artworkUri,
       durationMs: node.duration && Math.round(node.duration.seconds * 1000),
       artists: (
@@ -261,11 +257,8 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
         node.author?.name ||
         textMetadata(node.subtitle.toString()),
       year: Number(node.year) || undefined,
-      releaseType: /(^|[•·]\s*)ep(?:\s*[•·]|$)/i.test(node.subtitle.toString())
-        ? 'ep'
-        : /single|sencillo/i.test(node.subtitle.toString())
-          ? 'single'
-          : undefined,
+      releaseType:
+        node.item_type === 'album' ? readReleaseType(node.subtitle.toString()) : undefined,
       artworkUri: bestArtwork(node.thumbnail),
       artists: node.artists?.flatMap((artist) =>
         artist.channel_id && artist.name
@@ -750,6 +743,11 @@ export class CatalogService {
             ) || item.year,
         }
         items = normalizeItems(album.contents, 'song', detail)
+        detail.releaseType = resolveReleaseType(
+          header?.subtitle.toString(),
+          item.releaseType,
+          items.length,
+        )
         break
       }
       case 'artist': {
@@ -786,8 +784,7 @@ export class CatalogService {
             if (ref.success) sources[group] = ref.data
             return normalizeItems(section.contents, 'album').map((release) => ({
               ...release,
-              releaseType:
-                group === 'singles' ? (release.releaseType ?? ('single' as const)) : undefined,
+              releaseType: release.releaseType ?? (group === 'singles' ? 'single' : 'album'),
             }))
           })
           .map((entry) => artistMetadata(entry, detail))
@@ -926,7 +923,7 @@ export class CatalogService {
         artistMetadata(
           {
             ...entry,
-            releaseType: group === 'singles' ? (entry.releaseType ?? 'single') : undefined,
+            releaseType: entry.releaseType ?? (group === 'singles' ? 'single' : 'album'),
           },
           artist,
         ),
