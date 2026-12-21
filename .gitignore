@@ -15,6 +15,16 @@ expo-env.d.ts
 /ios
 /android
 
+# Generated files in local Expo modules
+/modules/*/android/.gradle/
+/modules/*/android/.cxx/
+/modules/*/android/build/
+/modules/*/android/local.properties
+/modules/*/ios/build/
+/modules/*/ios/Pods/
+/modules/*/ios/DerivedData/
+/modules/*/ios/**/xcuserdata/
+
 # macOS
 .DS_Store
 
