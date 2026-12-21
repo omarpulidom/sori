@@ -89,14 +89,23 @@ export function startPlayback(mintToken: MintToken) {
     if (existing) return existing
     const providerId = providerTrackId(track)
     if (!providerId) throw new Error('Fuente musical no disponible')
-    const mint = () => mintToken(providerId, signal, () => undefined)
+    const catalogItem = track.catalogItem ?? {
+      id: providerId,
+      provider: 'youtube-music' as const,
+      kind: 'song' as const,
+      title: track.title,
+      subtitle: track.artist,
+      durationMs: track.durationMs,
+    }
+    const mint = (sourceId: string) => mintToken(sourceId, signal, () => undefined)
     if (supportsProgressiveAudio) {
       return openProgressiveSabrAudio(providerId, positionMs, signal, mint, {
+        catalogItem,
         prefetch,
         report: __DEV__ ? (line) => console.log('[Playback]', line) : undefined,
       })
     }
-    const source = await resolveSabrAudio(providerId, signal, mint)
+    const source = await resolveSabrAudio(providerId, signal, mint, catalogItem)
     const alreadyCached = cachedSource(track.id)
     if (alreadyCached) {
       source.file.delete()
@@ -299,6 +308,7 @@ export function startPlayback(mintToken: MintToken) {
       const state = usePlayerStore.getState()
       usePlayerStore.setState({
         durationMs,
+        playbackProviderId: source?.providerId,
         positionMs: Math.min(state.positionMs, durationMs),
       })
       void applySeek(session)

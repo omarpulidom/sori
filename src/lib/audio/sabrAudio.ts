@@ -1,4 +1,5 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { normalizeSabrMp4Duration } from './mp4'
 
@@ -16,14 +17,17 @@ export function initializePlaybackCache() {
 export async function resolveSabrAudio(
   trackId: string,
   signal: AbortSignal,
-  mintToken: () => Promise<Uint8Array>,
+  mintToken: (providerId: string) => Promise<Uint8Array>,
+  catalogItem?: CatalogItem,
 ) {
-  const { stream, audioStream, format } = await CatalogService.openSabrAudio(
+  const { stream, audioStream, format, providerId } = await CatalogService.openSabrAudio(
     trackId,
     signal,
     () => undefined,
     false,
     mintToken,
+    0,
+    catalogItem,
   )
   const abort = () => {
     void stream.abort().catch(() => undefined)
@@ -62,6 +66,7 @@ export async function resolveSabrAudio(
     return {
       file,
       durationMs: format.approxDurationMs,
+      providerId,
     }
   } finally {
     clearTimeout(timeout)

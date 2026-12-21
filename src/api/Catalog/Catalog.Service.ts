@@ -28,13 +28,33 @@ import {
   CatalogItemSchema,
   type CatalogKind,
   CatalogMediaUriSchema,
+  CatalogMusicVideoTypeSchema,
   type CatalogPage,
   CatalogPageSchema,
   type CatalogSearchKind,
 } from './Catalog.Schemas'
+import { musicalTitle, preferredAlbumCandidates } from './Catalog.Versions'
 
 let session: Promise<Innertube> | undefined
 let playbackMetadataSession: Promise<Innertube> | undefined
+type TrackInfo = Awaited<ReturnType<Innertube['music']['getInfo']>>
+const selectedAudioIds = new Map<string, string>()
+
+function musicVideoType(endpoint?: YTNodes.NavigationEndpoint) {
+  const result = CatalogMusicVideoTypeSchema.safeParse(
+    endpoint?.payload?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType,
+  )
+  return result.success ? result.data : undefined
+}
+
+function responsiveMusicVideoType(node: YTNodes.MusicResponsiveListItem) {
+  const run = node.flex_columns[0]?.title.runs?.[0]
+  return (
+    musicVideoType(run && 'endpoint' in run ? run.endpoint : undefined) ??
+    musicVideoType(node.endpoint) ??
+    (node.item_type === 'song' ? 'MUSIC_VIDEO_TYPE_ATV' : undefined)
+  )
+}
 
 const catalogFetch: typeof fetch = async (input, init) => {
   const controller = new AbortController()
@@ -151,6 +171,7 @@ function cardItem(node: YTNodes.MusicCardShelf): CatalogItem | undefined {
     provider: 'youtube-music',
     kind,
     id: endpoint.browseId ?? endpoint.videoId,
+    musicVideoType: musicVideoType(node.on_tap),
     title: node.title.toString(),
     subtitle: textMetadata(subtitle) || (kind === 'artist' ? 'Artista' : undefined),
     year: Number(subtitle.match(/\b(?:19|20)\d{2}\b/)?.[0]) || undefined,
@@ -181,6 +202,7 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
       provider: 'youtube-music',
       kind,
       id: node.id,
+      musicVideoType: responsiveMusicVideoType(node),
       title: node.title ?? node.name,
       subtitle:
         node.artists?.map((artist) => artist.name).join(', ') ||
@@ -232,6 +254,7 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
       provider: 'youtube-music',
       kind: node.item_type,
       id: node.id,
+      musicVideoType: musicVideoType(node.endpoint),
       title: node.title.toString(),
       subtitle:
         node.artists?.map((artist) => artist.name).join(', ') ||
@@ -266,6 +289,159 @@ function normalizeItems(nodes: readonly unknown[], kind?: CatalogKind, album?: C
     if (item && (!kind || item.kind === kind)) items.push(item)
   }
   return items
+}
+
+function sabrAudioFormats(track: TrackInfo) {
+  return (track.streaming_data?.adaptive_formats ?? []).filter(
+    (format) =>
+      format.has_audio &&
+      !format.has_video &&
+      format.mime_type.startsWith('audio/mp4') &&
+      !format.drm_families?.length &&
+      !format.fair_play_key_uri &&
+      !format.drm_track_type,
+  )
+}
+
+function canStartSabr(track: TrackInfo) {
+  return (
+    track.playability_status?.status === 'OK' &&
+    track.playability_status.audio_only_playability?.audio_only_availability ===
+      'FEATURE_AVAILABILITY_ALLOWED' &&
+    !!track.streaming_data?.server_abr_streaming_url &&
+    !!track.player_config?.media_common_config.media_ustreamer_request_config
+      ?.video_playback_ustreamer_config &&
+    sabrAudioFormats(track).length > 0
+  )
+}
+
+async function preferredSabrTrack(
+  catalog: Innertube,
+  originalId: string,
+  metadata: CatalogItem,
+  signal: AbortSignal,
+) {
+  const pinned = selectedAudioIds.get(originalId)
+  if (pinned)
+    return {
+      id: pinned,
+      info: await catalog.music.getInfo(pinned),
+    }
+
+  const original = await catalog.music.getInfo(originalId)
+  signal.throwIfAborted()
+  const result = {
+    id: originalId,
+    info: original,
+  }
+  const memo = original.page[1]?.contents_memo
+  const linked = memo
+    ?.getType(YTNodes.PlaylistPanelVideoWrapper)
+    .find(
+      (entry) =>
+        entry.primary?.video_id === originalId ||
+        entry.counterpart?.some((variant) => variant?.video_id === originalId),
+    )
+  const variants = linked
+    ? [
+        linked.primary,
+        ...(linked.counterpart ?? []),
+      ]
+    : []
+  const current =
+    variants.find((variant) => variant?.video_id === originalId) ??
+    memo?.getType(YTNodes.PlaylistPanelVideo).find((entry) => entry.video_id === originalId)
+  const type =
+    musicVideoType(current?.endpoint) ??
+    (original.current_video_endpoint?.payload.videoId === originalId
+      ? musicVideoType(original.current_video_endpoint)
+      : undefined) ??
+    metadata.musicVideoType
+  async function tryCandidate(id: string) {
+    try {
+      const info = await catalog.music.getInfo(id)
+      signal.throwIfAborted()
+      if ((!info.basic_info.id || info.basic_info.id === id) && canStartSabr(info))
+        return {
+          id,
+          info,
+        }
+    } catch {
+      signal.throwIfAborted()
+    }
+  }
+
+  if (type === 'MUSIC_VIDEO_TYPE_ATV') {
+    if (canStartSabr(original)) return result
+    const video = variants.find((variant) => {
+      const variantType = musicVideoType(variant?.endpoint)
+      return (
+        variant?.video_id !== originalId &&
+        (variantType === 'MUSIC_VIDEO_TYPE_OMV' || variantType === 'MUSIC_VIDEO_TYPE_UGC')
+      )
+    })
+    if (video?.video_id) return (await tryCandidate(video.video_id)) ?? result
+    return result
+  }
+
+  const counterpart = variants.find(
+    (variant) =>
+      variant?.video_id &&
+      variant.video_id !== originalId &&
+      musicVideoType(variant.endpoint) === 'MUSIC_VIDEO_TYPE_ATV',
+  )
+  if (counterpart?.video_id) {
+    const audio = await tryCandidate(counterpart.video_id)
+    if (audio) return audio
+  }
+
+  // A provider-linked counterpart is authoritative. Search is a fallback for older
+  // catalog entries and videos whose watch response has no linked musical track.
+  const source: CatalogItem = {
+    ...metadata,
+    musicVideoType: type,
+    durationMs: original.basic_info.duration
+      ? Math.round(original.basic_info.duration * 1000)
+      : metadata.durationMs,
+  }
+  const artist = source.artists?.map((entry) => entry.title).join(' ') || source.subtitle
+  const title = musicalTitle(source.title)
+  if (!artist || !title) return result
+  const query = `${title} ${artist}`
+  try {
+    const songs = await CatalogService.search(query, 'song', signal)
+    if (
+      songs.some((song) => song.id === originalId && song.musicVideoType === 'MUSIC_VIDEO_TYPE_ATV')
+    )
+      return result
+    if (!source.musicVideoType) {
+      // Legacy records may omit the type. Confirm that the original is a video
+      // before using a title/artist/duration match from another release.
+      try {
+        const videos = await catalog.music.search(query, {
+          type: 'video',
+        })
+        signal.throwIfAborted()
+        const video = videos.contents
+          ?.flatMap((section) => (section instanceof YTNodes.MusicShelf ? section.contents : []))
+          .find(
+            (entry): entry is YTNodes.MusicResponsiveListItem =>
+              entry instanceof YTNodes.MusicResponsiveListItem && entry.id === originalId,
+          )
+        if (video) source.musicVideoType = responsiveMusicVideoType(video)
+      } catch {
+        signal.throwIfAborted()
+      }
+    }
+    const candidates = preferredAlbumCandidates(source, songs)
+    for (const candidate of candidates.slice(0, 2)) {
+      const audio = await tryCandidate(candidate.id)
+      if (audio) return audio
+    }
+  } catch {
+    signal.throwIfAborted()
+  }
+  return result
 }
 
 function continuationToken(nodes: readonly unknown[], fallback?: string | null) {
@@ -1074,13 +1250,28 @@ export class CatalogService {
     signal: AbortSignal,
     onResult: (line: string) => void,
     paced = false,
-    mintPoToken?: () => Promise<Uint8Array>,
+    mintPoToken?: (providerId: string) => Promise<Uint8Array>,
     startTimeMs = 0,
+    metadata?: CatalogItem,
   ) {
     signal.throwIfAborted()
     const catalog = await getSession(true)
     signal.throwIfAborted()
-    const track = await catalog.music.getInfo(trackId)
+    let selected = metadata
+      ? await preferredSabrTrack(catalog, trackId, metadata, signal)
+      : {
+          id: trackId,
+          info: await catalog.music.getInfo(trackId),
+        }
+    signal.throwIfAborted()
+    const pinned = metadata && selectedAudioIds.get(trackId)
+    if (pinned && pinned !== selected.id) {
+      selected = {
+        id: pinned,
+        info: await catalog.music.getInfo(pinned),
+      }
+    }
+    const { id: providerId, info: track } = selected
     signal.throwIfAborted()
     if (track.playability_status?.status !== 'OK') {
       throw new Error(track.playability_status?.reason || 'La canción no está disponible')
@@ -1100,21 +1291,15 @@ export class CatalogService {
     if (!streamingUrl || !ustreamer || !catalog.session.player) {
       throw new Error('La respuesta musical no incluye toda la configuración SABR')
     }
-    const formats = (track.streaming_data?.adaptive_formats ?? []).filter(
-      (format) =>
-        format.has_audio &&
-        !format.has_video &&
-        format.mime_type.startsWith('audio/mp4') &&
-        !format.drm_families?.length &&
-        !format.fair_play_key_uri &&
-        !format.drm_track_type,
-    )
+    const formats = sabrAudioFormats(track)
     if (!formats.length) throw new Error('No hay audio AAC/MP4 disponible para SABR')
+    if (metadata) selectedAudioIds.set(trackId, providerId)
+    if (providerId !== trackId) onResult('YouTube Music · variante de audio seleccionada')
 
     const { SabrStream } = await import('googlevideo/sabr-stream')
     const { buildSabrFormat, EnabledTrackTypes } = await import('googlevideo/utils')
     const uri = CatalogMediaUriSchema.parse(await catalog.session.player.decipher(streamingUrl))
-    const mintedToken = await mintPoToken?.()
+    const mintedToken = await mintPoToken?.(providerId)
     const poToken = mintedToken
       ? btoa(String.fromCharCode(...mintedToken))
       : catalog.session.po_token
@@ -1122,7 +1307,7 @@ export class CatalogService {
     const client = Constants.CLIENTS.YTMUSIC
     let previousResponse: string | undefined
     const stream = new SabrStream({
-      videoId: trackId,
+      videoId: providerId,
       serverAbrStreamingUrl: uri,
       videoPlaybackUstreamerConfig: ustreamer,
       clientInfo: {
@@ -1161,7 +1346,10 @@ export class CatalogService {
         preferredAudioCodec: 'aac',
       },
       isPostLiveDvr: false,
-      startTimeMs,
+      startTimeMs: Math.min(
+        startTimeMs,
+        Math.max(0, (formats[0].approx_duration_ms || Infinity) - 20),
+      ),
       maxRetries: 0,
       stallDetectionMs: paced ? 30000 : 15000,
     })
@@ -1169,6 +1357,7 @@ export class CatalogService {
       stream,
       audioStream,
       format: selectedFormats.audioFormat,
+      providerId,
     }
   }
 }

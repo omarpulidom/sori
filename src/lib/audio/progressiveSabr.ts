@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo'
 import { Directory, File, FileMode, Paths } from 'expo-file-system'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { normalizeSabrMp4Duration } from './mp4'
 import { initializePlaybackCache } from './sabrAudio'
@@ -27,6 +28,7 @@ type Segment = {
 }
 
 type TrackCache = {
+  providerId: string
   directory: Directory
   formatKey: string
   durationMs: number
@@ -45,6 +47,7 @@ const caches = new Map<string, TrackCache>()
 
 export type ProgressiveSource = {
   uri: string
+  readonly providerId: string
   readonly durationMs: number
   readonly startMs: number
   readonly bufferedUntilMs: number
@@ -95,6 +98,7 @@ export function getCompleteProgressiveAudio(trackId: string) {
   return {
     file: cache.completeFile,
     durationMs: cache.durationMs,
+    providerId: cache.providerId,
   }
 }
 
@@ -164,8 +168,9 @@ export async function openProgressiveSabrAudio(
   trackId: string,
   positionMs: number,
   signal: AbortSignal,
-  mintToken: () => Promise<Uint8Array>,
+  mintToken: (providerId: string) => Promise<Uint8Array>,
   options: {
+    catalogItem?: CatalogItem
     prefetch?: boolean
     onSegment?: () => Promise<void>
     report?: (line: string) => void
@@ -223,6 +228,9 @@ export async function openProgressiveSabrAudio(
     resolveCompleted = resolve
   })
   const source: ProgressiveSource = {
+    get providerId() {
+      return cache?.providerId ?? trackId
+    },
     get uri() {
       return `${address}/${manifestPath}`
     },
@@ -331,13 +339,14 @@ export async function openProgressiveSabrAudio(
       const resumeAt = range.length
         ? Math.max(positionMs, range[range.length - 1].endTimeMs - 1)
         : positionMs
-      const { stream, audioStream, format } = await CatalogService.openSabrAudio(
+      const { stream, audioStream, format, providerId } = await CatalogService.openSabrAudio(
         trackId,
         signal,
         options.report ?? (() => undefined),
         true,
         mintToken,
         resumeAt,
+        options.catalogItem,
       )
       abortStream = () => {
         void stream.abort().catch(() => undefined)
@@ -346,7 +355,10 @@ export async function openProgressiveSabrAudio(
         once: true,
       })
       signal.throwIfAborted()
-      const formatKey = `${format.itag}:${format.lastModified}`
+      if (providerId !== trackId && format.approxDurationMs > 0) {
+        positionMs = Math.min(positionMs, Math.max(0, format.approxDurationMs - 20))
+      }
+      const formatKey = `${providerId}:${format.itag}:${format.lastModified}`
       if (!cache || cache.formatKey !== formatKey || !cache.directory.exists) {
         if (ready) {
           caches.delete(trackId)
@@ -359,6 +371,7 @@ export async function openProgressiveSabrAudio(
         const trackDirectory = new Directory(directory, nextName('segments'))
         trackDirectory.create()
         cache = {
+          providerId,
           directory: trackDirectory,
           formatKey,
           durationMs: format.approxDurationMs,

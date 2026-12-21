@@ -12,6 +12,12 @@ const CatalogReferenceSchema = z.object({
   title: z.string().min(1),
 })
 
+export const CatalogMusicVideoTypeSchema = z.enum([
+  'MUSIC_VIDEO_TYPE_ATV',
+  'MUSIC_VIDEO_TYPE_OMV',
+  'MUSIC_VIDEO_TYPE_UGC',
+])
+
 export const CatalogItemSchema = z.object({
   provider: z.literal('youtube-music'),
   kind: CatalogKindSchema,
@@ -31,6 +37,7 @@ export const CatalogItemSchema = z.object({
     ])
     .optional(),
   durationMs: z.number().int().nonnegative().optional(),
+  musicVideoType: CatalogMusicVideoTypeSchema.optional(),
   artists: z.array(CatalogReferenceSchema).optional(),
   album: CatalogReferenceSchema.optional(),
 })
@@ -84,6 +91,7 @@ export const CatalogAudioSourceSchema = z.object({
 })
 
 export type CatalogKind = z.infer<typeof CatalogKindSchema>
+export type CatalogMusicVideoType = z.infer<typeof CatalogMusicVideoTypeSchema>
 export type CatalogSearchKind = CatalogKind | 'all'
 export type CatalogItem = z.infer<typeof CatalogItemSchema>
 export type CatalogDetail = z.infer<typeof CatalogDetailSchema>

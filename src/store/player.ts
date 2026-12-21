@@ -16,6 +16,7 @@ type PlayerState = {
   isPlaying: boolean
   playRequested: boolean
   playbackId: number
+  playbackProviderId?: string
   seekRevision: number
   durationMs: number
   recentEntry?: RecentMusicEntry
@@ -105,6 +106,7 @@ export const usePlayerStore = create<PlayerState>()(
           positionMs: 0,
           durationMs: state.queue[trackIndex]?.durationMs ?? 0,
           playbackId: state.playbackId + 1,
+          playbackProviderId: undefined,
           isPlaying: false,
           recentEntry: undefined,
         }
