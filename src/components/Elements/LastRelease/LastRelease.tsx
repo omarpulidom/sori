@@ -14,12 +14,15 @@ import {
 import { GlossyStyles } from '@/components/glossyStyles'
 import {
   catalogAlbum,
+  catalogTrack,
   catalogTrackId,
+  getAlbumTracks,
   getPlaylistTracks,
   readAlbumItem,
   readArtistItem,
   readTrackItem,
 } from '@/lib/musicData'
+import { getMusicRepository } from '@/lib/musicDb/database'
 import { artistCreditNames, artistNameKey } from '@/lib/musicReleaseAudience'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -197,7 +200,16 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
     id: album.id,
     catalogItem: JSON.stringify(album),
   }
-  const trackCount = albumQuery.data?.items.filter((entry) => entry.kind === 'song').length
+  const tracks = useMemo(
+    () =>
+      albumQuery.data?.items.filter((entry) => entry.kind === 'song').map(catalogTrack) ??
+      getAlbumTracks(album.id),
+    [
+      albumQuery.data?.items,
+      album.id,
+    ],
+  )
+  const trackCount = tracks.length
 
   return (
     <View
@@ -271,7 +283,7 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
             >
               {album.title}
             </Text>
-            {trackCount !== undefined && trackCount > 0 && (
+            {trackCount > 0 && (
               <Text className='font-inter-regular text-[12px] text-muted'>
                 {trackCount} {trackCount === 1 ? 'canción' : 'canciones'}
               </Text>
@@ -279,11 +291,18 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
           </View>
         </Pressable>
         <Pressable
-          className='w-[42px] h-[44px] items-center justify-center rounded-full opacity-40'
+          className='w-[42px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
           style={GlossyStyles.translucentButton}
           accessibilityRole='button'
           accessibilityLabel={`Reproducir ${album.title}`}
-          disabled
+          accessibilityState={{
+            disabled: !trackCount,
+          }}
+          disabled={!trackCount}
+          onPress={() => {
+            getMusicRepository().rememberCatalogItem(album)
+            usePlayerStore.getState().playQueue(tracks)
+          }}
         >
           <Ionicons name='play' size={24} color={Colors.primary} />
         </Pressable>
