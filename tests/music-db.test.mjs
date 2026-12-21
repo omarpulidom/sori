@@ -696,3 +696,88 @@ test('an explicit album release corrects an earlier single classification', () =
   repository.rememberCatalogItem(remoteAlbum)
   expect(repository.getCatalogItem('album', remoteAlbum.id).releaseType).toBe('album')
 })
+
+test('playing a song records its album and artist immediately and restores recent history', async () => {
+  const { repository } = connect()
+  const storage = new Map()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  mock.module('../src/lib/mmkv', () => ({
+    zustandMMKVStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+  }))
+  const { usePlayerStore } = await import('../src/store/player')
+  const { catalogTrack } = await import('../src/lib/musicData')
+  const original = catalogTrack(remoteTrack)
+  const missingAlbum = catalogTrack({
+    ...remoteTrack,
+    id: 'no-album',
+    album: undefined,
+  })
+  const recovered = {
+    ...remoteAlbum,
+    id: 'MPRErecovered',
+    title: 'Recovered album',
+  }
+  repository.rememberCatalogItem(remoteArtist)
+  const artistEntry = {
+    kind: 'artist',
+    id: remoteArtist.id,
+  }
+  const albumEntry = {
+    kind: 'album',
+    id: remoteAlbum.id,
+  }
+  const recoveredEntry = {
+    kind: 'album',
+    id: recovered.id,
+  }
+  const state = () => usePlayerStore.getState()
+
+  state().playQueue(
+    [
+      original,
+      missingAlbum,
+    ],
+    0,
+    artistEntry,
+  )
+  expect(state().recentlyPlayed).toEqual([])
+  state().reportPlayback(true, 1, original.durationMs)
+  expect(state().recentlyPlayed).toEqual([
+    albumEntry,
+    artistEntry,
+  ])
+  state().reportPlayback(false, 10, original.durationMs)
+  state().reportPlayback(true, 20, original.durationMs)
+  expect(state().recentlyPlayed).toEqual([
+    albumEntry,
+    artistEntry,
+  ])
+  const previousPlaybackId = state().playbackId
+  state().next()
+  state().rememberPlayedAlbum(previousPlaybackId, recovered)
+  expect(state().recentlyPlayed).toEqual([
+    albumEntry,
+    artistEntry,
+  ])
+  state().reportPlayback(true, 1, missingAlbum.durationMs, recovered)
+  expect(state().recentlyPlayed).toEqual([
+    recoveredEntry,
+    albumEntry,
+    artistEntry,
+  ])
+  expect(repository.getCatalogItem('album', recovered.id)).toMatchObject(recovered)
+
+  const { usePlayerStore: restoredPlayer } = await import('../src/store/player.ts?reopened')
+  expect(restoredPlayer.getState().recentlyPlayed).toEqual([
+    recoveredEntry,
+    albumEntry,
+    artistEntry,
+  ])
+  expect(restoredPlayer.getState().playRequested).toBe(false)
+})

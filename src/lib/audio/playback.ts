@@ -5,8 +5,11 @@ import {
   setAudioModeAsync,
 } from 'expo-audio'
 import { Alert, AppState } from 'react-native'
-import type { PlayerTrack } from '@/lib/musicData'
+import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import { musicalTitle } from '@/api/Catalog/Catalog.Versions'
+import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
+import { albumFromSong } from '@/lib/recentMusic'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 import {
   getCompleteProgressiveAudio,
@@ -62,6 +65,7 @@ type Active = {
   remoteSubscription?: {
     remove(): void
   }
+  recentLookupStarted?: boolean
   ready: boolean
   seeking: boolean
   seekRevision: number
@@ -362,8 +366,32 @@ export function startPlayback(mintToken: MintToken) {
       state.positionMs !== positionMs ||
       state.durationMs !== durationMs
     )
-      state.reportPlayback(status.playing, positionMs, durationMs)
-    if (status.playing && (!state.isPlaying || !session.prefetchPrepared)) prepareUpcoming()
+      state.reportPlayback(status.playing, positionMs, durationMs, source?.recentAlbum)
+    if (status.playing) {
+      if (!session.recentLookupStarted) {
+        session.recentLookupStarted = true
+        const track = state.queue[state.trackIndex]
+        if (track && !track.albumId && !source?.recentAlbum && !readTrackItem(track.id)?.album) {
+          // Older search/playlist results can omit an album. Resolve it without delaying playback.
+          const id = providerTrackId(track)
+          void CatalogService.search(
+            `${musicalTitle(track.title)} ${track.artist}`,
+            'song',
+            session.controller.signal,
+          )
+            .then((songs) => {
+              if (!current(session)) return
+              const song =
+                songs.find((entry) => entry.id === id && entry.album) ??
+                songs.find((entry) => entry.id === source?.providerId && entry.album)
+              const album = albumFromSong(song)
+              if (album) usePlayerStore.getState().rememberPlayedAlbum(session.id, album)
+            })
+            .catch(() => undefined)
+        }
+      }
+      if (!state.isPlaying || !session.prefetchPrepared) prepareUpcoming()
+    }
   }
 
   async function load(session: Active) {

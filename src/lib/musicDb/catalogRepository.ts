@@ -209,6 +209,7 @@ export class CatalogRepository {
       title: existing?.title ?? track.album.title,
       artworkUri: existing?.artworkUri ?? track.artworkUri,
       subtitle: existing?.subtitle ?? track.subtitle,
+      artists: existing?.artists?.length ? existing.artists : track.artists,
     })
   }
 

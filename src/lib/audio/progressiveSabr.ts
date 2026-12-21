@@ -29,6 +29,7 @@ type Segment = {
 
 type TrackCache = {
   providerId: string
+  recentAlbum?: CatalogItem
   directory: Directory
   formatKey: string
   durationMs: number
@@ -48,6 +49,7 @@ const caches = new Map<string, TrackCache>()
 export type ProgressiveSource = {
   uri: string
   readonly providerId: string
+  readonly recentAlbum?: CatalogItem
   readonly durationMs: number
   readonly startMs: number
   readonly bufferedUntilMs: number
@@ -99,6 +101,7 @@ export function getCompleteProgressiveAudio(trackId: string) {
     file: cache.completeFile,
     durationMs: cache.durationMs,
     providerId: cache.providerId,
+    recentAlbum: cache.recentAlbum,
   }
 }
 
@@ -231,6 +234,9 @@ export async function openProgressiveSabrAudio(
     get providerId() {
       return cache?.providerId ?? trackId
     },
+    get recentAlbum() {
+      return cache?.recentAlbum
+    },
     get uri() {
       return `${address}/${manifestPath}`
     },
@@ -339,15 +345,16 @@ export async function openProgressiveSabrAudio(
       const resumeAt = range.length
         ? Math.max(positionMs, range[range.length - 1].endTimeMs - 1)
         : positionMs
-      const { stream, audioStream, format, providerId } = await CatalogService.openSabrAudio(
-        trackId,
-        signal,
-        options.report ?? (() => undefined),
-        true,
-        mintToken,
-        resumeAt,
-        options.catalogItem,
-      )
+      const { stream, audioStream, format, providerId, recentAlbum } =
+        await CatalogService.openSabrAudio(
+          trackId,
+          signal,
+          options.report ?? (() => undefined),
+          true,
+          mintToken,
+          resumeAt,
+          options.catalogItem,
+        )
       abortStream = () => {
         void stream.abort().catch(() => undefined)
       }
@@ -372,6 +379,7 @@ export async function openProgressiveSabrAudio(
         trackDirectory.create()
         cache = {
           providerId,
+          recentAlbum,
           directory: trackDirectory,
           formatKey,
           durationMs: format.approxDurationMs,
@@ -382,6 +390,7 @@ export async function openProgressiveSabrAudio(
         caches.set(trackId, cache)
       }
       const trackCache = cache
+      trackCache.recentAlbum ??= recentAlbum
       const metadata: SegmentMetadata[] = []
       const seen = new Set<number>()
       stream.on('trackStateUpdate', ({ audio }) => {

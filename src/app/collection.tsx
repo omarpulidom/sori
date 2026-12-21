@@ -712,6 +712,10 @@ function CollectionContent({
   const playTrack = useCallback(
     (index: number) => {
       if (sameQueue && trackIndex === index) {
+        if (!isPlaying && recentEntry)
+          usePlayerStore.setState({
+            recentEntry,
+          })
         togglePlaying()
         if (playlist && !isPlaying) markPlayed(playlist.id)
         return

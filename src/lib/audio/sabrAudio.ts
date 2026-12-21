@@ -20,15 +20,16 @@ export async function resolveSabrAudio(
   mintToken: (providerId: string) => Promise<Uint8Array>,
   catalogItem?: CatalogItem,
 ) {
-  const { stream, audioStream, format, providerId } = await CatalogService.openSabrAudio(
-    trackId,
-    signal,
-    () => undefined,
-    false,
-    mintToken,
-    0,
-    catalogItem,
-  )
+  const { stream, audioStream, format, providerId, recentAlbum } =
+    await CatalogService.openSabrAudio(
+      trackId,
+      signal,
+      () => undefined,
+      false,
+      mintToken,
+      0,
+      catalogItem,
+    )
   const abort = () => {
     void stream.abort().catch(() => undefined)
   }
@@ -67,6 +68,7 @@ export async function resolveSabrAudio(
       file,
       durationMs: format.approxDurationMs,
       providerId,
+      recentAlbum,
     }
   } finally {
     clearTimeout(timeout)

@@ -15,6 +15,7 @@ import {
   prioritizeReleases,
   releaseMatchesAudience,
 } from '@/lib/musicReleaseAudience'
+import { albumFromSong } from '@/lib/recentMusic'
 import { registerCatalogParsers } from './Catalog.Parser'
 import { readReleaseType, resolveReleaseType } from './Catalog.ReleaseTypes'
 import {
@@ -40,6 +41,45 @@ let session: Promise<Innertube> | undefined
 let playbackMetadataSession: Promise<Innertube> | undefined
 type TrackInfo = Awaited<ReturnType<Innertube['music']['getInfo']>>
 const selectedAudioIds = new Map<string, string>()
+const selectedAudioAlbums = new Map<string, CatalogItem>()
+
+function albumFromTrackInfo(info: TrackInfo, id: string): CatalogItem | undefined {
+  const memo = info.page[1]?.contents_memo
+  const wrapper = memo
+    ?.getType(YTNodes.PlaylistPanelVideoWrapper)
+    .find(
+      (entry) =>
+        entry.primary?.video_id === id ||
+        entry.counterpart?.some((variant) => variant?.video_id === id),
+    )
+  const node =
+    [
+      wrapper?.primary,
+      ...(wrapper?.counterpart ?? []),
+    ].find((entry) => entry?.video_id === id) ??
+    memo?.getType(YTNodes.PlaylistPanelVideo).find((entry) => entry.video_id === id)
+  if (!node?.album?.id || !node.album.name) return undefined
+  const result = CatalogItemSchema.safeParse({
+    provider: 'youtube-music',
+    kind: 'album',
+    id: node.album.id,
+    title: node.album.name,
+    subtitle: node.artists?.map((artist) => artist.name).join(', ') || node.author,
+    artworkUri: bestArtwork(node.thumbnail),
+    year: Number(node.album.year) || undefined,
+    artists: node.artists?.flatMap((artist) =>
+      artist.channel_id && artist.name
+        ? [
+            {
+              id: artist.channel_id,
+              title: artist.name,
+            },
+          ]
+        : [],
+    ),
+  })
+  return result.success ? result.data : undefined
+}
 
 function musicVideoType(endpoint?: YTNodes.NavigationEndpoint) {
   const result = CatalogMusicVideoTypeSchema.safeParse(
@@ -323,6 +363,8 @@ async function preferredSabrTrack(
 
   const original = await catalog.music.getInfo(originalId)
   signal.throwIfAborted()
+  const originalAlbum = albumFromTrackInfo(original, originalId)
+  if (originalAlbum) selectedAudioAlbums.set(originalId, originalAlbum)
   const result = {
     id: originalId,
     info: original,
@@ -403,10 +445,10 @@ async function preferredSabrTrack(
   const query = `${title} ${artist}`
   try {
     const songs = await CatalogService.search(query, 'song', signal)
-    if (
-      songs.some((song) => song.id === originalId && song.musicVideoType === 'MUSIC_VIDEO_TYPE_ATV')
-    )
-      return result
+    const originalSong = songs.find((song) => song.id === originalId)
+    const searchAlbum = albumFromSong(originalSong)
+    if (searchAlbum) selectedAudioAlbums.set(originalId, searchAlbum)
+    if (originalSong?.musicVideoType === 'MUSIC_VIDEO_TYPE_ATV') return result
     if (!source.musicVideoType) {
       // Legacy records may omit the type. Confirm that the original is a video
       // before using a title/artist/duration match from another release.
@@ -429,7 +471,11 @@ async function preferredSabrTrack(
     const candidates = preferredAlbumCandidates(source, songs)
     for (const candidate of candidates.slice(0, 2)) {
       const audio = await tryCandidate(candidate.id)
-      if (audio) return audio
+      if (audio) {
+        const album = albumFromSong(candidate)
+        if (album) selectedAudioAlbums.set(originalId, album)
+        return audio
+      }
     }
   } catch {
     signal.throwIfAborted()
@@ -1269,6 +1315,10 @@ export class CatalogService {
       }
     }
     const { id: providerId, info: track } = selected
+    const recentAlbum =
+      albumFromSong(metadata) ??
+      albumFromTrackInfo(track, providerId) ??
+      selectedAudioAlbums.get(trackId)
     signal.throwIfAborted()
     if (track.playability_status?.status !== 'OK') {
       throw new Error(track.playability_status?.reason || 'La canción no está disponible')
@@ -1355,6 +1405,7 @@ export class CatalogService {
       audioStream,
       format: selectedFormats.audioFormat,
       providerId,
+      recentAlbum,
     }
   }
 }

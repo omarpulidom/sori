@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { zustandMMKVStorage } from '@/lib/mmkv'
 import {
   catalogTrack,
@@ -8,6 +9,7 @@ import {
   readTrackItem,
 } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
+import { albumFromSong, rememberRecent } from '@/lib/recentMusic'
 
 type PlayerState = {
   queue: PlayerTrack[]
@@ -21,7 +23,13 @@ type PlayerState = {
   durationMs: number
   recentEntry?: RecentMusicEntry
   finishTrack: () => void
-  reportPlayback: (playing: boolean, positionMs: number, durationMs: number) => void
+  reportPlayback: (
+    playing: boolean,
+    positionMs: number,
+    durationMs: number,
+    resolvedAlbum?: CatalogItem,
+  ) => void
+  rememberPlayedAlbum: (playbackId: number, album: CatalogItem) => void
   shuffleOrder: number[] | null
   repeatMode: 'off' | 'all' | 'one'
   recentlyPlayed: RecentMusicEntry[]
@@ -91,11 +99,45 @@ function removeQueueEntries(state: QueueState, indices: number[]) {
   }
 }
 
-function rememberRecent(history: RecentMusicEntry[], entry: RecentMusicEntry) {
-  return [
-    entry,
-    ...history.filter((item) => item.kind !== entry.kind || item.id !== entry.id),
-  ].slice(0, 12)
+function recentAlbumEntry(
+  track?: PlayerTrack,
+  resolvedAlbum?: CatalogItem,
+): RecentMusicEntry | undefined {
+  if (!track) return undefined
+  const repository = getMusicRepository()
+  const known = albumFromSong(track.catalogItem) ?? albumFromSong(readTrackItem(track.id))
+  const album = known ?? resolvedAlbum
+  const id = track.albumId || album?.id
+  if (!id) return undefined
+  const existing = repository.getCatalogItem('album', id)
+  if (!existing) {
+    if (album?.id === id) repository.rememberCatalogItem(album)
+    else if (track.albumTitle) {
+      repository.rememberCatalogItem({
+        provider: 'youtube-music',
+        kind: 'album',
+        id,
+        title: track.albumTitle,
+        subtitle: track.artist,
+        artworkUri: track.catalogItem?.artworkUri,
+        artists: track.catalogItem?.artists,
+      })
+    } else return undefined
+  } else if (
+    album?.id === id &&
+    (!existing.artworkUri || !existing.subtitle || !existing.artists?.length)
+  ) {
+    repository.rememberCatalogItem({
+      ...existing,
+      artworkUri: existing.artworkUri ?? album.artworkUri,
+      subtitle: existing.subtitle ?? album.subtitle,
+      artists: existing.artists?.length ? existing.artists : album.artists,
+    })
+  }
+  return {
+    kind: 'album',
+    id,
+  }
 }
 
 export const usePlayerStore = create<PlayerState>()(
@@ -204,26 +246,33 @@ export const usePlayerStore = create<PlayerState>()(
           }
         },
         finishTrack: () => moveTrack(1, true),
-        reportPlayback: (playing, positionMs, durationMs) =>
+        reportPlayback: (playing, positionMs, durationMs, resolvedAlbum) =>
           set((state) => {
-            const track = state.queue[state.trackIndex]
-            const entry =
-              state.recentEntry ??
-              (track?.albumId
-                ? {
-                    kind: 'album' as const,
-                    id: track.albumId,
-                  }
-                : undefined)
+            let recentlyPlayed = state.recentlyPlayed
+            if (playing && !state.isPlaying) {
+              const album = recentAlbumEntry(state.queue[state.trackIndex], resolvedAlbum)
+              const entries = [
+                album,
+                state.recentEntry,
+              ].filter((entry): entry is RecentMusicEntry => entry !== undefined)
+              if (entries.length) recentlyPlayed = rememberRecent(recentlyPlayed, ...entries)
+            }
             return {
               isPlaying: playing,
               positionMs,
               durationMs,
-              recentlyPlayed:
-                playing && !state.isPlaying && entry
-                  ? rememberRecent(state.recentlyPlayed, entry)
-                  : state.recentlyPlayed,
+              recentlyPlayed,
             }
+          }),
+        rememberPlayedAlbum: (playbackId, resolvedAlbum) =>
+          set((state) => {
+            if (state.playbackId !== playbackId) return state
+            const album = recentAlbumEntry(state.queue[state.trackIndex], resolvedAlbum)
+            return album
+              ? {
+                  recentlyPlayed: rememberRecent(state.recentlyPlayed, album),
+                }
+              : state
           }),
         seek: (trackId, positionMs, playbackId) =>
           set((state) => {
