@@ -28,6 +28,7 @@ type PlayerState = {
   togglePlaying: () => void
   next: () => void
   previous: () => void
+  previousOrRestart: () => void
   seek: (trackId: string, positionMs: number, playbackId?: number) => void
   playQueue: (tracks: PlayerTrack[], index?: number, recentEntry?: RecentMusicEntry) => void
   playQueueTrack: (index: number, recentEntry?: RecentMusicEntry) => void
@@ -192,6 +193,16 @@ export const usePlayerStore = create<PlayerState>()(
           }),
         next: () => moveTrack(1),
         previous: () => moveTrack(-1),
+        previousOrRestart: () => {
+          const state = get()
+          const track = state.queue[state.trackIndex]
+          if (!track) return
+          if (state.positionMs > 3000) {
+            state.seek(track.id, 0, state.playbackId)
+          } else {
+            state.previous()
+          }
+        },
         finishTrack: () => moveTrack(1, true),
         reportPlayback: (playing, positionMs, durationMs) =>
           set((state) => {

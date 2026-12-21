@@ -285,7 +285,7 @@ function PlayerSheetContent({
   const playRequested = usePlayerStore((state) => state.playRequested)
   const playbackId = usePlayerStore((state) => state.playbackId)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
-  const previous = usePlayerStore((state) => state.previous)
+  const previous = usePlayerStore((state) => state.previousOrRestart)
   const next = usePlayerStore((state) => state.next)
   const shuffleEnabled = usePlayerStore((state) => state.shuffleOrder !== null)
   const repeatMode = usePlayerStore((state) => state.repeatMode)
