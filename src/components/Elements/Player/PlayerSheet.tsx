@@ -143,6 +143,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const pendingCollection = useRef<Collection | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [panel, setPanel] = useState<'queue' | 'lyrics' | null>(null)
+  const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const insets = useSafeAreaInsets()
   const animatedPosition = useSharedValue(0)
   const sheetCorners = useAnimatedStyle(() => {
@@ -176,6 +177,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
     presented.current = false
     setIsOpen(false)
     setPanel(null)
+    setMenuTrack(undefined)
     const collection = pendingCollection.current
     pendingCollection.current = null
     if (collection)
@@ -191,7 +193,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (!isOpen || Platform.OS !== 'android') return
+    if (!isOpen || menuTrack || Platform.OS !== 'android') return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (panel) setPanel(null)
       else sheet.current?.dismiss()
@@ -200,6 +202,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
     return () => subscription.remove()
   }, [
     isOpen,
+    menuTrack,
     panel,
   ])
 
@@ -221,13 +224,14 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
         snapPoints={snapPoints}
         enableDynamicSizing={false}
         enableOverDrag={false}
-        enableContentPanningGesture={panel === null}
+        enableContentPanningGesture={panel === null && !menuTrack}
+        enableHandlePanningGesture={!menuTrack}
         activeOffsetY={8}
         failOffsetX={[
           -15,
           15,
         ]}
-        enablePanDownToClose
+        enablePanDownToClose={!menuTrack}
         enableDismissOnClose
         animatedPosition={animatedPosition}
         style={[
@@ -248,9 +252,14 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
           panel={panel}
           onToggleQueue={() => setPanel((current) => (current === 'queue' ? null : 'queue'))}
           onToggleLyrics={() => setPanel((current) => (current === 'lyrics' ? null : 'lyrics'))}
-          onNavigate={navigateToCollection}
+          onOpenMenu={setMenuTrack}
         />
       </BottomSheetModal>
+      <TrackOptionsMenu
+        track={menuTrack}
+        onClose={() => setMenuTrack(undefined)}
+        onNavigate={navigateToCollection}
+      />
     </PlayerSheetContext.Provider>
   )
 }
@@ -265,12 +274,12 @@ function PlayerSheetContent({
   panel,
   onToggleQueue,
   onToggleLyrics,
-  onNavigate,
+  onOpenMenu,
 }: {
   panel: 'queue' | 'lyrics' | null
   onToggleQueue: () => void
   onToggleLyrics: () => void
-  onNavigate: (collection: Collection) => void
+  onOpenMenu: (track: PlayerTrack) => void
 }) {
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
@@ -293,7 +302,6 @@ function PlayerSheetContent({
   const cycleRepeat = usePlayerStore((state) => state.cycleRepeat)
   const { favorite } = useTrackLibraryStatus(track)
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
-  const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const queueVisible = panel === 'queue'
   const lyricsVisible = panel === 'lyrics'
   const panelVisible = panel !== null
@@ -402,248 +410,237 @@ function PlayerSheetContent({
   )
 
   return (
-    <>
-      <BottomSheetView
-        style={{
-          height: contentHeight,
-          gap: compact || panelVisible ? 12 : 20,
-          paddingLeft: insets.left + 28,
-          paddingRight: insets.right + 28,
-          paddingTop: 8,
-          paddingBottom: insets.bottom + (compact ? 8 : 18),
-        }}
+    <BottomSheetView
+      style={{
+        height: contentHeight,
+        gap: compact || panelVisible ? 12 : 20,
+        paddingLeft: insets.left + 28,
+        paddingRight: insets.right + 28,
+        paddingTop: 8,
+        paddingBottom: insets.bottom + (compact ? 8 : 18),
+      }}
+    >
+      {panelVisible && (
+        <GestureDetector gesture={backgroundDismissGesture}>
+          <View style={StyleSheet.absoluteFill} collapsable={false} />
+        </GestureDetector>
+      )}
+      {panelVisible ? (
+        <View className='flex-1 min-h-0 self-stretch gap-[16px]' pointerEvents='box-none'>
+          {trackMetadata}
+          {queueVisible ? (
+            <PlayerQueue />
+          ) : (
+            <PlayerLyrics
+              key={playbackId}
+              track={track}
+              query={lyricsQuery}
+              following={followingLyrics}
+              onFollowingChange={setFollowingLyrics}
+            />
+          )}
+        </View>
+      ) : (
+        <View style={styles.artworkSpace} pointerEvents='none' />
+      )}
+
+      <View
+        style={[
+          styles.controls,
+          {
+            gap: compact ? 12 : 24,
+          },
+        ]}
+        pointerEvents='box-none'
       >
-        {panelVisible && (
-          <GestureDetector gesture={backgroundDismissGesture}>
-            <View style={StyleSheet.absoluteFill} collapsable={false} />
-          </GestureDetector>
-        )}
-        {panelVisible ? (
-          <View className='flex-1 min-h-0 self-stretch gap-[16px]' pointerEvents='box-none'>
-            {trackMetadata}
-            {queueVisible ? (
-              <PlayerQueue />
-            ) : (
-              <PlayerLyrics
-                key={playbackId}
-                track={track}
-                query={lyricsQuery}
-                following={followingLyrics}
-                onFollowingChange={setFollowingLyrics}
-              />
-            )}
-          </View>
-        ) : (
-          <View style={styles.artworkSpace} pointerEvents='none' />
-        )}
+        {!panelVisible && trackMetadata}
 
-        <View
-          style={[
-            styles.controls,
-            {
-              gap: compact ? 12 : 24,
-            },
-          ]}
-          pointerEvents='box-none'
-        >
-          {!panelVisible && trackMetadata}
+        <View style={styles.actionRow} pointerEvents='box-none'>
+          <Pressable
+            style={[
+              styles.actionButton,
+              lyricsVisible
+                ? GlossyStyles.translucentSelectedButton
+                : GlossyStyles.translucentButton,
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel={lyricsVisible ? 'Cerrar letras' : 'Letras'}
+            accessibilityState={{
+              selected: lyricsVisible,
+            }}
+            onPress={onToggleLyrics}
+          >
+            <Ionicons
+              name='chatbox-ellipses-outline'
+              size={23}
+              color={lyricsVisible ? Colors.primary : controlColor}
+            />
+          </Pressable>
 
-          <View style={styles.actionRow} pointerEvents='box-none'>
-            <Pressable
+          <View
+            style={[
+              styles.actionGroup,
+              GlossyStyles.translucentButton,
+            ]}
+            pointerEvents='box-none'
+          >
+            <Animated.View
               style={[
-                styles.actionButton,
-                lyricsVisible
-                  ? GlossyStyles.translucentSelectedButton
-                  : GlossyStyles.translucentButton,
+                styles.followButtonSlot,
+                followButtonStyle,
               ]}
-              accessibilityRole='button'
-              accessibilityLabel={lyricsVisible ? 'Cerrar letras' : 'Letras'}
-              accessibilityState={{
-                selected: lyricsVisible,
-              }}
-              onPress={onToggleLyrics}
+              pointerEvents={syncedLyricsVisible ? 'auto' : 'none'}
+              accessibilityElementsHidden={!syncedLyricsVisible}
+              importantForAccessibility={syncedLyricsVisible ? 'auto' : 'no-hide-descendants'}
             >
-              <Ionicons
-                name='chatbox-ellipses-outline'
-                size={23}
-                color={lyricsVisible ? Colors.primary : controlColor}
-              />
-            </Pressable>
-
-            <View
-              style={[
-                styles.actionGroup,
-                GlossyStyles.translucentButton,
-              ]}
-              pointerEvents='box-none'
-            >
-              <Animated.View
-                style={[
-                  styles.followButtonSlot,
-                  followButtonStyle,
-                ]}
-                pointerEvents={syncedLyricsVisible ? 'auto' : 'none'}
-                accessibilityElementsHidden={!syncedLyricsVisible}
-                importantForAccessibility={syncedLyricsVisible ? 'auto' : 'no-hide-descendants'}
-              >
-                <Pressable
-                  style={styles.groupButton}
-                  disabled={!syncedLyricsVisible}
-                  accessibilityRole='switch'
-                  accessibilityLabel='Seguir la letra automáticamente'
-                  accessibilityState={{
-                    checked: followingLyrics,
-                  }}
-                  onPress={() => setFollowingLyrics(!followingLyrics)}
-                >
-                  <Ionicons
-                    name={followingLyrics ? 'locate' : 'locate-outline'}
-                    size={22}
-                    color={controlColor}
-                  />
-                </Pressable>
-              </Animated.View>
               <Pressable
                 style={styles.groupButton}
-                accessibilityRole='button'
-                accessibilityLabel={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+                disabled={!syncedLyricsVisible}
+                accessibilityRole='switch'
+                accessibilityLabel='Seguir la letra automáticamente'
                 accessibilityState={{
-                  selected: favorite,
+                  checked: followingLyrics,
                 }}
-                onPress={() => toggleFavorite(track.id, track.catalogItem)}
+                onPress={() => setFollowingLyrics(!followingLyrics)}
               >
                 <Ionicons
-                  name={favorite ? 'heart' : 'heart-outline'}
-                  size={25}
+                  name={followingLyrics ? 'locate' : 'locate-outline'}
+                  size={22}
                   color={controlColor}
                 />
               </Pressable>
-              <Pressable
-                style={styles.groupButton}
-                accessibilityRole='button'
-                accessibilityLabel='Opciones de la canción'
-                onPress={() => setMenuTrack(track)}
-              >
-                <Ionicons name='ellipsis-horizontal' size={25} color={controlColor} />
-              </Pressable>
-            </View>
-
+            </Animated.View>
             <Pressable
-              style={[
-                styles.actionButton,
-                queueVisible
-                  ? GlossyStyles.translucentSelectedButton
-                  : GlossyStyles.translucentButton,
-              ]}
+              style={styles.groupButton}
               accessibilityRole='button'
-              accessibilityLabel={
-                queueVisible ? 'Cerrar cola de reproducción' : 'Cola de reproducción'
-              }
+              accessibilityLabel={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
               accessibilityState={{
-                selected: queueVisible,
+                selected: favorite,
               }}
-              onPress={onToggleQueue}
+              onPress={() => toggleFavorite(track.id, track.catalogItem)}
             >
               <Ionicons
-                name='list'
+                name={favorite ? 'heart' : 'heart-outline'}
                 size={25}
-                color={queueVisible ? Colors.primary : controlColor}
+                color={controlColor}
               />
+            </Pressable>
+            <Pressable
+              style={styles.groupButton}
+              accessibilityRole='button'
+              accessibilityLabel='Opciones de la canción'
+              onPress={() => onOpenMenu(track)}
+            >
+              <Ionicons name='ellipsis-horizontal' size={25} color={controlColor} />
             </Pressable>
           </View>
 
-          <PlayerProgress key={playbackId} track={track} onArtwork />
-
-          <View style={styles.transportRow} pointerEvents='box-none'>
-            <TouchableOpacity
-              style={[
-                styles.modeButton,
-                transportWidth,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel='Reproducción aleatoria'
-              accessibilityState={{
-                selected: shuffleEnabled,
-              }}
-              onPress={toggleShuffle}
-            >
-              <Ionicons
-                name='shuffle'
-                size={24}
-                color={shuffleEnabled ? controlColor : 'rgba(255, 255, 255, 0.58)'}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.transportButton,
-                transportWidth,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel='Anterior'
-              onPress={previous}
-            >
-              <Ionicons name='play-back' size={36} color={controlColor} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.playButton,
-                transportWidth,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel={playRequested ? 'Pausar' : 'Reproducir'}
-              onPress={togglePlaying}
-            >
-              <Ionicons name={playRequested ? 'pause' : 'play'} size={46} color={controlColor} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.transportButton,
-                transportWidth,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel='Siguiente'
-              onPress={next}
-            >
-              <Ionicons name='play-forward' size={36} color={controlColor} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.modeButton,
-                transportWidth,
-              ]}
-              accessibilityRole='button'
-              accessibilityLabel={
-                repeatMode === 'one'
-                  ? 'Repetir canción'
-                  : repeatMode === 'all'
-                    ? 'Repetir cola'
-                    : 'Repetición desactivada'
-              }
-              accessibilityState={{
-                selected: repeatMode !== 'off',
-              }}
-              onPress={cycleRepeat}
-            >
-              <Ionicons
-                name='repeat'
-                size={24}
-                color={repeatMode !== 'off' ? controlColor : 'rgba(255, 255, 255, 0.58)'}
-              />
-              {repeatMode === 'one' && (
-                <Text style={styles.repeatCount} className='font-inter-semibold'>
-                  1
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
+          <Pressable
+            style={[
+              styles.actionButton,
+              queueVisible
+                ? GlossyStyles.translucentSelectedButton
+                : GlossyStyles.translucentButton,
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel={
+              queueVisible ? 'Cerrar cola de reproducción' : 'Cola de reproducción'
+            }
+            accessibilityState={{
+              selected: queueVisible,
+            }}
+            onPress={onToggleQueue}
+          >
+            <Ionicons name='list' size={25} color={queueVisible ? Colors.primary : controlColor} />
+          </Pressable>
         </View>
-      </BottomSheetView>
-      <TrackOptionsMenu
-        track={menuTrack}
-        onClose={() => setMenuTrack(undefined)}
-        onNavigate={onNavigate}
-      />
-    </>
+
+        <PlayerProgress key={playbackId} track={track} onArtwork />
+
+        <View style={styles.transportRow} pointerEvents='box-none'>
+          <TouchableOpacity
+            style={[
+              styles.modeButton,
+              transportWidth,
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel='Reproducción aleatoria'
+            accessibilityState={{
+              selected: shuffleEnabled,
+            }}
+            onPress={toggleShuffle}
+          >
+            <Ionicons
+              name='shuffle'
+              size={24}
+              color={shuffleEnabled ? controlColor : 'rgba(255, 255, 255, 0.58)'}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.transportButton,
+              transportWidth,
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel='Anterior'
+            onPress={previous}
+          >
+            <Ionicons name='play-back' size={36} color={controlColor} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.playButton,
+              transportWidth,
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel={playRequested ? 'Pausar' : 'Reproducir'}
+            onPress={togglePlaying}
+          >
+            <Ionicons name={playRequested ? 'pause' : 'play'} size={46} color={controlColor} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.transportButton,
+              transportWidth,
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel='Siguiente'
+            onPress={next}
+          >
+            <Ionicons name='play-forward' size={36} color={controlColor} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.modeButton,
+              transportWidth,
+            ]}
+            accessibilityRole='button'
+            accessibilityLabel={
+              repeatMode === 'one'
+                ? 'Repetir canción'
+                : repeatMode === 'all'
+                  ? 'Repetir cola'
+                  : 'Repetición desactivada'
+            }
+            accessibilityState={{
+              selected: repeatMode !== 'off',
+            }}
+            onPress={cycleRepeat}
+          >
+            <Ionicons
+              name='repeat'
+              size={24}
+              color={repeatMode !== 'off' ? controlColor : 'rgba(255, 255, 255, 0.58)'}
+            />
+            {repeatMode === 'one' && (
+              <Text style={styles.repeatCount} className='font-inter-semibold'>
+                1
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+    </BottomSheetView>
   )
 }
 

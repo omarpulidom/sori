@@ -7,6 +7,7 @@ import { GlossyStyles } from '@/components/glossyStyles'
 type OptionsMenuProps = {
   visible: boolean
   onClose: () => void
+  onDismiss?: () => void
   children: ReactNode
   anchor?: {
     top: number
@@ -86,7 +87,7 @@ export function MenuDivider() {
   )
 }
 
-export function OptionsMenu({ visible, onClose, children, anchor }: OptionsMenuProps) {
+export function OptionsMenu({ visible, onClose, onDismiss, children, anchor }: OptionsMenuProps) {
   // Native modals continue drawing during their dismissal animation.
   const [retained, setRetained] = useState<ReactNode>(null)
   useLayoutEffect(() => {
@@ -105,6 +106,7 @@ export function OptionsMenu({ visible, onClose, children, anchor }: OptionsMenuP
       animationType='fade'
       statusBarTranslucent
       onRequestClose={onClose}
+      onDismiss={onDismiss}
     >
       <View
         className={anchor ? 'flex-1' : 'flex-1 items-center justify-center px-[22px]'}

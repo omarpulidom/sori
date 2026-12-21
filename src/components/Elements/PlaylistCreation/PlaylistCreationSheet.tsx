@@ -250,6 +250,7 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
       <BottomSheetModal
         ref={sheet}
         name='playlist-creation'
+        stackBehavior='push'
         index={0}
         snapPoints={SNAP_POINTS}
         topInset={insets.top + 8}

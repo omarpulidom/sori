@@ -1,8 +1,9 @@
 import { router } from 'expo-router'
-import { useEffect, useState } from 'react'
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Platform, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { getPlaylistTracks, type PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { usePlaylistStore } from '@/store/playlists'
@@ -201,6 +202,29 @@ export function TrackOptionsMenu({
   const [choosingPlaylist, setChoosingPlaylist] = useState(false)
   const { height } = useWindowDimensions()
   const trackId = track?.id
+  const openPlaylistCreation = usePlaylistCreation()
+  const pendingCreation = useRef<PlayerTrack[] | undefined>(undefined)
+
+  function createPlaylist(tracks: PlayerTrack[]) {
+    if (Platform.OS === 'ios') {
+      pendingCreation.current = tracks
+      onClose()
+    } else {
+      onClose()
+      openPlaylistCreation({
+        tracks,
+      })
+    }
+  }
+
+  function handleDismiss() {
+    const tracks = pendingCreation.current
+    pendingCreation.current = undefined
+    if (tracks)
+      openPlaylistCreation({
+        tracks,
+      })
+  }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Clear the nested playlist picker whenever the selected track changes.
   useEffect(() => {
@@ -210,7 +234,7 @@ export function TrackOptionsMenu({
   ])
 
   return (
-    <OptionsMenu visible={track !== undefined} onClose={onClose}>
+    <OptionsMenu visible={track !== undefined} onClose={onClose} onDismiss={handleDismiss}>
       {track &&
         (choosingPlaylist ? (
           <AddToPlaylistOptions
@@ -219,6 +243,7 @@ export function TrackOptionsMenu({
             ]}
             sourcePlaylistId={source?.kind === 'playlist' ? source.id : undefined}
             onBack={() => setChoosingPlaylist(false)}
+            onCreatePlaylist={createPlaylist}
             onClose={onClose}
           />
         ) : (

@@ -95,11 +95,13 @@ export function AddToPlaylistOptions({
   sourcePlaylistId,
   onBack,
   onClose,
+  onCreatePlaylist,
 }: {
   tracks: PlayerTrack[]
   sourcePlaylistId?: string
   onBack: () => void
   onClose: () => void
+  onCreatePlaylist?: (tracks: PlayerTrack[]) => void
 }) {
   const playlists = usePlaylistStore((state) => state.playlists)
   const destinations = playlists.filter(
@@ -116,10 +118,13 @@ export function AddToPlaylistOptions({
         icon='add-circle-outline'
         label='Nueva playlist'
         onPress={() => {
-          onClose()
-          openPlaylistCreation({
-            tracks,
-          })
+          if (onCreatePlaylist) onCreatePlaylist(tracks)
+          else {
+            onClose()
+            openPlaylistCreation({
+              tracks,
+            })
+          }
         }}
       />
       <ScrollView
