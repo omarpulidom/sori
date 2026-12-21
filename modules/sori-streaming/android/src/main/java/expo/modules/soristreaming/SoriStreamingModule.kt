@@ -15,6 +15,7 @@ class SoriStreamingModule : Module() {
   private var root: File? = null
   private var prefix = ""
   private var address: String? = null
+  private val connections = mutableSetOf<Socket>()
   private val workers = Executors.newFixedThreadPool(8)
 
   override fun definition() = ModuleDefinition {
@@ -22,7 +23,7 @@ class SoriStreamingModule : Module() {
 
     AsyncFunction("start") { directory: String ->
       synchronized(this@SoriStreamingModule) {
-        address ?: run {
+        address?.takeIf { server?.isClosed == false } ?: run {
           root = File(URI(directory)).canonicalFile
           prefix = UUID.randomUUID().toString()
           val listener = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
@@ -31,12 +32,36 @@ class SoriStreamingModule : Module() {
             while (!listener.isClosed) {
               try {
                 val socket = listener.accept()
-                workers.execute { socket.use { handle(it) } }
+                val accepted = synchronized(this@SoriStreamingModule) {
+                  if (server !== listener) false else connections.add(socket)
+                }
+                if (!accepted) {
+                  socket.close()
+                  continue
+                }
+                workers.execute {
+                  try {
+                    socket.use { handle(it) }
+                  } finally {
+                    synchronized(this@SoriStreamingModule) { connections.remove(socket) }
+                  }
+                }
               } catch (_: Exception) { break }
+            }
+            synchronized(this@SoriStreamingModule) {
+              if (server === listener) {
+                closeServer()
+              }
             }
           }
           "http://127.0.0.1:${listener.localPort}/$prefix".also { address = it }
         }
+      }
+    }
+
+    AsyncFunction("reset") {
+      synchronized(this@SoriStreamingModule) {
+        closeServer()
       }
     }
 
@@ -50,11 +75,17 @@ class SoriStreamingModule : Module() {
     }
 
     OnDestroy {
-      server?.close()
-      server = null
-      address = null
+      synchronized(this@SoriStreamingModule) { closeServer() }
       workers.shutdownNow()
     }
+  }
+
+  private fun closeServer() {
+    runCatching { server?.close() }
+    server = null
+    address = null
+    connections.forEach { runCatching { it.close() } }
+    connections.clear()
   }
 
   private fun fileFor(path: String): File {

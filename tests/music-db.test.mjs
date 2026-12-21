@@ -869,3 +869,193 @@ test('playing a song records its album and artist immediately and restores recen
   ])
   expect(restoredPlayer.getState().playRequested).toBe(false)
 })
+
+test('playback retries recover at the last position and stop after a bounded number of failures', async () => {
+  const { repository } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const alerts = []
+  const resolutions = []
+  let failedResolutions = 1
+  let nativePlayer
+  let resets = 0
+  let appStateListener
+  mock.module('react-native', () => ({
+    Alert: {
+      alert: (...args) => alerts.push(args),
+    },
+    AppState: {
+      currentState: 'active',
+      addEventListener: (_event, listener) => {
+        appStateListener = listener
+        return {
+          remove() {},
+        }
+      },
+    },
+  }))
+  mock.module('expo-audio', () => ({
+    setAudioModeAsync: async () => {},
+    createAudioPlayer: () => {
+      const listeners = new Map()
+      const status = {
+        isLoaded: true,
+        playing: false,
+        currentTime: 0,
+        duration: 105,
+        isBuffering: false,
+      }
+      nativePlayer = {
+        currentStatus: status,
+        get playing() {
+          return status.playing
+        },
+        play: () => {
+          status.playing = true
+        },
+        pause: () => {
+          status.playing = false
+        },
+        seekTo: async (position) => {
+          status.currentTime = position
+        },
+        addListener: (type, listener) => {
+          listeners.set(type, listener)
+          return {
+            remove: () => listeners.delete(type),
+          }
+        },
+        setActiveForLockScreen() {},
+        clearLockScreenControls() {},
+        remove() {},
+        emit: (next) => {
+          Object.assign(status, next)
+          listeners.get('playbackStatusUpdate')?.(status)
+        },
+      }
+      return nativePlayer
+    },
+  }))
+  mock.module('../src/api/Catalog/Catalog.Service', () => ({
+    CatalogService: {
+      resetPlaybackSession: () => {
+        resets++
+      },
+    },
+  }))
+  mock.module('../src/lib/audio/playerScript', () => ({
+    resetPlayerScriptEvaluator() {},
+  }))
+  mock.module('../src/lib/audio/sabrAudio', () => ({
+    initializePlaybackCache() {},
+    resolveSabrAudio: async () => {
+      throw new Error('Unexpected file resolution')
+    },
+  }))
+  mock.module('../src/lib/audio/progressiveSabr', () => ({
+    supportsProgressiveAudio: true,
+    getCompleteProgressiveAudio: () => undefined,
+    resetProgressiveTransport: async () => {},
+    openProgressiveSabrAudio: async (id, position) => {
+      resolutions.push({
+        id,
+        position,
+      })
+      if (failedResolutions > 0) {
+        failedResolutions--
+        throw new Error('Temporary provider failure')
+      }
+      return {
+        uri: 'http://127.0.0.1/audio.m3u8',
+        startMs: 0,
+        durationMs: 105000,
+        bufferedUntilMs: 105000,
+        complete: true,
+        activate() {},
+        dispose() {},
+      }
+    },
+  }))
+  const { usePlayerStore } = await import('../src/store/player')
+  const { catalogTrack } = await import('../src/lib/musicData')
+  const { startPlayback } = await import('../src/lib/audio/playback')
+  const previousDev = globalThis.__DEV__
+  globalThis.__DEV__ = false
+  usePlayerStore.setState({
+    queue: [],
+    trackIndex: 0,
+    playRequested: false,
+    isPlaying: false,
+    shuffleOrder: null,
+    repeatMode: 'off',
+  })
+  const stop = startPlayback(
+    async () => new Uint8Array(),
+    () => {},
+  )
+  const waitFor = async (condition) => {
+    const end = Date.now() + 3500
+    while (!condition()) {
+      if (Date.now() > end) throw new Error('Playback recovery did not finish')
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+  try {
+    usePlayerStore.getState().playQueue([
+      catalogTrack(remoteTrack),
+    ])
+    await waitFor(() => usePlayerStore.getState().isPlaying)
+    expect(resolutions).toHaveLength(2)
+    expect(alerts).toHaveLength(0)
+    nativePlayer.emit({
+      currentTime: 32,
+      playing: true,
+    })
+    expect(usePlayerStore.getState().positionMs).toBe(32000)
+    // A native failure noticed on foreground should recover even without an error event.
+    Object.assign(nativePlayer.currentStatus, {
+      playbackState: 'failed',
+      playing: false,
+      isLoaded: false,
+    })
+    appStateListener('active')
+    await waitFor(() => usePlayerStore.getState().isPlaying)
+    expect(resolutions.at(-1).position).toBe(32000)
+    expect(alerts).toHaveLength(0)
+
+    nativePlayer.emit({
+      currentTime: 43,
+      playing: true,
+    })
+    failedResolutions = 3
+    const beforeFailure = resolutions.length
+    nativePlayer.emit({
+      error: 'Temporary stream failure',
+      playing: false,
+    })
+    await waitFor(() => alerts.length === 1)
+    expect(resolutions.length - beforeFailure).toBe(2)
+    expect(usePlayerStore.getState().playRequested).toBe(false)
+    failedResolutions = 0
+    usePlayerStore.getState().togglePlaying()
+    await waitFor(() => usePlayerStore.getState().isPlaying)
+    expect(resolutions.at(-1).position).toBe(43000)
+
+    failedResolutions = 5
+    const beforePause = resolutions.length
+    nativePlayer.emit({
+      error: 'Temporary stream failure',
+      playing: false,
+    })
+    await waitFor(() => resolutions.length === beforePause + 1)
+    usePlayerStore.getState().togglePlaying()
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    expect(resolutions.length).toBe(beforePause + 1)
+    expect(alerts).toHaveLength(1)
+    expect(resets).toBeGreaterThan(0)
+  } finally {
+    stop()
+    globalThis.__DEV__ = previousDev
+  }
+}, 12000)

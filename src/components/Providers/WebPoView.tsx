@@ -19,6 +19,7 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
   const injected = useRef(false)
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [generation, setGeneration] = useState(0)
 
   useEffect(() => {
     if (running.current !== null && running.current !== job?.id) {
@@ -33,7 +34,9 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
     if (failed) {
       setFailed(false)
       setLoaded(false)
-      view.current?.reload()
+      running.current = null
+      injected.current = false
+      setGeneration((value) => value + 1)
       return
     }
     if (!loaded || running.current !== null) return
@@ -65,8 +68,18 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
       job.onToken(Uint8Array.from(parsed.data.token))
     } else if (parsed.data.error) {
       running.current = null
+      setFailed(true)
+      setLoaded(false)
       job.onError(new Error(parsed.data.error))
     } else if (parsed.data.stage) job.onStage(parsed.data.stage)
+  }
+
+  function handleContextLoss() {
+    running.current = null
+    injected.current = false
+    setLoaded(false)
+    setFailed(true)
+    job?.onError(new Error('No se pudo cargar el contexto WebPO'))
   }
 
   return (
@@ -78,6 +91,7 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
       style={styles.container}
     >
       <WebView<object>
+        key={generation}
         ref={view}
         source={{
           uri: `${origin}/?app=desktop`,
@@ -97,12 +111,9 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
         onLoadEnd={(event) => {
           if (new URL(event.nativeEvent.url).origin === origin) setLoaded(true)
         }}
-        onError={() => {
-          running.current = null
-          setLoaded(false)
-          setFailed(true)
-          job?.onError(new Error('No se pudo cargar el contexto WebPO'))
-        }}
+        onError={handleContextLoss}
+        onContentProcessDidTerminate={handleContextLoss}
+        onRenderProcessGone={handleContextLoss}
         onMessage={onMessage}
         javaScriptEnabled
         javaScriptCanOpenWindowsAutomatically={false}

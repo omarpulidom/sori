@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import WebView, { type WebViewMessageEvent } from 'react-native-webview'
 import z from 'zod'
@@ -61,6 +61,7 @@ export function PlayerScriptEvaluator() {
   const ready = useRef(false)
   const nextId = useRef(0)
   const jobs = useRef(new Map<number, Job>())
+  const [generation, setGeneration] = useState(0)
 
   const failAll = useCallback((message: string) => {
     for (const job of jobs.current.values()) {
@@ -69,6 +70,14 @@ export function PlayerScriptEvaluator() {
     }
     jobs.current.clear()
   }, [])
+
+  const reset = useCallback(() => {
+    ready.current = false
+    failAll('El intérprete del reproductor se renovó')
+    setGeneration((value) => value + 1)
+  }, [
+    failAll,
+  ])
 
   const dispatch = useCallback(() => {
     if (!ready.current || !view.current) return
@@ -89,6 +98,7 @@ export function PlayerScriptEvaluator() {
           const timer = setTimeout(() => {
             jobs.current.delete(id)
             reject(new Error('Tiempo de espera al resolver la fuente de audio'))
+            reset()
           }, 15000)
           jobs.current.set(id, {
             script,
@@ -99,6 +109,7 @@ export function PlayerScriptEvaluator() {
           })
           dispatch()
         }),
+      reset,
     )
     return () => {
       unregister()
@@ -107,6 +118,7 @@ export function PlayerScriptEvaluator() {
   }, [
     dispatch,
     failAll,
+    reset,
   ])
 
   function onMessage(event: WebViewMessageEvent) {
@@ -142,6 +154,7 @@ export function PlayerScriptEvaluator() {
       style={styles.container}
     >
       <WebView<object>
+        key={generation}
         ref={view}
         source={{
           html: documentHtml,
@@ -165,10 +178,15 @@ export function PlayerScriptEvaluator() {
           ready.current = true
           dispatch()
         }}
+        onLoadStart={() => {
+          ready.current = false
+        }}
         onError={() => {
           ready.current = false
           failAll('No se pudo iniciar el intérprete JavaScript')
         }}
+        onContentProcessDidTerminate={reset}
+        onRenderProcessGone={reset}
         onMessage={onMessage}
         style={styles.webView}
       />

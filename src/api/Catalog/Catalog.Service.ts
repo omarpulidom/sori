@@ -39,6 +39,7 @@ import { musicalTitle, preferredAlbumCandidates } from './Catalog.Versions'
 
 let session: Promise<Innertube> | undefined
 let playbackMetadataSession: Promise<Innertube> | undefined
+let playbackSessionUsedAt = 0
 type TrackInfo = Awaited<ReturnType<Innertube['music']['getInfo']>>
 const selectedAudioIds = new Map<string, string>()
 const selectedAudioAlbums = new Map<string, CatalogItem>()
@@ -157,17 +158,24 @@ function createSession(retrievePlayer: boolean) {
 
 function getSession(retrievePlayer = false) {
   if (retrievePlayer) {
-    playbackMetadataSession ??= createSession(true).catch((error: unknown) => {
-      playbackMetadataSession = undefined
-      throw error
-    })
+    if (Date.now() - playbackSessionUsedAt > 30 * 60 * 1000) playbackMetadataSession = undefined
+    playbackSessionUsedAt = Date.now()
+    if (!playbackMetadataSession) {
+      const request = createSession(true).catch((error: unknown) => {
+        if (playbackMetadataSession === request) playbackMetadataSession = undefined
+        throw error
+      })
+      playbackMetadataSession = request
+    }
     return playbackMetadataSession
   }
-
-  session ??= createSession(false).catch((error: unknown) => {
-    session = undefined
-    throw error
-  })
+  if (!session) {
+    const request = createSession(false).catch((error: unknown) => {
+      if (session === request) session = undefined
+      throw error
+    })
+    session = request
+  }
   return session
 }
 
@@ -608,6 +616,12 @@ async function verifyAudioAccess(uri: string, signal?: AbortSignal) {
 }
 
 export class CatalogService {
+  static resetPlaybackSession(trackId?: string) {
+    playbackMetadataSession = undefined
+    session = undefined
+    if (trackId) selectedAudioIds.delete(trackId)
+  }
+
   static async lyrics(trackId: string, signal?: AbortSignal) {
     signal?.throwIfAborted()
     const catalog = await getSession()

@@ -11,10 +11,12 @@ import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { albumFromSong } from '@/lib/recentMusic'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
+import { resetPlayerScriptEvaluator } from './playerScript'
 import {
   getCompleteProgressiveAudio,
   openProgressiveSabrAudio,
   type ProgressiveSource,
+  resetProgressiveTransport,
   supportsProgressiveAudio,
 } from './progressiveSabr'
 import { initializePlaybackCache, resolveSabrAudio } from './sabrAudio'
@@ -74,10 +76,22 @@ type Active = {
   timeout?: ReturnType<typeof setTimeout>
   statusPoll?: ReturnType<typeof setInterval>
   prefetchPrepared?: boolean
+  lastProgressAt: number
+  progressStartMs?: number
+  lastPositionMs?: number
 }
 
-export function startPlayback(mintToken: MintToken) {
+export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
   let active: Active | undefined
+  let retryAttempts = 0
+  let lastProviderUseAt = Date.now()
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+  function cancelRetry() {
+    clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
+
   let upcoming:
     | {
         trackId: string
@@ -96,6 +110,12 @@ export function startPlayback(mintToken: MintToken) {
     if (existing) return existing
     const providerId = providerTrackId(track)
     if (!providerId) throw new Error('Fuente musical no disponible')
+    if (!prefetch && Date.now() - lastProviderUseAt >= 30 * 60 * 1000) {
+      CatalogService.resetPlaybackSession()
+      resetWebPo()
+      resetPlayerScriptEvaluator()
+    }
+    lastProviderUseAt = Date.now()
     const catalogItem = track.catalogItem ?? {
       id: providerId,
       provider: 'youtube-music' as const,
@@ -128,7 +148,7 @@ export function startPlayback(mintToken: MintToken) {
     previous?.controller.abort()
     if (previous)
       void previous.result.then((source) => {
-        if (progressive(source)) source.dispose()
+        if (progressive(source)) cleanup(source.dispose)
       })
   }
 
@@ -166,6 +186,18 @@ export function startPlayback(mintToken: MintToken) {
       .catch(() => undefined)
   }
 
+  function cleanup(action: () => void) {
+    try {
+      action()
+    } catch (error) {
+      if (__DEV__)
+        console.log(
+          '[Playback] No se pudo liberar un recurso',
+          error instanceof Error ? error.name : '',
+        )
+    }
+  }
+
   function release() {
     const previous = active
     active = undefined
@@ -174,14 +206,15 @@ export function startPlayback(mintToken: MintToken) {
     clearInterval(previous.statusPoll)
     previous.controller.abort()
     previous.adoptedController?.abort()
-    previous.subscription?.remove()
-    previous.remoteSubscription?.remove()
-    if (previous.player) {
-      previous.player.pause()
-      previous.player.clearLockScreenControls()
-      previous.player.remove()
+    cleanup(() => previous.subscription?.remove())
+    cleanup(() => previous.remoteSubscription?.remove())
+    const player = previous.player
+    if (player) {
+      cleanup(() => player.pause())
+      cleanup(() => player.clearLockScreenControls())
+      cleanup(() => player.remove())
     }
-    if (progressive(previous.source)) previous.source.dispose()
+    if (progressive(previous.source)) cleanup(previous.source.dispose)
   }
 
   function current(session: Active) {
@@ -190,19 +223,50 @@ export function startPlayback(mintToken: MintToken) {
 
   function fail(session: Active, error: unknown) {
     if (!current(session)) return
+    const message = error instanceof Error ? error.message : 'Error'
     if (__DEV__)
-      console.log(
-        '[Playback]',
-        error instanceof Error
-          ? error.message.replace(/https?:\/\/\S+/g, '[proveedor]').slice(0, 220)
-          : 'Error',
-      )
+      console.log('[Playback]', message.replace(/https?:\/\/\S+/g, '[proveedor]').slice(0, 220))
     const state = usePlayerStore.getState()
-    const trackId = state.queue[state.trackIndex]?.id
+    const track = state.queue[state.trackIndex]
     release()
     cancelUpcoming()
-    if (trackId && session.source && !progressive(session.source))
-      discardSource(trackId, session.source)
+    if (
+      track &&
+      session.source &&
+      !progressive(session.source) &&
+      (message === 'Duración del audio incompleta' || retryAttempts > 0)
+    ) {
+      const source = session.source
+      cleanup(() => discardSource(track.id, source))
+    }
+
+    // Release the stale provider and native resources before a new resolution.
+    CatalogService.resetPlaybackSession(track && providerTrackId(track))
+    resetWebPo()
+    resetPlayerScriptEvaluator()
+    void resetProgressiveTransport()
+
+    if (!state.playRequested) {
+      usePlayerStore.setState({
+        isPlaying: false,
+      })
+      return
+    }
+    if (retryAttempts < 2) {
+      retryAttempts++
+      usePlayerStore.setState({
+        isPlaying: false,
+      })
+      retryTimer = setTimeout(
+        () => {
+          retryTimer = undefined
+          const latest = usePlayerStore.getState()
+          if (latest.playbackId === session.id && latest.playRequested) reconcile()
+        },
+        retryAttempts === 1 ? 0 : 1000,
+      )
+      return
+    }
     usePlayerStore.setState({
       isPlaying: false,
       playRequested: false,
@@ -225,14 +289,22 @@ export function startPlayback(mintToken: MintToken) {
       return
     session.commanded = playRequested
     session.commandTime = Date.now()
-    if (playRequested) session.player.play()
-    else session.player.pause()
+    session.lastProgressAt = Date.now()
+    session.progressStartMs = undefined
+    try {
+      if (playRequested) session.player.play()
+      else session.player.pause()
+    } catch (error) {
+      fail(session, error)
+    }
   }
 
   async function applySeek(session: Active) {
     const player = session.player
     if (!player || !session.ready || session.seeking || !current(session)) return
     session.seeking = true
+    session.progressStartMs = undefined
+    session.lastPositionMs = undefined
     try {
       // Serialize native seeks. A newer gesture always wins over a pending one.
       do {
@@ -282,6 +354,7 @@ export function startPlayback(mintToken: MintToken) {
       } while (current(session) && session.seekRevision !== usePlayerStore.getState().seekRevision)
       if (!current(session)) return
       session.seeking = false
+      session.lastProgressAt = Date.now()
       applyIntent(session)
       onStatus(session, player.currentStatus)
     } catch (error) {
@@ -293,7 +366,7 @@ export function startPlayback(mintToken: MintToken) {
     if (!current(session) || !session.player) return
     const source = session.source
     const streaming = progressive(source) ? source : undefined
-    if (status.error) {
+    if (status.error || status.playbackState === 'failed') {
       fail(session, new Error('Error del motor de audio'))
       return
     }
@@ -301,7 +374,16 @@ export function startPlayback(mintToken: MintToken) {
       fail(session, streaming.error)
       return
     }
-    if (!status.isLoaded) return
+    if (!status.isLoaded) {
+      if (
+        session.ready &&
+        usePlayerStore.getState().playRequested &&
+        Date.now() - session.lastProgressAt >= 30000
+      ) {
+        fail(session, new Error('El motor dejó de cargar audio'))
+      }
+      return
+    }
     const nativeDuration = Math.round(status.duration * 1000)
     const durationMs = streaming?.durationMs || nativeDuration
     if (!Number.isFinite(durationMs) || durationMs <= 0) return
@@ -313,6 +395,7 @@ export function startPlayback(mintToken: MintToken) {
       }
       clearTimeout(session.timeout)
       session.ready = true
+      session.lastProgressAt = Date.now()
       const state = usePlayerStore.getState()
       usePlayerStore.setState({
         durationMs,
@@ -328,6 +411,15 @@ export function startPlayback(mintToken: MintToken) {
       0,
       Math.min(durationMs, Math.round(status.currentTime * 1000) + (streaming?.startMs ?? 0)),
     )
+    if (
+      status.playing &&
+      (session.lastPositionMs === undefined || positionMs > session.lastPositionMs)
+    ) {
+      session.lastProgressAt = Date.now()
+      session.progressStartMs ??= positionMs
+      if (positionMs - session.progressStartMs >= 10000) retryAttempts = 0
+    }
+    session.lastPositionMs = positionMs
     const canFinish = !streaming || streaming.complete
     if (
       canFinish &&
@@ -344,6 +436,13 @@ export function startPlayback(mintToken: MintToken) {
       return
     }
     if (session.commanded === status.playing) session.commanded = undefined
+    const waitingForStart =
+      session.commanded === true &&
+      state.playRequested &&
+      !status.playing &&
+      (status.isBuffering ||
+        status.timeControlStatus === 'waitingToPlayAtSpecifiedRate' ||
+        status.reasonForWaitingToPlay === 'noItemToPlay')
     const pendingCommand =
       session.commanded !== undefined && Date.now() - session.commandTime < 1500
     const waitingForSegments =
@@ -351,7 +450,20 @@ export function startPlayback(mintToken: MintToken) {
       !streaming.complete &&
       (status.didJustFinish || positionMs >= streaming.bufferedUntilMs - 250)
     if (
+      state.playRequested &&
+      (status.isBuffering ||
+        waitingForSegments ||
+        status.playing ||
+        pendingCommand ||
+        waitingForStart) &&
+      Date.now() - session.lastProgressAt >= 30000
+    ) {
+      fail(session, new Error('La reproducción dejó de avanzar'))
+      return
+    }
+    if (
       !pendingCommand &&
+      !waitingForStart &&
       !status.isBuffering &&
       !waitingForSegments &&
       status.playing !== state.playRequested
@@ -391,6 +503,15 @@ export function startPlayback(mintToken: MintToken) {
         }
       }
       if (!state.isPlaying || !session.prefetchPrepared) prepareUpcoming()
+    }
+  }
+
+  function pollStatus(session: Active) {
+    if (!current(session) || !session.player) return
+    try {
+      onStatus(session, session.player.currentStatus)
+    } catch (error) {
+      fail(session, error)
     }
   }
 
@@ -454,9 +575,7 @@ export function startPlayback(mintToken: MintToken) {
       })
       // AVPlayer may stop emitting periodic time updates when paused, including
       // a pause from the lock screen before the first progress event.
-      session.statusPoll = setInterval(() => {
-        if (current(session)) onStatus(session, player.currentStatus)
-      }, 500)
+      session.statusPoll = setInterval(() => pollStatus(session), 500)
       player.setActiveForLockScreen(
         true,
         {
@@ -487,7 +606,8 @@ export function startPlayback(mintToken: MintToken) {
       if (upcoming?.trackId !== state.queue[state.trackIndex]?.id) cancelUpcoming()
     }
     const track = state.queue[state.trackIndex]
-    if (!track || (!state.playRequested && !active && !switching)) return
+    if (retryTimer !== undefined || !track || (!state.playRequested && !active && !switching))
+      return
     if (!active) {
       const session: Active = {
         id: state.playbackId,
@@ -496,6 +616,7 @@ export function startPlayback(mintToken: MintToken) {
         seeking: false,
         seekRevision: -1,
         commandTime: 0,
+        lastProgressAt: Date.now(),
       }
       active = session
       session.timeout = setTimeout(
@@ -517,6 +638,14 @@ export function startPlayback(mintToken: MintToken) {
   const unsubscribe = usePlayerStore.subscribe((state, previous) => {
     if (
       state.playbackId !== previous.playbackId ||
+      state.playRequested !== previous.playRequested
+    ) {
+      cancelRetry()
+      if (!state.playRequested && retryAttempts > 0 && active && !state.isPlaying) release()
+      retryAttempts = 0
+    }
+    if (
+      state.playbackId !== previous.playbackId ||
       state.playRequested !== previous.playRequested ||
       state.seekRevision !== previous.seekRevision
     )
@@ -532,12 +661,17 @@ export function startPlayback(mintToken: MintToken) {
     }
   })
   const appStateSubscription = AppState.addEventListener('change', (state) => {
-    if (state === 'active' && active?.player) onStatus(active, active.player.currentStatus)
+    if (state === 'active' && active) {
+      // Suspended JavaScript time does not count as an active playback stall.
+      active.lastProgressAt = Date.now()
+      pollStatus(active)
+    }
   })
   reconcile()
   return () => {
     unsubscribe()
     appStateSubscription.remove()
+    cancelRetry()
     release()
     cancelUpcoming()
   }

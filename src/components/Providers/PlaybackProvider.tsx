@@ -4,12 +4,13 @@ import { startPlayback } from '@/lib/audio/playback'
 import { useWebPo } from '@/lib/audio/useWebPo'
 
 export function PlaybackProvider() {
-  const { webPoJob, mintWebPo } = useWebPo()
+  const { webPoJob, mintWebPo, webPoVersion, resetWebPo } = useWebPo()
   useEffect(
-    () => startPlayback(mintWebPo),
+    () => startPlayback(mintWebPo, resetWebPo),
     [
       mintWebPo,
+      resetWebPo,
     ],
   )
-  return <WebPoView job={webPoJob} />
+  return <WebPoView key={webPoVersion} job={webPoJob} />
 }

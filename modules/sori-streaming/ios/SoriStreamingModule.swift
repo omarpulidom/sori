@@ -34,22 +34,46 @@ public final class SoriStreamingModule: Module {
             self.readRequest(connection, data: Data())
             self.queue.asyncAfter(deadline: .now() + 15) { connection.cancel() }
           }
+          var settled = false
           listener.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
+            guard self.listener === listener else {
+              if !settled {
+                settled = true
+                promise.reject("ERR_STREAM_SERVER", "Servidor local cancelado")
+              }
+              return
+            }
             switch state {
             case .ready:
               guard let port = listener.port else {
+                settled = true
+                self.listener = nil
+                listener.cancel()
                 promise.reject("ERR_STREAM_SERVER", "Puerto local no disponible")
                 return
               }
               let address = "http://127.0.0.1:\(port.rawValue)/\(self.prefix)"
               self.address = address
-              promise.resolve(address)
+              if !settled {
+                settled = true
+                promise.resolve(address)
+              }
             case .failed(let error):
               self.address = nil
               self.listener = nil
               listener.cancel()
-              promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
+              if !settled {
+                settled = true
+                promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
+              }
+            case .cancelled:
+              self.address = nil
+              self.listener = nil
+              if !settled {
+                settled = true
+                promise.reject("ERR_STREAM_SERVER", "Servidor local cancelado")
+              }
             default:
               break
             }
@@ -58,6 +82,16 @@ public final class SoriStreamingModule: Module {
         } catch {
           promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
         }
+      }
+    }
+
+    AsyncFunction("reset") { (promise: Promise) in
+      self.queue.async {
+        let listener = self.listener
+        self.listener = nil
+        self.address = nil
+        listener?.cancel()
+        promise.resolve(nil)
       }
     }
 

@@ -7,14 +7,23 @@ type PlayerScriptResult = {
 type EvaluateScript = (script: string) => Promise<PlayerScriptResult>
 
 let evaluator: EvaluateScript | undefined
+let resetEvaluator: (() => void) | undefined
 
-export function registerPlayerScriptEvaluator(evaluate: EvaluateScript) {
+export function resetPlayerScriptEvaluator() {
+  resetEvaluator?.()
+}
+
+export function registerPlayerScriptEvaluator(evaluate: EvaluateScript, reset: () => void) {
   evaluator = evaluate
+  resetEvaluator = reset
   Platform.shim.eval = (data) => {
     if (!evaluator) throw new Error('El intérprete del reproductor todavía no está disponible')
     return evaluator(data.output)
   }
   return () => {
-    if (evaluator === evaluate) evaluator = undefined
+    if (evaluator === evaluate) {
+      evaluator = undefined
+      resetEvaluator = undefined
+    }
   }
 }

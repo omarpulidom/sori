@@ -8,6 +8,7 @@ import { initializePlaybackCache } from './sabrAudio'
 
 type StreamingModule = {
   start: (root: string) => Promise<string>
+  reset?: () => Promise<void>
   publishPlaylist: (path: string, text: string) => Promise<void>
 }
 
@@ -16,6 +17,21 @@ export const supportsProgressiveAudio = server !== null
 
 const directory = new Directory(Paths.cache, 'sori-playback')
 let serverAddress: Promise<string> | undefined
+let serverReset: Promise<void> | undefined
+
+export function resetProgressiveTransport() {
+  serverAddress = undefined
+  if (!serverReset && server?.reset) {
+    const operation = server
+      .reset()
+      .catch(() => undefined)
+      .finally(() => {
+        if (serverReset === operation) serverReset = undefined
+      })
+    serverReset = operation
+  }
+  return serverReset
+}
 let sequence = 0
 const initialBufferMs = 8000
 const continuityToleranceMs = 150
@@ -187,10 +203,15 @@ export async function openProgressiveSabrAudio(
     idempotent: true,
     intermediates: true,
   })
-  serverAddress ??= transport.start(directory.uri).catch((error) => {
-    serverAddress = undefined
-    throw error
-  })
+  await serverReset
+  signal.throwIfAborted()
+  if (!serverAddress) {
+    const request = transport.start(directory.uri).catch((error) => {
+      if (serverAddress === request) serverAddress = undefined
+      throw error
+    })
+    serverAddress = request
+  }
   const address = await serverAddress
   signal.throwIfAborted()
 
