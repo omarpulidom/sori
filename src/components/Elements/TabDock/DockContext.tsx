@@ -292,6 +292,7 @@ export function TabLegendList<Item>({
   | 'estimatedItemSize'
   | 'getFixedItemSize'
   | 'getItemType'
+  | 'experimental_hideItemsUntilMeasured'
   | 'drawDistance'
   | 'recycleItems'
   | 'maintainVisibleContentPosition'

@@ -96,8 +96,9 @@ export function CatalogBrowser({
         </Animated.View>
       </View>
       <MusicList
+        key={term ? `results:${debounced}` : 'recent'}
         items={items}
-        scrollResetKey={term}
+        recycleItems={!!term}
         emptyContent={
           term && !waiting && results.isError ? (
             <CatalogStatus

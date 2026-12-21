@@ -201,7 +201,6 @@ export default function SearchScreen() {
         key={term ? `results:${debounced}:${kind}` : 'recent'}
         items={items}
         recycleItems={!!term}
-        scrollResetKey={`${term}:${kind}`}
         topFadeHeight={6}
         emptyContent={
           term && !waiting && results.isError ? (

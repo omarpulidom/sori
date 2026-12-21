@@ -110,6 +110,13 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
           data={items}
           estimatedItemSize={72}
           recycleItems
+          experimental_hideItemsUntilMeasured
+          getItemType={(entry, index) =>
+            (item.kind === 'artist' || item.kind === 'song') &&
+            (index === 0 || items[index - 1]?.kind !== entry.kind)
+              ? 'section-start'
+              : 'item'
+          }
           keyExtractor={(entry, index) => `${entry.kind}:${entry.id}:${index}`}
           showsVerticalScrollIndicator={false}
           contentInsetAdjustmentBehavior='never'

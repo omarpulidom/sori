@@ -2,11 +2,10 @@ import { Ionicons } from '@expo/vector-icons'
 import {
   LegendList,
   type LegendListProps,
-  type LegendListRef,
   type LegendListRenderItemProps,
 } from '@legendapp/list/react-native'
-import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, type ScrollView, Text, View } from 'react-native'
+import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
+import { Pressable, type ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import {
   type SharedValue,
   scrollTo,
@@ -48,6 +47,8 @@ type MusicListCollection = VinylAlbum & {
 export type MusicItem = VinylAlbum | PlayerTrack | MusicListCollection
 
 const COLLECTION_LIST_INSET = TRACK_ROW_INSET
+const COLLECTION_ROW_HEIGHT = 73
+const NUMBERED_TRACK_ROW_HEIGHT = 55
 
 const trackActionColor = '#858d9a'
 // The add glyph is narrower than the heart at the same font size.
@@ -63,10 +64,6 @@ const heartOutlineStyle = {
 
 function isTrack(item: MusicItem): item is PlayerTrack {
   return 'albumId' in item
-}
-
-function musicItemType(item: MusicItem) {
-  return isTrack(item) ? 'track' : 'collection'
 }
 
 function itemCollection(item: MusicItem): Collection {
@@ -91,6 +88,7 @@ const MusicRow = memo(function MusicRow({
   item,
   index,
   trackNumber,
+  height,
   playing,
   onSelect,
   onOptions,
@@ -103,6 +101,7 @@ const MusicRow = memo(function MusicRow({
   added?: boolean
   index: number
   trackNumber?: number
+  height?: number
   playing: boolean
   onSelect: (item: MusicItem, index: number) => void
   artworkRef: ReturnType<typeof useCollectionArtwork>['artworkRef']
@@ -129,6 +128,13 @@ const MusicRow = memo(function MusicRow({
           : trackNumber !== undefined
             ? 'flex-row items-center gap-[8px] min-h-[54px] py-[5px] border-b-hairline border-border'
             : TRACK_ROW_CLASS
+      }
+      style={
+        height === undefined
+          ? undefined
+          : {
+              height,
+            }
       }
     >
       <Pressable
@@ -266,7 +272,6 @@ export function MusicList({
   onItemSelect,
   onEndReached,
   topFadeHeight,
-  scrollResetKey,
   onChooseCatalogSong,
   addedCatalogIds,
   recycleItems = true,
@@ -279,7 +284,6 @@ export function MusicList({
   onItemSelect?: (item: MusicItem) => void
   onEndReached?: () => void
   topFadeHeight?: number
-  scrollResetKey?: string
   onChooseCatalogSong?: (item: CatalogItem) => void
   addedCatalogIds?: ReadonlySet<string>
   recycleItems?: boolean
@@ -295,18 +299,7 @@ export function MusicList({
     trackMenuSource?: TrackMenuSource
   }
 }) {
-  const listRef = useRef<LegendListRef>(null)
-  useEffect(() => {
-    if (scrollResetKey !== undefined)
-      void listRef.current
-        ?.scrollToOffset({
-          offset: 0,
-          animated: false,
-        })
-        .catch(() => undefined)
-  }, [
-    scrollResetKey,
-  ])
+  const { fontScale } = useWindowDimensions()
   const scrollRef = useAnimatedRef<ScrollView>()
   const clampScrollStart = collection?.clampScrollStart ?? false
   const collectionScrollOffset = collection?.scrollOffset
@@ -373,6 +366,27 @@ export function MusicList({
       tracks,
     ],
   )
+  const getItemType = useCallback(
+    (item: MusicItem) =>
+      !isTrack(item) ? 'collection' : albumTrackNumbers?.has(item.id) ? 'numbered-track' : 'track',
+    [
+      albumTrackNumbers,
+    ],
+  )
+  const getFixedItemSize = useCallback(
+    (item: MusicItem) => {
+      // Larger accessibility text can make the rows grow beyond their normal heights.
+      if (fontScale > 1) return undefined
+      const type = getItemType(item)
+      if (type === 'collection') return COLLECTION_ROW_HEIGHT
+      if (type === 'numbered-track') return NUMBERED_TRACK_ROW_HEIGHT
+      return TRACK_ROW_HEIGHT
+    },
+    [
+      fontScale,
+      getItemType,
+    ],
+  )
   const collectionRow = collection !== undefined
   const collectionPlay = collection?.onPlay
   const keyExtractor = useCallback(
@@ -425,6 +439,7 @@ export function MusicList({
         item={item}
         index={index}
         trackNumber={albumTrackNumbers?.get(item.id)}
+        height={getFixedItemSize(item)}
         added={
           onChooseCatalogSong && item.catalogItem
             ? (addedCatalogIds?.has(item.catalogItem.id) ?? false)
@@ -440,6 +455,7 @@ export function MusicList({
     ),
     [
       albumTrackNumbers,
+      getFixedItemSize,
       playingTrackId,
       selectItem,
       openDownload,
@@ -453,7 +469,6 @@ export function MusicList({
   return (
     <>
       <List
-        ref={listRef}
         {...(collection
           ? {
               ListHeaderComponent: collection.header,
@@ -488,7 +503,9 @@ export function MusicList({
         onEndReached={onEndReached}
         keyboardShouldPersistTaps='handled'
         keyExtractor={keyExtractor}
-        getItemType={musicItemType}
+        getItemType={getItemType}
+        getFixedItemSize={getFixedItemSize}
+        experimental_hideItemsUntilMeasured={fontScale > 1}
         ListEmptyComponent={
           emptyContent ?? (
             <Text className='font-inter-regular text-muted text-center p-[20px]'>
@@ -499,7 +516,11 @@ export function MusicList({
         renderItem={renderItem}
         extraData={renderItem}
         estimatedItemSize={
-          albumTrackNumbers ? 55 : tracks.length === items.length ? TRACK_ROW_HEIGHT : 73
+          albumTrackNumbers
+            ? NUMBERED_TRACK_ROW_HEIGHT
+            : tracks.length === items.length
+              ? TRACK_ROW_HEIGHT
+              : COLLECTION_ROW_HEIGHT
         }
         drawDistance={300}
         recycleItems={recycleItems}
