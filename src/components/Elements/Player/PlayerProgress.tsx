@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { type AccessibilityValue, StyleSheet, Text, View } from 'react-native'
-import {
-  GestureDetector,
-  useExclusiveGestures,
-  usePanGesture,
-  useTapGesture,
-} from 'react-native-gesture-handler'
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
@@ -40,13 +35,15 @@ function PlayerSlider({
 }) {
   const fraction = maximum > 0 ? Math.max(0, Math.min(1, value / maximum)) : 0
   const progress = useSharedValue(fraction)
+  const scrubStart = useSharedValue(fraction)
+  const preview = useSharedValue(fraction)
   const width = useSharedValue(0)
   const dragging = useSharedValue(false)
   const displayedStep = useSharedValue(Math.floor(value / previewStep))
 
   useEffect(() => {
-    if (dragging.value) return
     progress.value = fraction
+    if (dragging.value) return
     displayedStep.value = Math.floor(value / previewStep)
   }, [
     dragging,
@@ -70,11 +67,11 @@ function PlayerSlider({
   )
 
   const update = useCallback(
-    (x: number) => {
+    (translationX: number) => {
       'worklet'
       if (width.value <= 0) return
-      progress.value = Math.max(0, Math.min(1, x / width.value))
-      const nextValue = progress.value * maximum
+      preview.value = Math.max(0, Math.min(1, scrubStart.value + translationX / width.value))
+      const nextValue = preview.value * maximum
       const step = Math.floor(nextValue / previewStep)
       if (onPreview && step !== displayedStep.value) {
         displayedStep.value = step
@@ -86,7 +83,8 @@ function PlayerSlider({
       maximum,
       onPreview,
       previewStep,
-      progress,
+      preview,
+      scrubStart,
       width,
     ],
   )
@@ -102,37 +100,38 @@ function PlayerSlider({
       12,
     ],
     maxPointers: 1,
+    shouldCancelWhenOutside: false,
     onActivate: (event) => {
+      if (width.value <= 0) return
+      scrubStart.value = progress.value
       dragging.value = true
-      update(event.x)
+      displayedStep.value = -1
+      update(event.translationX)
     },
-    onUpdate: (event) => update(event.x),
+    onUpdate: (event) => {
+      if (dragging.value) update(event.translationX)
+    },
     onDeactivate: (event) => {
+      if (!dragging.value) return
       dragging.value = false
-      if (event.canceled) {
-        progress.value = fraction
-        displayedStep.value = Math.floor(value / previewStep)
+      if (event.canceled || width.value <= 0) {
         if (onPreview) scheduleOnRN(onPreview, null)
         return
       }
-      scheduleOnRN(commit, progress.value * maximum)
+      const nextProgress = Math.max(
+        0,
+        Math.min(1, scrubStart.value + event.translationX / width.value),
+      )
+      progress.value = nextProgress
+      scheduleOnRN(commit, nextProgress * maximum)
     },
   })
-  const tap = useTapGesture({
-    enabled: maximum > 0,
-    onDeactivate: (event) => {
-      if (event.canceled) return
-      update(event.x)
-      scheduleOnRN(commit, progress.value * maximum)
-    },
-  })
-  const gesture = useExclusiveGestures(pan, tap)
 
   const fillStyle = useAnimatedStyle(() => ({
-    width: width.value * progress.value,
+    width: width.value * (dragging.value ? preview.value : progress.value),
   }))
   return (
-    <GestureDetector gesture={gesture}>
+    <GestureDetector gesture={pan}>
       <View
         style={styles.touchArea}
         onLayout={(event) => {
