@@ -1,4 +1,11 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import {
+  queryOptions,
+  type UseQueryResult,
+  useInfiniteQuery,
+  useQueries,
+  useQuery,
+} from '@tanstack/react-query'
+import { useCallback, useMemo } from 'react'
 import { type MusicReleaseAudience, NEW_RELEASE_LIMIT } from '@/lib/musicReleaseAudience'
 import type {
   CatalogBrowseReference,
@@ -8,6 +15,7 @@ import type {
   CatalogSearchKind,
 } from './Catalog.Schemas'
 import { CatalogService } from './Catalog.Service'
+import { hasAudioVersion, isSearchVideoCandidate } from './Catalog.VideoFallback'
 
 function nextCursor(
   page: CatalogPage,
@@ -71,6 +79,84 @@ export class CatalogHooks {
       getNextPageParam: nextCursor,
       enabled: !!term,
     })
+  }
+
+  static useMusicVideoPages(query: string) {
+    const term = query.trim()
+    return useInfiniteQuery({
+      queryKey: [
+        'catalog',
+        'youtube-music',
+        'music-video-pages',
+        term,
+      ],
+      queryFn: ({ pageParam, signal }) =>
+        CatalogService.searchPage(term, 'video', pageParam, signal),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: nextCursor,
+      enabled: !!term,
+    })
+  }
+
+  static useVerifiedMusicVideos(
+    candidates: readonly CatalogItem[],
+    audioItems: readonly CatalogItem[],
+    enabled: boolean,
+  ) {
+    const queries = useMemo(() => {
+      if (!enabled) return []
+      const videos = mergeCatalogItems(
+        candidates.filter(
+          (item) => isSearchVideoCandidate(item) && !hasAudioVersion(item, audioItems),
+        ),
+      )
+      return videos.map((video) =>
+        queryOptions({
+          queryKey: [
+            'catalog',
+            'youtube-music',
+            'verified-video-only-v2',
+            video.id,
+          ],
+          queryFn: ({ signal }) => CatalogService.verifyVideoOnly(video, signal),
+          retry: false,
+        }),
+      )
+    }, [
+      candidates,
+      audioItems,
+      enabled,
+    ])
+    const combine = useCallback(
+      (checks: UseQueryResult<CatalogItem | null>[]) => ({
+        items: checks
+          .flatMap((check) =>
+            check.data
+              ? [
+                  check.data,
+                ]
+              : [],
+          )
+          .filter((item) => !hasAudioVersion(item, audioItems)),
+        isPending: checks.some((check) => check.isPending || check.isFetching),
+        failed: checks.filter((check) => check.isError).map((check) => check.refetch),
+      }),
+      [
+        audioItems,
+      ],
+    )
+    const combined = useQueries({
+      queries,
+      combine,
+    })
+    return {
+      items: combined.items,
+      isPending: combined.isPending,
+      isError: combined.failed.length > 0,
+      retry: () => {
+        for (const refetch of combined.failed) void refetch()
+      },
+    }
   }
 
   static useArtistSongs(item: CatalogItem | null) {

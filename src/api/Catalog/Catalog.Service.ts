@@ -36,6 +36,13 @@ import {
   type CatalogSearchKind,
 } from './Catalog.Schemas'
 import { musicalTitle, preferredAlbumCandidates } from './Catalog.Versions'
+import {
+  hasAudioVersion,
+  hasVideoSongCredits,
+  isMusicVideo,
+  isSearchVideoCandidate,
+  videoSongQuery,
+} from './Catalog.VideoFallback'
 
 let session: Promise<Innertube> | undefined
 let playbackMetadataSession: Promise<Innertube> | undefined
@@ -44,8 +51,15 @@ type TrackInfo = Awaited<ReturnType<Innertube['music']['getInfo']>>
 const selectedAudioIds = new Map<string, string>()
 const selectedAudioAlbums = new Map<string, CatalogItem>()
 const confirmedAudioIds = new Map<string, string[]>()
+const videoVerificationSlots = Array.from(
+  {
+    length: 3,
+  },
+  () => Promise.resolve(),
+)
+let nextVideoVerificationSlot = 0
 
-function linkedRecordingIds(info: TrackInfo, id: string) {
+function linkedRecordingVariants(info: TrackInfo, id: string) {
   const wrapper = info.page[1]?.contents_memo
     ?.getType(YTNodes.PlaylistPanelVideoWrapper)
     .find(
@@ -54,11 +68,15 @@ function linkedRecordingIds(info: TrackInfo, id: string) {
         entry.counterpart?.some((variant) => variant?.video_id === id),
     )
   return [
+    wrapper?.primary,
+    ...(wrapper?.counterpart ?? []),
+  ]
+}
+
+function linkedRecordingIds(info: TrackInfo, id: string) {
+  return [
     ...new Set(
-      [
-        wrapper?.primary,
-        ...(wrapper?.counterpart ?? []),
-      ].flatMap((variant) =>
+      linkedRecordingVariants(info, id).flatMap((variant) =>
         variant?.video_id && variant.video_id !== id
           ? [
               variant.video_id,
@@ -215,8 +233,12 @@ function textMetadata(text?: string) {
     .join(' · ')
 }
 
-function cardItem(node: YTNodes.MusicCardShelf): CatalogItem | undefined {
+function cardItem(
+  node: YTNodes.MusicCardShelf,
+  includeMusicVideos = false,
+): CatalogItem | undefined {
   const endpoint = node.on_tap.payload
+  const type = musicVideoType(node.on_tap)
   const pageType =
     endpoint.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType
   const kind =
@@ -228,7 +250,11 @@ function cardItem(node: YTNodes.MusicCardShelf): CatalogItem | undefined {
           ? 'playlist'
           : /^(canción|song)\b/i.test(node.subtitle.toString())
             ? 'song'
-            : undefined
+            : includeMusicVideos &&
+                endpoint.videoId &&
+                (type === 'MUSIC_VIDEO_TYPE_OMV' || type === 'MUSIC_VIDEO_TYPE_UGC')
+              ? 'song'
+              : undefined
   const subtitle = node.subtitle.toString()
   const artists = node.subtitle.runs?.flatMap((run) => {
     const id = 'endpoint' in run ? run.endpoint?.payload?.browseId : undefined
@@ -245,7 +271,7 @@ function cardItem(node: YTNodes.MusicCardShelf): CatalogItem | undefined {
     provider: 'youtube-music',
     kind,
     id: endpoint.browseId ?? endpoint.videoId,
-    musicVideoType: musicVideoType(node.on_tap),
+    musicVideoType: type,
     title: node.title.toString(),
     subtitle: textMetadata(subtitle) || (kind === 'artist' ? 'Artista' : undefined),
     year: Number(subtitle.match(/\b(?:19|20)\d{2}\b/)?.[0]) || undefined,
@@ -256,7 +282,27 @@ function cardItem(node: YTNodes.MusicCardShelf): CatalogItem | undefined {
   return result.success ? result.data : undefined
 }
 
-function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined {
+function videoCredits(node: YTNodes.MusicResponsiveListItem) {
+  return (
+    node.flex_columns.at(1)?.title.runs?.flatMap((run) => {
+      const id = 'endpoint' in run ? run.endpoint?.payload?.browseId : undefined
+      return typeof id === 'string' && id.startsWith('UC')
+        ? [
+            {
+              id,
+              title: run.text,
+            },
+          ]
+        : []
+    }) ?? []
+  )
+}
+
+function normalize(
+  node: unknown,
+  album?: CatalogItem,
+  includeMusicVideos = false,
+): CatalogItem | undefined {
   if (node instanceof YTNodes.MusicResponsiveListItem) {
     if (
       node.endpoint?.payload?.browseEndpointContextSupportedConfigs
@@ -264,14 +310,21 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
     )
       return undefined
     // Album shelves can label their musical tracks as video internally.
-    const kind = album && node.item_type === 'video' ? 'song' : node.item_type
+    const type = responsiveMusicVideoType(node)
+    const musicalVideo =
+      includeMusicVideos &&
+      node.item_type === 'video' &&
+      (type === 'MUSIC_VIDEO_TYPE_OMV' || type === 'MUSIC_VIDEO_TYPE_UGC')
+    const kind = (album || musicalVideo) && node.item_type === 'video' ? 'song' : node.item_type
+    const credits = musicalVideo ? videoCredits(node) : []
     const result = CatalogItemSchema.safeParse({
       provider: 'youtube-music',
       kind,
       id: node.id,
-      musicVideoType: responsiveMusicVideoType(node),
+      musicVideoType: type,
       title: node.title ?? node.name,
       subtitle:
+        credits.map((artist) => artist.title).join(', ') ||
         node.artists?.map((artist) => artist.name).join(', ') ||
         node.authors?.map((artist) => artist.name).join(', ') ||
         (kind === 'album' ? textMetadata(node.flex_columns.at(1)?.title.toString()) : undefined) ||
@@ -284,24 +337,26 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
         kind === 'album' ? readReleaseType(node.flex_columns.at(1)?.title.toString()) : undefined,
       artworkUri: bestArtwork(node.thumbnails) ?? album?.artworkUri,
       durationMs: node.duration && Math.round(node.duration.seconds * 1000),
-      artists: (
-        node.artists ??
-        node.authors ??
-        (node.author
-          ? [
-              node.author,
-            ]
-          : undefined)
-      )?.flatMap((artist) =>
-        artist.channel_id && artist.name
-          ? [
-              {
-                id: artist.channel_id,
-                title: artist.name,
-              },
-            ]
-          : [],
-      ),
+      artists: credits.length
+        ? credits
+        : (
+            node.artists ??
+            node.authors ??
+            (node.author
+              ? [
+                  node.author,
+                ]
+              : undefined)
+          )?.flatMap((artist) =>
+            artist.channel_id && artist.name
+              ? [
+                  {
+                    id: artist.channel_id,
+                    title: artist.name,
+                  },
+                ]
+              : [],
+          ),
       album:
         node.album?.id && node.album.name
           ? {
@@ -319,11 +374,16 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
   }
 
   if (node instanceof YTNodes.MusicTwoRowItem) {
+    const type = musicVideoType(node.endpoint)
+    const musicalVideo =
+      includeMusicVideos &&
+      node.item_type === 'video' &&
+      (type === 'MUSIC_VIDEO_TYPE_OMV' || type === 'MUSIC_VIDEO_TYPE_UGC')
     const result = CatalogItemSchema.safeParse({
       provider: 'youtube-music',
-      kind: node.item_type,
+      kind: musicalVideo ? 'song' : node.item_type,
       id: node.id,
-      musicVideoType: musicVideoType(node.endpoint),
+      musicVideoType: type,
       title: node.title.toString(),
       subtitle:
         node.artists?.map((artist) => artist.name).join(', ') ||
@@ -348,10 +408,15 @@ function normalize(node: unknown, album?: CatalogItem): CatalogItem | undefined 
   }
 }
 
-function normalizeItems(nodes: readonly unknown[], kind?: CatalogKind, album?: CatalogItem) {
+function normalizeItems(
+  nodes: readonly unknown[],
+  kind?: CatalogKind,
+  album?: CatalogItem,
+  includeMusicVideos = false,
+) {
   const items: CatalogItem[] = []
   for (const node of nodes) {
-    const item = normalize(node, album)
+    const item = normalize(node, album, includeMusicVideos)
     if (item && (!kind || item.kind === kind)) items.push(item)
   }
   return items
@@ -661,11 +726,13 @@ export class CatalogService {
 
   static async searchPage(
     query: string,
-    kind: CatalogSearchKind,
+    kind: CatalogSearchKind | 'video',
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<CatalogPage> {
     const term = query.trim()
+    const videoSearch = kind === 'video'
+    const expectedKind = videoSearch ? 'song' : kind === 'all' ? undefined : kind
     if (!term)
       return {
         items: [],
@@ -690,7 +757,9 @@ export class CatalogService {
           .flatMap((action) => action.contents ?? []) ??
         []
       return CatalogPageSchema.parse({
-        items: normalizeItems(nodes, kind === 'all' ? undefined : kind),
+        items: normalizeItems(nodes, expectedKind, undefined, videoSearch).filter(
+          (item) => !videoSearch || isMusicVideo(item),
+        ),
         cursor: continuationToken(nodes, shelf?.continuation),
       })
     }
@@ -701,8 +770,13 @@ export class CatalogService {
     const items =
       response.contents?.flatMap((section) => {
         if (section instanceof YTNodes.MusicCardShelf) {
-          const card = cardItem(section)
-          const children = normalizeItems(section.contents ?? []).map((item) => {
+          const card = cardItem(section, videoSearch)
+          const children = normalizeItems(
+            section.contents ?? [],
+            undefined,
+            undefined,
+            videoSearch,
+          ).map((item) => {
             if (card?.kind === 'artist' && (item.kind === 'song' || item.kind === 'album'))
               return artistMetadata(item, card)
             if (card?.kind === 'album' && item.kind === 'song')
@@ -725,17 +799,105 @@ export class CatalogService {
             : children
         }
         if (section instanceof YTNodes.MusicShelf || section instanceof YTNodes.ItemSection)
-          return normalizeItems(section.contents ?? [])
+          return normalizeItems(section.contents ?? [], undefined, undefined, videoSearch)
         return []
       }) ?? []
     const shelf = response.contents?.find(
       (section): section is YTNodes.MusicShelf => section instanceof YTNodes.MusicShelf,
     )
     return CatalogPageSchema.parse({
-      items: kind === 'all' ? items : items.filter((item) => item.kind === kind),
+      items: items.filter(
+        (item) =>
+          (!expectedKind || item.kind === expectedKind) && (!videoSearch || isMusicVideo(item)),
+      ),
       cursor:
         kind === 'all' ? undefined : continuationToken(shelf?.contents ?? [], shelf?.continuation),
     })
+  }
+
+  static verifyVideoOnly(video: CatalogItem, signal?: AbortSignal): Promise<CatalogItem | null> {
+    const slot = nextVideoVerificationSlot++ % videoVerificationSlots.length
+    const operation = videoVerificationSlots[slot].then(async () => {
+      signal?.throwIfAborted()
+      if (!isSearchVideoCandidate(video)) return null
+      // Start with a targeted song search; it avoids retrieving player metadata
+      // for the many videos whose audio edition is already in the catalogue.
+      const songs = await CatalogService.search(videoSongQuery(video), 'song', signal)
+      if (hasAudioVersion(video, songs)) return null
+      const catalog = await getSession(true)
+      signal?.throwIfAborted()
+      const info = await catalog.music.getInfo(video.id)
+      signal?.throwIfAborted()
+      if ((info.basic_info.id && info.basic_info.id !== video.id) || !canStartSabr(info))
+        return null
+      const variants = linkedRecordingVariants(info, video.id)
+      if (variants.some((variant) => musicVideoType(variant?.endpoint) === 'MUSIC_VIDEO_TYPE_ATV'))
+        return null
+      const current =
+        variants.find((variant) => variant?.video_id === video.id) ??
+        info.page[1]?.contents_memo
+          ?.getType(YTNodes.PlaylistPanelVideo)
+          .find((entry) => entry.video_id === video.id)
+      const artists = current?.artists?.flatMap((artist) =>
+        artist.channel_id && artist.name
+          ? [
+              {
+                id: artist.channel_id,
+                title: artist.name,
+              },
+            ]
+          : [],
+      )
+      const linkedIds = linkedRecordingIds(info, video.id)
+      const album = albumFromTrackInfo(info, video.id)
+      const item = CatalogItemSchema.parse({
+        ...video,
+        title: info.basic_info.title ?? video.title,
+        durationMs:
+          info.basic_info.duration === undefined
+            ? video.durationMs
+            : Math.round(info.basic_info.duration * 1000),
+        musicVideoType:
+          musicVideoType(current?.endpoint) ??
+          (info.current_video_endpoint?.payload.videoId === video.id
+            ? musicVideoType(info.current_video_endpoint)
+            : undefined) ??
+          video.musicVideoType,
+        artists: artists?.length ? artists : video.artists,
+        subtitle:
+          artists?.map((artist) => artist.title).join(', ') ||
+          video.subtitle ||
+          info.basic_info.author,
+        equivalentSongIds: [
+          ...new Set([
+            ...(video.equivalentSongIds ?? []),
+            ...linkedIds,
+          ]),
+        ],
+        album: album
+          ? {
+              id: album.id,
+              title: album.title,
+            }
+          : video.album,
+      })
+      const hasArtistChannel =
+        current?.artists?.some(
+          (artist) =>
+            artist.endpoint?.payload?.browseEndpointContextSupportedConfigs
+              ?.browseEndpointContextMusicConfig?.pageType === 'MUSIC_PAGE_TYPE_ARTIST',
+        ) ?? false
+      return hasVideoSongCredits(item, hasArtistChannel) && !hasAudioVersion(item, songs)
+        ? item
+        : null
+    })
+    // Bound concurrent provider lookups across search terms. Canceled checks are
+    // skipped as soon as they reach a slot.
+    videoVerificationSlots[slot] = operation.then(
+      () => undefined,
+      () => undefined,
+    )
+    return operation
   }
 
   static async detail(item: CatalogItem, signal?: AbortSignal): Promise<CatalogDetail> {
