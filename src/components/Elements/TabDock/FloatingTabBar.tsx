@@ -22,7 +22,6 @@ import { usePlayerStore } from '@/store/player'
 import {
   DOCK_GAP,
   DOCK_HEIGHT,
-  DockProvider,
   getDockBottomOffset,
   PLAYER_HEIGHT,
   TAB_HEIGHT,
@@ -94,11 +93,7 @@ export function CollectionDock({ onNavigate }: { onNavigate?: (href: Href) => vo
     return true
   }
 
-  return (
-    <DockProvider>
-      <FloatingDock activeName={activeName} onSelectTab={selectTab} insets={insets} />
-    </DockProvider>
-  )
+  return <FloatingDock activeName={activeName} onSelectTab={selectTab} insets={insets} />
 }
 
 function FloatingDock({

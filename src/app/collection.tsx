@@ -66,8 +66,10 @@ import {
 } from '@/components/Elements/ReorderableTrackList'
 import {
   DOCK_HEIGHT,
+  DockProvider,
   getDockBottomOffset,
   TAB_HEIGHT,
+  useTabDock,
 } from '@/components/Elements/TabDock/DockContext'
 import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -116,6 +118,14 @@ type CollectionParams = {
 }
 
 export default function CollectionScreen() {
+  return (
+    <DockProvider>
+      <CollectionScreenContent />
+    </DockProvider>
+  )
+}
+
+function CollectionScreenContent() {
   const params = useLocalSearchParams<CollectionParams>()
   if (params.catalogItem) {
     const parsed = (() => {
@@ -410,6 +420,16 @@ function CollectionContent({
   const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
   const layout =
     artistDetail || editingPlaylist ? 'list' : artistSongs ? artistSongLayout : preferredLayout
+  const { compact: dockCompact } = useTabDock()
+  useFocusEffect(
+    useCallback(() => {
+      if (layout !== 'list' || editingPlaylist) dockCompact.value = 0
+    }, [
+      dockCompact,
+      layout,
+      editingPlaylist,
+    ]),
+  )
   const artistId = artist?.id
 
   useFocusEffect(

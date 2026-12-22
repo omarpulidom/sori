@@ -1,9 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
-import {
-  LegendList,
-  type LegendListProps,
-  type LegendListRenderItemProps,
-} from '@legendapp/list/react-native'
+import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native'
+import type { AnimatedLegendListProps } from '@legendapp/list/reanimated'
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, type ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import {
@@ -11,7 +8,7 @@ import {
   scrollTo,
   useAnimatedReaction,
   useAnimatedRef,
-  useScrollOffset,
+  useSharedValue,
 } from 'react-native-reanimated'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
@@ -302,9 +299,9 @@ export function MusicList({
   const clampScrollStart = collection?.clampScrollStart ?? false
   const collectionScrollOffset = collection?.scrollOffset
   const trackScrollOffset = clampScrollStart || collectionScrollOffset !== undefined
-  const scrollOffset = useScrollOffset(trackScrollOffset ? scrollRef : null)
-  // Legend List forwards the mounted ScrollView, but its ref type names the component.
-  const nativeScrollRef = scrollRef as unknown as LegendListProps<MusicItem>['refScrollView']
+  const scrollOffset = useSharedValue(0)
+  const nativeScrollRef =
+    scrollRef as unknown as AnimatedLegendListProps<MusicItem>['refScrollView']
   useAnimatedReaction(
     () => scrollOffset.value,
     (offset) => {
@@ -337,7 +334,7 @@ export function MusicList({
     : isPlaying
       ? currentTrack?.id
       : undefined
-  const List = collection || onChooseCatalogSong ? LegendList<MusicItem> : TabLegendList<MusicItem>
+  const List = onChooseCatalogSong ? LegendList<MusicItem> : TabLegendList<MusicItem>
   const tracks = useMemo(
     () => items.filter(isTrack),
     [
@@ -464,66 +461,65 @@ export function MusicList({
     ],
   )
 
+  const listProps = {
+    data: items,
+    onEndReached,
+    keyboardShouldPersistTaps: 'handled' as const,
+    keyExtractor,
+    getItemType,
+    getFixedItemSize,
+    experimental_hideItemsUntilMeasured: fontScale > 1,
+    ListEmptyComponent: emptyContent ?? (
+      <Text className='font-inter-regular text-muted text-center p-[20px]'>
+        {emptyMessage ?? (collection ? 'Sin canciones' : 'Sin resultados')}
+      </Text>
+    ),
+    renderItem,
+    extraData: renderItem,
+    estimatedItemSize: albumTrackNumbers
+      ? NUMBERED_TRACK_ROW_HEIGHT
+      : tracks.length === items.length
+        ? TRACK_ROW_HEIGHT
+        : COLLECTION_ROW_HEIGHT,
+    drawDistance: 300,
+    recycleItems,
+    maintainVisibleContentPosition: false,
+  }
+
   return (
     <>
-      <List
-        {...(collection
-          ? {
-              ListHeaderComponent: collection.header,
-              ListHeaderComponentStyle: collection.fullWidthHeader
-                ? {
-                    marginHorizontal: -COLLECTION_LIST_INSET,
-                  }
-                : undefined,
-              ListFooterComponent: collection.footer,
-              contentInsetAdjustmentBehavior: collection.fullWidthHeader ? 'never' : undefined,
-              refScrollView: trackScrollOffset ? nativeScrollRef : undefined,
-              scrollEventThrottle: trackScrollOffset ? 16 : undefined,
-              showsVerticalScrollIndicator: false,
-              contentContainerStyle: {
-                paddingHorizontal: COLLECTION_LIST_INSET,
-                paddingBottom: 16 + (collection.bottomPadding ?? 0),
-              },
-              style: {
-                flex: 1,
-              },
-            }
-          : {
-              fadeEdges: true,
-              topFadeHeight,
-              ListHeaderComponent: header,
-              ListFooterComponent: footer,
-              contentContainerStyle: {
-                paddingHorizontal: 22,
-              },
-            })}
-        data={items}
-        onEndReached={onEndReached}
-        keyboardShouldPersistTaps='handled'
-        keyExtractor={keyExtractor}
-        getItemType={getItemType}
-        getFixedItemSize={getFixedItemSize}
-        experimental_hideItemsUntilMeasured={fontScale > 1}
-        ListEmptyComponent={
-          emptyContent ?? (
-            <Text className='font-inter-regular text-muted text-center p-[20px]'>
-              {emptyMessage ?? (collection ? 'Sin canciones' : 'Sin resultados')}
-            </Text>
-          )
-        }
-        renderItem={renderItem}
-        extraData={renderItem}
-        estimatedItemSize={
-          albumTrackNumbers
-            ? NUMBERED_TRACK_ROW_HEIGHT
-            : tracks.length === items.length
-              ? TRACK_ROW_HEIGHT
-              : COLLECTION_ROW_HEIGHT
-        }
-        drawDistance={300}
-        recycleItems={recycleItems}
-        maintainVisibleContentPosition={false}
-      />
+      {collection ? (
+        <TabLegendList
+          {...listProps}
+          ListHeaderComponent={collection.header}
+          ListHeaderComponentStyle={
+            collection.fullWidthHeader
+              ? {
+                  marginHorizontal: -COLLECTION_LIST_INSET,
+                }
+              : undefined
+          }
+          ListFooterComponent={collection.footer}
+          contentInsetAdjustmentBehavior={collection.fullWidthHeader ? 'never' : undefined}
+          refScrollView={trackScrollOffset ? nativeScrollRef : undefined}
+          scrollOffset={trackScrollOffset ? scrollOffset : undefined}
+          contentContainerStyle={{
+            paddingHorizontal: COLLECTION_LIST_INSET,
+            paddingBottom: 16 + (collection.bottomPadding ?? 0),
+          }}
+        />
+      ) : (
+        <List
+          {...listProps}
+          fadeEdges
+          topFadeHeight={topFadeHeight}
+          ListHeaderComponent={header}
+          ListFooterComponent={footer}
+          contentContainerStyle={{
+            paddingHorizontal: 22,
+          }}
+        />
+      )}
       <MusicItemMenu
         item={menuItem && !isTrack(menuItem) ? menuItem : undefined}
         kind={menuItem ? itemCollection(menuItem).kind : undefined}

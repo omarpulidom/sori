@@ -1,5 +1,5 @@
-import type { LegendListProps, LegendListRef } from '@legendapp/list/react-native'
-import { AnimatedLegendList } from '@legendapp/list/reanimated'
+import type { LegendListRef } from '@legendapp/list/react-native'
+import { AnimatedLegendList, type AnimatedLegendListProps } from '@legendapp/list/reanimated'
 import { useFocusEffect } from 'expo-router'
 import { createContext, type ReactNode, type Ref, useCallback, useContext, useMemo } from 'react'
 import { View } from 'react-native'
@@ -12,6 +12,7 @@ import {
 import Animated, {
   Easing,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedScrollHandler,
   useDerivedValue,
   useSharedValue,
@@ -189,6 +190,8 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
   const bottomSpacing = 22
   const paddingBottom = bottomInset + DOCK_HEIGHT + DOCK_BOTTOM + bottomSpacing
   return {
+    compact,
+    focused,
     scrollGestures,
     scrollHandler,
     paddingBottom,
@@ -279,15 +282,19 @@ export function TabLegendList<Item>({
   fadeEdges = false,
   ListHeaderComponent,
   topFadeHeight = SCROLL_FADE_HEIGHT,
+  scrollOffset,
   ...props
 }: Pick<
-  LegendListProps<Item>,
+  AnimatedLegendListProps<Item>,
   | 'keyExtractor'
   | 'contentContainerStyle'
   | 'style'
   | 'ListEmptyComponent'
   | 'ListHeaderComponent'
+  | 'ListHeaderComponentStyle'
   | 'ListFooterComponent'
+  | 'contentInsetAdjustmentBehavior'
+  | 'refScrollView'
   | 'extraData'
   | 'estimatedItemSize'
   | 'getFixedItemSize'
@@ -301,11 +308,67 @@ export function TabLegendList<Item>({
 > & {
   fadeEdges?: boolean
   topFadeHeight?: number
+  scrollOffset?: SharedValue<number>
   ref?: Ref<LegendListRef>
   data: readonly Item[]
-  renderItem: NonNullable<LegendListProps<Item>['renderItem']>
+  renderItem: NonNullable<AnimatedLegendListProps<Item>['renderItem']>
 }) {
-  const { scrollGestures, scrollHandler, paddingBottom } = useDockScrollBehavior(fadeEdges)
+  const { compact, focused, scrollGestures, paddingBottom } = useDockScrollBehavior(fadeEdges)
+  const internalOffset = useSharedValue(0)
+  const offset = scrollOffset ?? internalOffset
+  const sharedValues = useMemo(
+    () => ({
+      scrollOffset: offset,
+    }),
+    [
+      offset,
+    ],
+  )
+  const contentHeight = useSharedValue(0)
+  const viewportHeight = useSharedValue(0)
+  const travel = useSharedValue(0)
+
+  // Legend List attaches this shared value to its native scroll view. It also
+  // works when the recycled list does not forward an animated onScroll event.
+  useAnimatedReaction(
+    () => {
+      const maximum =
+        contentHeight.value > 0 && viewportHeight.value > 0
+          ? Math.max(0, contentHeight.value - viewportHeight.value)
+          : Infinity
+      return {
+        y: Math.max(0, Math.min(offset.value, maximum)),
+        maximum,
+        focused: focused.value,
+      }
+    },
+    (current, previous) => {
+      if (
+        !current.focused ||
+        !previous?.focused ||
+        current.maximum < 24 ||
+        current.maximum !== previous.maximum
+      ) {
+        travel.value = 0
+        return
+      }
+      const delta = current.y - previous.y
+      if (current.y < 8 && delta < 0) {
+        compact.value = 0
+        travel.value = 0
+        return
+      }
+      if (Math.abs(delta) < 0.5) return
+      travel.value = Math.sign(travel.value) === Math.sign(delta) ? travel.value + delta : delta
+      if (travel.value > 24 && current.y > 12) {
+        compact.value = 1
+        travel.value = 0
+      } else if (travel.value < -20) {
+        compact.value = 0
+        travel.value = 0
+      }
+    },
+  )
 
   const content = (
     <GestureDetector gesture={scrollGestures}>
@@ -319,16 +382,22 @@ export function TabLegendList<Item>({
           style,
         ]}
         contentContainerStyle={[
-          contentContainerStyle,
           {
             paddingTop: fadeEdges && !ListHeaderComponent ? topFadeHeight : 0,
             paddingBottom,
           },
+          contentContainerStyle,
         ]}
         showsVerticalScrollIndicator={false}
         alwaysBounceVertical
         keyboardShouldPersistTaps='handled'
-        onScroll={scrollHandler}
+        sharedValues={sharedValues}
+        onLayout={(event) => {
+          viewportHeight.value = event.nativeEvent.layout.height
+        }}
+        onContentSizeChange={(_, height) => {
+          contentHeight.value = height
+        }}
         scrollEventThrottle={16}
       />
     </GestureDetector>

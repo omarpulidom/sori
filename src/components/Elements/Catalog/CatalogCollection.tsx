@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons'
-import { AnimatedLegendList } from '@legendapp/list/reanimated'
 import { router } from 'expo-router'
 import { useMemo } from 'react'
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
-import { useAnimatedScrollHandler } from 'react-native-reanimated'
+import { useAnimatedReaction, useSharedValue } from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
@@ -14,7 +13,11 @@ import {
   useCollectionHeroMotion,
 } from '@/components/Elements/CollectionHero/CollectionHero'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
-import { DOCK_HEIGHT, getDockBottomOffset } from '@/components/Elements/TabDock/DockContext'
+import {
+  DOCK_HEIGHT,
+  getDockBottomOffset,
+  TabLegendList,
+} from '@/components/Elements/TabDock/DockContext'
 import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { usePlaylistStore } from '@/store/playlists'
@@ -52,11 +55,13 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
     topInset: insets.top,
   })
   const scrollOffset = motion.scrollOffset
-  const scrollHandler = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      scrollOffset.value = Math.max(0, event.contentOffset.y)
+  const nativeScrollOffset = useSharedValue(0)
+  useAnimatedReaction(
+    () => nativeScrollOffset.value,
+    (offset) => {
+      scrollOffset.value = Math.max(0, offset)
     },
-  })
+  )
   const saveCatalogPlaylist = usePlaylistStore((state) => state.saveCatalogPlaylist)
   const localId = `youtube-music:playlist:${item.id}`
   const saved = usePlaylistStore((state) =>
@@ -106,7 +111,7 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
       ]}
     >
       <View className='flex-1 relative'>
-        <AnimatedLegendList
+        <TabLegendList
           data={items}
           estimatedItemSize={72}
           recycleItems
@@ -118,10 +123,8 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
               : 'item'
           }
           keyExtractor={(entry, index) => `${entry.kind}:${entry.id}:${index}`}
-          showsVerticalScrollIndicator={false}
           contentInsetAdjustmentBehavior='never'
-          onScroll={scrollHandler}
-          scrollEventThrottle={16}
+          scrollOffset={nativeScrollOffset}
           ListHeaderComponent={
             <CollectionHero
               title={display.title}
