@@ -17,8 +17,7 @@ import {
   type Collection,
   useCollectionArtwork,
 } from '@/components/Elements/CollectionTransition/CollectionTransition'
-import { DownloadUnavailable } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
-import { OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { DownloadTrackControl } from '@/components/Elements/Downloads/DownloadControls'
 import {
   type TrackMenuSource,
   TrackOptionsMenu,
@@ -28,6 +27,7 @@ import {
   TRACK_ROW_CLASS,
   TRACK_ROW_HEIGHT,
   TRACK_ROW_INSET,
+  TrackFavoriteButton,
   TrackRowDetails,
 } from '@/components/Elements/TrackRowDetails'
 import { getAlbumTracks, type PlayerTrack } from '@/lib/musicData'
@@ -50,14 +50,6 @@ const NUMBERED_TRACK_ROW_HEIGHT = 55
 const trackActionColor = '#858d9a'
 // The add glyph is narrower than the heart at the same font size.
 const trackAddIconSize = 30
-const heartOutlineStyle = {
-  textShadowColor: trackActionColor,
-  textShadowOffset: {
-    width: 0,
-    height: 0,
-  },
-  textShadowRadius: 0.55,
-}
 
 function isTrack(item: MusicItem): item is PlayerTrack {
   return 'albumId' in item
@@ -89,7 +81,6 @@ const MusicRow = memo(function MusicRow({
   playing,
   onSelect,
   onOptions,
-  onDownload,
   artworkRef,
   isArtworkHidden,
   added,
@@ -104,7 +95,6 @@ const MusicRow = memo(function MusicRow({
   artworkRef: ReturnType<typeof useCollectionArtwork>['artworkRef']
   isArtworkHidden: ReturnType<typeof useCollectionArtwork>['isArtworkHidden']
   onOptions: (selection: { item: MusicItem; index: number }) => void
-  onDownload: () => void
 }) {
   const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
@@ -203,39 +193,24 @@ const MusicRow = memo(function MusicRow({
         <View className='flex-row items-center gap-[2px]'>
           {!isAlbum && (
             <>
-              {!downloaded && (
-                <Pressable
-                  className='w-[36px] h-[44px] items-center justify-center'
-                  accessibilityRole='button'
-                  accessibilityLabel={`${inLibrary ? 'Descargar' : 'Agregar a biblioteca'} ${item.title}`}
-                  onPress={() => {
-                    if (inLibrary) onDownload()
-                    else setMembership(item.id, true, item.catalogItem)
-                  }}
-                >
-                  <Ionicons
-                    name={inLibrary ? 'arrow-down' : 'add'}
-                    size={inLibrary ? 23 : trackAddIconSize}
-                    color={trackActionColor}
-                  />
-                </Pressable>
-              )}
-              <Pressable
-                className='w-[36px] h-[44px] items-center justify-center'
-                accessibilityRole='button'
-                accessibilityLabel={`${favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'} ${item.title}`}
-                accessibilityState={{
-                  selected: favorite,
-                }}
+              {!downloaded &&
+                (inLibrary ? (
+                  <DownloadTrackControl track={item} color={trackActionColor} />
+                ) : (
+                  <Pressable
+                    className='w-[36px] h-[44px] items-center justify-center'
+                    accessibilityRole='button'
+                    accessibilityLabel={`Agregar a biblioteca ${item.title}`}
+                    onPress={() => setMembership(item.id, true, item.catalogItem)}
+                  >
+                    <Ionicons name='add' size={trackAddIconSize} color={trackActionColor} />
+                  </Pressable>
+                ))}
+              <TrackFavoriteButton
+                title={item.title}
+                favorite={favorite}
                 onPress={() => toggleFavorite(item.id, item.catalogItem)}
-              >
-                <Ionicons
-                  name={favorite ? 'heart' : 'heart-outline'}
-                  size={24}
-                  color={favorite ? Colors.muted : trackActionColor}
-                  style={favorite ? undefined : heartOutlineStyle}
-                />
-              </Pressable>
+              />
             </>
           )}
           <Pressable
@@ -314,8 +289,6 @@ export function MusicList({
     item: MusicItem
     index: number
   } | null>(null)
-  const [downloadVisible, setDownloadVisible] = useState(false)
-  const openDownload = useCallback(() => setDownloadVisible(true), [])
   const menuItem =
     menuSelection && items[menuSelection.index] === menuSelection.item
       ? menuSelection.item
@@ -443,7 +416,6 @@ export function MusicList({
         playing={playingTrackId === item.id}
         onSelect={selectItem}
         onOptions={setMenuSelection}
-        onDownload={openDownload}
         artworkRef={artworkRef}
         isArtworkHidden={isArtworkHidden}
       />
@@ -453,7 +425,6 @@ export function MusicList({
       getFixedItemSize,
       playingTrackId,
       selectItem,
-      openDownload,
       artworkRef,
       isArtworkHidden,
       onChooseCatalogSong,
@@ -550,9 +521,6 @@ export function MusicList({
         showAddToLibrary={false}
         onClose={() => setMenuSelection(null)}
       />
-      <OptionsMenu visible={downloadVisible} onClose={() => setDownloadVisible(false)}>
-        <DownloadUnavailable onClose={() => setDownloadVisible(false)} />
-      </OptionsMenu>
     </>
   )
 }

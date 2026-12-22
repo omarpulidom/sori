@@ -39,6 +39,7 @@ function TrackOptions({
   onNavigate?: (collection: Collection) => void
 }) {
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const requestDownload = useTrackDownloads((state) => state.request)
   const {
     inLibrary,
     favorite,
@@ -160,6 +161,18 @@ function TrackOptions({
           onPress={() => {
             onClose()
             removeTrack(playlistId, track.id)
+          }}
+        />
+      )}
+      {!downloaded && inLibrary && (
+        <MenuAction
+          icon='arrow-down'
+          label='Descargar'
+          onPress={() => {
+            requestDownload([
+              track,
+            ])
+            onClose()
           }}
         />
       )}

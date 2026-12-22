@@ -2,7 +2,11 @@ import { View } from 'react-native'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import type { PlayerTrack } from '@/lib/musicData'
 import { useAlbumLibrary } from '@/store/albumLibrary'
-import { CollectionQueueActions, RemoveDownloadAction } from './CollectionMenuActions'
+import {
+  CollectionDownloadAction,
+  CollectionQueueActions,
+  RemoveDownloadAction,
+} from './CollectionMenuActions'
 import { MenuAction, MenuDivider } from './OptionsMenu'
 
 export function AlbumOptions({
@@ -76,6 +80,7 @@ export function AlbumOptions({
       {inLibrary && (
         <>
           <MenuDivider />
+          <CollectionDownloadAction kind='album' id={albumId} tracks={tracks} onClose={onClose} />
           <RemoveDownloadAction kind='album' id={albumId} onClose={onClose} />
           <MenuAction
             destructive

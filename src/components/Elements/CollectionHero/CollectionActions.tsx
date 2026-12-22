@@ -2,6 +2,10 @@ import { Ionicons } from '@expo/vector-icons'
 import type { ComponentProps } from 'react'
 import { Pressable, View } from 'react-native'
 import { Colors } from '@/components/colors'
+import {
+  DownloadProgress,
+  useDownloadSummary,
+} from '@/components/Elements/Downloads/DownloadControls'
 import { GlossyStyles } from '@/components/glossyStyles'
 import type { PlayerTrack } from '@/lib/musicData'
 import { useTrackDownloads } from '@/store/trackDownloads'
@@ -17,6 +21,8 @@ type CollectionAction = {
   disabled?: boolean
   selected?: boolean
   translucent?: boolean
+  downloading?: boolean
+  progress?: number
 }
 
 function HeroActionButton({
@@ -49,11 +55,15 @@ function HeroActionButton({
       accessibilityLabel={label}
       accessibilityState={{
         selected,
+        disabled,
+        busy: action.downloading,
       }}
       disabled={disabled}
       onPress={onPress}
     >
-      {icon === 'add' ? (
+      {action.downloading ? (
+        <DownloadProgress progress={action.progress} color={color} />
+      ) : icon === 'add' ? (
         <View className='w-[22px] h-[22px] items-center justify-center' pointerEvents='none'>
           <View
             style={{
@@ -133,7 +143,7 @@ type SongActionsProps = {
   disabled: boolean
   shuffleActive: boolean
   onShuffle: () => void
-  onDownload: () => void
+  onDownload?: () => void
   onPlay: () => void
 }
 
@@ -149,7 +159,8 @@ export function SongActions({
   const missingTracks = useTracksOutsideLibrary(tracks, downloadedIds)
   const saveTracks = useTrackLibrary((state) => state.saveTracks)
   const inLibrary = missingTracks.length === 0
-  const allDownloaded = tracks.length > 0 && tracks.every((track) => downloadedIds.has(track.id))
+  const summary = useDownloadSummary(tracks)
+  const allDownloaded = summary.complete
   return (
     <CollectionActions
       leading={[
@@ -161,13 +172,15 @@ export function SongActions({
           disabled,
           translucent: true,
         },
-        ...(!allDownloaded
+        ...(onDownload && !allDownloaded
           ? [
               {
                 icon: inLibrary ? ('arrow-down' as const) : ('add' as const),
                 label: inLibrary ? 'Descargar canciones' : 'Agregar canciones a biblioteca',
                 onPress: inLibrary ? onDownload : () => saveTracks(missingTracks),
-                disabled: !tracks.length,
+                disabled: !tracks.length || (summary.pending && summary.allRequested),
+                downloading: summary.pending && summary.allRequested,
+                progress: summary.progress,
                 translucent: true,
               },
             ]

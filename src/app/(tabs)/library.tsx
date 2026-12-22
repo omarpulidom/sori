@@ -14,7 +14,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { SongListActions } from '@/components/Elements/CollectionHero/CollectionActions'
-import { DownloadUnavailable } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
+import { DownloadList } from '@/components/Elements/Downloads/DownloadControls'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
@@ -30,6 +30,7 @@ import {
   getPlaylistTracks,
   readAlbumItem,
   readArtistItem,
+  readTrackItem,
 } from '@/lib/musicData'
 import { type SortSection, sortMusic, sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
@@ -94,7 +95,7 @@ const SECTION_CONTROLS: Record<Section, SectionControls> = {
   },
   downloads: {
     action: 'search',
-    options: true,
+    sort: 'songs',
   },
   all: {
     action: 'search',
@@ -155,7 +156,7 @@ export default function LibraryScreen() {
     wheelRequested,
     wheelVisible,
   ])
-  const [menu, setMenu] = useState<'options' | 'download' | null>(null)
+  const [menu, setMenu] = useState<'options' | null>(null)
   const librarySorts = useViewPreferences((state) => state.librarySorts)
   const setLibrarySort = useViewPreferences((state) => state.setLibrarySort)
   const controls = SECTION_CONTROLS[section]
@@ -174,6 +175,19 @@ export default function LibraryScreen() {
   const trackAddedAt = useTrackLibrary((state) => state.addedAtById)
   const trackFavorites = useTrackLibrary((state) => state.favoriteIds)
   const downloadedTrackIds = useTrackDownloads((state) => state.trackIds)
+  const downloadRecords = useTrackDownloads((state) => state.records)
+  const requestDownloads = useTrackDownloads((state) => state.request)
+  const pendingDownloads = useMemo(
+    () =>
+      downloadRecords.filter((record) => {
+        const item = readTrackItem(record.trackId)
+        return record.status !== 'ready' && matchesLibrarySearch(query, item?.title, item?.subtitle)
+      }),
+    [
+      downloadRecords,
+      query,
+    ],
+  )
   const allPlaylists = useMemo(
     () =>
       sortMusic(
@@ -360,6 +374,25 @@ export default function LibraryScreen() {
       sortedSongs,
     ],
   )
+  const readyDownloads = useMemo(
+    () => sortedSongs.filter((track) => downloadedTrackIds.has(track.id)),
+    [
+      sortedSongs,
+      downloadedTrackIds,
+    ],
+  )
+  const downloadShuffleActive = usePlayerStore(
+    (state) =>
+      section === 'downloads' &&
+      state.shuffleOrder !== null &&
+      state.queue.length === readyDownloads.length &&
+      readyDownloads.every((track, index) => track.id === state.queue[index].id),
+  )
+  function toggleDownloadShuffle() {
+    const player = usePlayerStore.getState()
+    if (downloadShuffleActive) player.clearShuffle()
+    else player.playShuffled(readyDownloads)
+  }
   const shuffleActive = usePlayerStore(
     (state) =>
       section === 'songs' &&
@@ -587,12 +620,26 @@ export default function LibraryScreen() {
                   disabled={!sortedSongs.length}
                   shuffleActive={shuffleActive}
                   onShuffle={toggleSongShuffle}
-                  onDownload={() => setMenu('download')}
+                  onDownload={() => requestDownloads(sortedSongs, 'songs:library')}
                   onPlay={() => usePlayerStore.getState().playQueue(sortedSongs)}
                 />
               }
             />
           )
+        ) : section === 'downloads' ? (
+          <DownloadList
+            pending={pendingDownloads}
+            ready={readyDownloads}
+            header={
+              <SongListActions
+                tracks={readyDownloads}
+                disabled={!readyDownloads.length}
+                shuffleActive={downloadShuffleActive}
+                onShuffle={toggleDownloadShuffle}
+                onPlay={() => usePlayerStore.getState().playQueue(readyDownloads)}
+              />
+            }
+          />
         ) : section === 'all' ? (
           <MusicList
             key='all'
@@ -682,20 +729,6 @@ export default function LibraryScreen() {
                   }
                 />
               ))}
-            {section === 'downloads' && (
-              <View className='items-center gap-[12px] pt-[60px] px-[20px]'>
-                <View
-                  className='w-[70px] h-[70px] rounded-full items-center justify-center'
-                  style={GlossyStyles.surface}
-                >
-                  <Ionicons name='arrow-down' size={34} color={Colors.muted} />
-                </View>
-                <Text className='font-inter-semibold text-[18px] text-primary'>Sin descargas</Text>
-                <Text className='font-inter-regular text-[13px] text-muted text-center'>
-                  Las canciones descargadas aparecerán aquí.
-                </Text>
-              </View>
-            )}
           </TabScrollView>
         )}
         {songLayout === 'wheel' && (wheelRequested || wheelVisible) && (
@@ -711,7 +744,7 @@ export default function LibraryScreen() {
             <TabTrackWheel
               tracks={sortedSongs}
               active={wheelVisible}
-              onDownload={() => setMenu('download')}
+              onDownload={() => requestDownloads(sortedSongs, 'songs:library')}
             />
           </View>
         )}
@@ -758,9 +791,6 @@ export default function LibraryScreen() {
             />
           </>
         )}
-      </OptionsMenu>
-      <OptionsMenu visible={menu === 'download'} onClose={closeOptions}>
-        <DownloadUnavailable onClose={closeOptions} />
       </OptionsMenu>
     </SafeAreaView>
   )

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
-import { Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
-import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import { Artwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import type { PlayerTrack } from '@/lib/musicData'
 
 export const TRACK_ROW_HEIGHT = 62
@@ -12,13 +12,14 @@ export const QUEUE_ROW_HEIGHT = 64
 export const QUEUE_SECONDARY_COLOR = 'rgba(255, 255, 255, 0.76)'
 
 export function TrackRowDetails({ track, dark = false }: { track?: PlayerTrack; dark?: boolean }) {
+  const trackArtwork = useTrackArtwork(track)
   const size = dark ? 44 : 36
   const secondary = dark ? QUEUE_SECONDARY_COLOR : Colors.muted
   return (
     <>
       {track ? (
         <Artwork
-          source={track.artwork}
+          source={trackArtwork}
           size={size}
           className='rounded-[6px]'
           style={{
@@ -58,5 +59,46 @@ export function TrackRowDetails({ track, dark = false }: { track?: PlayerTrack; 
         </Text>
       </View>
     </>
+  )
+}
+
+export function TrackFavoriteButton({
+  title,
+  favorite,
+  onPress,
+}: {
+  title: string
+  favorite: boolean
+  onPress: () => void
+}) {
+  const color = '#858d9a'
+  return (
+    <Pressable
+      className='w-[36px] h-[44px] items-center justify-center'
+      accessibilityRole='button'
+      accessibilityLabel={`${favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'} ${title}`}
+      accessibilityState={{
+        selected: favorite,
+      }}
+      onPress={onPress}
+    >
+      <Ionicons
+        name={favorite ? 'heart' : 'heart-outline'}
+        size={24}
+        color={favorite ? Colors.muted : color}
+        style={
+          favorite
+            ? undefined
+            : {
+                textShadowColor: color,
+                textShadowOffset: {
+                  width: 0,
+                  height: 0,
+                },
+                textShadowRadius: 0.55,
+              }
+        }
+      />
+    </Pressable>
   )
 }

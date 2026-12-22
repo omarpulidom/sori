@@ -1,23 +1,10 @@
-import { Directory, Paths } from 'expo-file-system'
-import { Alert, ScrollView, Text, View } from 'react-native'
+import { ScrollView, Text } from 'react-native'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
-import { useTrackDownloads } from '@/store/trackDownloads'
+import { findDownload, useTrackDownloads } from '@/store/trackDownloads'
 import { MenuAction, MenuDivider } from './OptionsMenu'
-
-export function DownloadUnavailable({ onClose }: { onClose: () => void }) {
-  return (
-    <View className='p-[12px] gap-[12px]'>
-      <Text className='font-inter-semibold text-[16px] text-primary'>Descargas</Text>
-      <Text className='font-inter-regular text-[13px] text-muted'>
-        Las descargas para escuchar sin conexión estarán disponibles próximamente.
-      </Text>
-      <MenuAction icon='checkmark' label='Listo' onPress={onClose} />
-    </View>
-  )
-}
 
 export function CollectionQueueActions({
   tracks,
@@ -55,6 +42,41 @@ export function CollectionQueueActions({
   )
 }
 
+export function CollectionDownloadAction({
+  kind,
+  id,
+  tracks,
+  onClose,
+}: {
+  kind: 'album' | 'playlist'
+  id: string
+  tracks: PlayerTrack[]
+  onClose: () => void
+}) {
+  const scope = `${kind}:${id}`
+  const records = useTrackDownloads((state) => state.records)
+  const request = useTrackDownloads((state) => state.request)
+  const requested =
+    tracks.length > 0 &&
+    tracks.every((track) => {
+      const record = findDownload(records, track.id, track.catalogItem)
+      return (
+        record?.scopes.includes(scope) && record.status !== 'failed' && record.status !== 'waiting'
+      )
+    })
+  if (requested || !tracks.length) return null
+  return (
+    <MenuAction
+      icon='arrow-down'
+      label={kind === 'album' ? 'Descargar álbum' : 'Descargar playlist'}
+      onPress={() => {
+        request(tracks, scope)
+        onClose()
+      }}
+    />
+  )
+}
+
 export function RemoveDownloadAction({
   kind,
   id,
@@ -66,8 +88,13 @@ export function RemoveDownloadAction({
   onClose: () => void
   dividerBefore?: boolean
 }) {
-  const download = new Directory(Paths.document, `${kind}-downloads`, id)
-  if (!download.exists || !download.list().length) return null
+  const record = useTrackDownloads((state) =>
+    kind === 'track'
+      ? findDownload(state.records, id)
+      : state.records.find((entry) => entry.scopes.includes(`${kind}:${id}`)),
+  )
+  const remove = useTrackDownloads((state) => state.remove)
+  if (!record) return null
 
   return (
     <>
@@ -75,15 +102,10 @@ export function RemoveDownloadAction({
       <MenuAction
         destructive
         icon='cloud-download-outline'
-        label='Eliminar descarga'
+        label={record.status === 'ready' ? 'Eliminar descarga' : 'Cancelar descarga'}
         onPress={() => {
-          try {
-            if (download.exists) download.delete()
-            if (kind === 'track') useTrackDownloads.getState().refresh()
-            onClose()
-          } catch {
-            Alert.alert('No se pudo eliminar la descarga', 'Inténtalo de nuevo.')
-          }
+          remove(kind, id)
+          onClose()
         }}
       />
     </>

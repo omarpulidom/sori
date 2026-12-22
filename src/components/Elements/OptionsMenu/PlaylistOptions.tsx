@@ -2,7 +2,11 @@ import type { PlayerTrack } from '@/lib/musicData'
 import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
 import type { SortCriterion, SortPreference } from '@/lib/musicSorting'
 import { usePlaylistStore } from '@/store/playlists'
-import { CollectionQueueActions, RemoveDownloadAction } from './CollectionMenuActions'
+import {
+  CollectionDownloadAction,
+  CollectionQueueActions,
+  RemoveDownloadAction,
+} from './CollectionMenuActions'
 import { MenuAction, MenuDivider } from './OptionsMenu'
 import { SortOptions } from './SortOptions'
 
@@ -53,6 +57,12 @@ export function PlaylistOptions({
       {inLibrary && (
         <>
           <MenuDivider />
+          <CollectionDownloadAction
+            kind='playlist'
+            id={playlist.id}
+            tracks={tracks}
+            onClose={onClose}
+          />
           <RemoveDownloadAction kind='playlist' id={playlist.id} onClose={onClose} />
           <MenuAction
             destructive

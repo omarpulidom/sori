@@ -50,11 +50,9 @@ import {
   useCollectionHeroMotion,
 } from '@/components/Elements/CollectionHero/CollectionHero'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
+import { useDownloadSummary } from '@/components/Elements/Downloads/DownloadControls'
 import { AlbumOptions } from '@/components/Elements/OptionsMenu/AlbumOptions'
-import {
-  AddToPlaylistOptions,
-  DownloadUnavailable,
-} from '@/components/Elements/OptionsMenu/CollectionMenuActions'
+import { AddToPlaylistOptions } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
 import { MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { PlaylistOptions } from '@/components/Elements/OptionsMenu/PlaylistOptions'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
@@ -393,7 +391,7 @@ function CollectionContent({
   const { width, height } = useWindowDimensions()
   const safeWidth = width - insets.left - insets.right
   const menuTop = insets.top + 58
-  const [menu, setMenu] = useState<'options' | 'download' | 'addToPlaylist' | null>(null)
+  const [menu, setMenu] = useState<'options' | 'addToPlaylist' | null>(null)
   const [playlistEdit, setPlaylistEdit] = useState<{
     id: string
     title: string
@@ -407,7 +405,7 @@ function CollectionContent({
   )
   const addAlbum = useAlbumLibrary((state) => state.addAlbum)
   const playlistInLibrary = !!localPlaylist && !localPlaylist.removedFromLibrary
-  const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const requestDownloads = useTrackDownloads((state) => state.request)
   const albumFavorite = useAlbumLibrary((state) => !!album && state.favoriteIds.includes(album.id))
   const toggleAlbumFavorite = useAlbumLibrary((state) => state.toggleFavorite)
   const artistFavorite = useArtistLibrary(
@@ -1000,7 +998,7 @@ function CollectionContent({
     disabled: !hasPlayableTracks,
     shuffleActive,
     onShuffle: toggleShuffle,
-    onDownload: () => setMenu('download'),
+    onDownload: () => requestDownloads(tracks, `songs:${artist?.id ?? id}`),
     onPlay: playAll,
   }
 
@@ -1011,8 +1009,8 @@ function CollectionContent({
     onPress: addPlaylistMusic,
   }
   const collectionInLibrary = album ? albumInLibrary : playlistInLibrary
-  const collectionDownloaded =
-    baseTracks.length > 0 && baseTracks.every((track) => downloadedIds.has(track.id))
+  const downloadSummary = useDownloadSummary(baseTracks)
+  const collectionDownloaded = downloadSummary.complete
   const canSaveCollection = album ? hasTracks : !!localPlaylist || !!remoteReady
   function saveCollection() {
     if (album) {
@@ -1086,8 +1084,18 @@ function CollectionContent({
                   : album
                     ? 'Agregar álbum a biblioteca'
                     : 'Agregar playlist a biblioteca',
-                disabled: collectionInLibrary ? !hasTracks : !canSaveCollection,
-                onPress: collectionInLibrary ? () => setMenu('download') : saveCollection,
+                disabled: collectionInLibrary
+                  ? !hasTracks || (downloadSummary.pending && downloadSummary.allRequested)
+                  : !canSaveCollection,
+                downloading: downloadSummary.pending && downloadSummary.allRequested,
+                progress: downloadSummary.progress,
+                onPress: collectionInLibrary
+                  ? () =>
+                      requestDownloads(
+                        baseTracks,
+                        album ? `album:${album.id}` : `playlist:${playlist?.id}`,
+                      )
+                  : saveCollection,
               },
             ]
           : []),
@@ -1590,8 +1598,6 @@ function CollectionContent({
             onBack={() => setMenu('options')}
             onClose={() => setMenu(null)}
           />
-        ) : menu === 'download' ? (
-          <DownloadUnavailable onClose={() => setMenu(null)} />
         ) : null}
       </OptionsMenu>
     </View>
