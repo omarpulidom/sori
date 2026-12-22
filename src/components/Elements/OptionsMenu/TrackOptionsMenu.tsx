@@ -1,5 +1,5 @@
 import { router } from 'expo-router'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Platform, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
@@ -204,6 +204,7 @@ export function TrackOptionsMenu({
   showAddToLibrary = true,
   onClose,
   onNavigate,
+  additionalActions,
 }: {
   track?: PlayerTrack
   source?: TrackMenuSource
@@ -211,6 +212,7 @@ export function TrackOptionsMenu({
   showAddToLibrary?: boolean
   onClose: () => void
   onNavigate?: (collection: Collection) => void
+  additionalActions?: ReactNode
 }) {
   const [choosingPlaylist, setChoosingPlaylist] = useState(false)
   const { height } = useWindowDimensions()
@@ -284,6 +286,7 @@ export function TrackOptionsMenu({
               onClose={onClose}
               onNavigate={onNavigate}
             />
+            {additionalActions}
           </ScrollView>
         ))}
     </OptionsMenu>

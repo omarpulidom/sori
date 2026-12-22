@@ -18,6 +18,7 @@ import {
   useCollectionArtwork,
 } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { DownloadTrackControl } from '@/components/Elements/Downloads/DownloadControls'
+import { MenuAction, MenuDivider } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import {
   type TrackMenuSource,
   TrackOptionsMenu,
@@ -223,6 +224,7 @@ export function MusicList({
   emptyMessage,
   emptyContent,
   onItemSelect,
+  onRemoveRecentSearch,
   onEndReached,
   topFadeHeight,
   onChooseCatalogSong,
@@ -235,6 +237,7 @@ export function MusicList({
   emptyMessage?: string
   emptyContent?: ReactElement
   onItemSelect?: (item: MusicItem) => void
+  onRemoveRecentSearch?: (item: CatalogItem) => void
   onEndReached?: () => void
   topFadeHeight?: number
   onChooseCatalogSong?: (item: CatalogItem) => void
@@ -276,6 +279,22 @@ export function MusicList({
     menuSelection && items[menuSelection.index] === menuSelection.item
       ? menuSelection.item
       : undefined
+  const recentSearchItem = menuItem?.catalogItem
+  const recentSearchAction =
+    onRemoveRecentSearch && recentSearchItem ? (
+      <>
+        <MenuDivider />
+        <MenuAction
+          destructive
+          icon='trash-outline'
+          label='Eliminar de búsquedas recientes'
+          onPress={() => {
+            setMenuSelection(null)
+            onRemoveRecentSearch(recentSearchItem)
+          }}
+        />
+      </>
+    ) : undefined
   useEffect(() => {
     if (menuSelection && !menuItem) setMenuSelection(null)
   }, [
@@ -470,6 +489,7 @@ export function MusicList({
         />
       )}
       <MusicItemMenu
+        additionalActions={recentSearchAction}
         item={menuItem && !isTrack(menuItem) ? menuItem : undefined}
         kind={menuItem ? itemCollection(menuItem).kind : undefined}
         actionLabel={
@@ -493,6 +513,7 @@ export function MusicList({
         }}
       />
       <TrackOptionsMenu
+        additionalActions={recentSearchAction}
         track={menuItem && isTrack(menuItem) ? menuItem : undefined}
         source={collection?.trackMenuSource}
         showFavorite={false}

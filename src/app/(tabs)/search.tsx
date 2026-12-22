@@ -200,6 +200,7 @@ const SearchResults = memo(function SearchResults({
   const clearRecent = useSearchHistory((state) => state.clear)
   const catalogRecent = useSearchHistory((state) => state.catalogRecent)
   const rememberCatalog = useSearchHistory((state) => state.rememberCatalog)
+  const removeRecent = useSearchHistory((state) => state.removeCatalog)
   const waiting = term !== debounced
   const searchTerm = waiting ? '' : debounced
   const {
@@ -289,6 +290,7 @@ const SearchResults = memo(function SearchResults({
       }
       onEndReached={term && !waiting && (canLoadMore || canLoadMoreVideos) ? loadMore : undefined}
       onItemSelect={term ? rememberItem : undefined}
+      onRemoveRecentSearch={term ? undefined : removeRecent}
       footer={
         !term && recentItems.length > 0 ? (
           <Pressable

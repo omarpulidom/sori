@@ -6,6 +6,7 @@ import { withMusicPersistence } from '@/lib/musicDb/persistence'
 
 type SearchHistory = SearchHistoryData & {
   rememberCatalog: (entry: CatalogItem) => void
+  removeCatalog: (entry: Pick<CatalogItem, 'id' | 'kind'>) => void
   clear: () => void
 }
 
@@ -21,6 +22,12 @@ export const useSearchHistory = create<SearchHistory>()(
               (item) => item.id !== entry.id || item.kind !== entry.kind,
             ),
           ].slice(0, 12),
+        })),
+      removeCatalog: (entry) =>
+        set((state) => ({
+          catalogRecent: state.catalogRecent.filter(
+            (item) => item.id !== entry.id || item.kind !== entry.kind,
+          ),
         })),
       clear: () =>
         set({

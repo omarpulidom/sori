@@ -1,5 +1,5 @@
-import { Ionicons } from '@expo/vector-icons'
-import type { ComponentProps } from 'react'
+import type { Ionicons } from '@expo/vector-icons'
+import type { ComponentProps, ReactNode } from 'react'
 import { Text } from 'react-native'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
@@ -58,6 +58,7 @@ export function MusicItemMenu({
   icon,
   onSelect,
   onClose,
+  additionalActions,
 }: {
   item?: {
     id: string
@@ -70,6 +71,7 @@ export function MusicItemMenu({
   icon: ComponentProps<typeof Ionicons>['name']
   onSelect: () => void
   onClose: () => void
+  additionalActions?: ReactNode
 }) {
   return (
     <OptionsMenu visible={item !== undefined} onClose={onClose}>
@@ -89,6 +91,7 @@ export function MusicItemMenu({
           </Text>
           <MenuAction icon={icon} label={actionLabel} onPress={onSelect} />
           <CollectionLibraryActions item={item} kind={kind} />
+          {additionalActions}
         </>
       )}
     </OptionsMenu>

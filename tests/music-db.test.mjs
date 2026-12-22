@@ -446,7 +446,7 @@ test('Zustand publishes changes only after the database write succeeds', () => {
   expect(store.getState().count).toBe(2)
 })
 
-test('production library and playlist actions retain dates, edits and manual order after restart', async () => {
+test('production library, playlist and search history actions persist after restart', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'sori-store-restart-'))
   temporaryDirs.push(directory)
   const filename = join(directory, 'music.db')
@@ -458,6 +458,7 @@ test('production library and playlist actions retain dates, edits and manual ord
   const { useTrackLibrary } = await import('../src/store/trackLibrary')
   const { useAlbumLibrary } = await import('../src/store/albumLibrary')
   const { usePlaylistStore } = await import('../src/store/playlists')
+  const { useSearchHistory } = await import('../src/store/searchHistory')
   const { getLibraryTracks } = await import('../src/lib/musicData')
   const standalone = {
     ...remoteTrack,
@@ -571,6 +572,25 @@ test('production library and playlist actions retain dates, edits and manual ord
     ])
     expect(expected.updatedAt).toBe(6000)
 
+    for (const item of [
+      remoteArtist,
+      remoteTrack,
+      remoteAlbum,
+      remotePlaylist,
+    ]) {
+      useSearchHistory.getState().rememberCatalog(item)
+    }
+    useSearchHistory.getState().removeCatalog(remoteTrack)
+    const remainingSearchIds = [
+      remotePlaylist.id,
+      remoteAlbum.id,
+      remoteArtist.id,
+    ]
+    expect(useSearchHistory.getState().catalogRecent.map((item) => item.id)).toEqual(
+      remainingSearchIds,
+    )
+    expect(repository.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
+
     db.close()
     connections.splice(connections.indexOf(db), 1)
     const reopened = connect(filename)
@@ -585,6 +605,13 @@ test('production library and playlist actions retain dates, edits and manual ord
     const { useAlbumLibrary: restoredAlbums } = await import(
       '../src/store/albumLibrary.ts?reopened'
     )
+    const { useSearchHistory: restoredHistory } = await import(
+      '../src/store/searchHistory.ts?reopened'
+    )
+    expect(restoredHistory.getState().catalogRecent.map((item) => item.id)).toEqual(
+      remainingSearchIds,
+    )
+    expect(activeRepository.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
     expect(restoredPlaylists.getState().playlists[0]).toMatchObject(expected)
     expect(activeRepository.readPlaylistEntries(id).map((entry) => entry.id)).toEqual([
       originalEntries[2].id,
