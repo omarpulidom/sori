@@ -45,7 +45,6 @@ export type MusicItem = VinylAlbum | PlayerTrack | MusicListCollection
 
 const COLLECTION_LIST_INSET = TRACK_ROW_INSET
 const COLLECTION_ROW_HEIGHT = 73
-const NUMBERED_TRACK_ROW_HEIGHT = 55
 
 const trackActionColor = '#858d9a'
 // The add glyph is narrower than the heart at the same font size.
@@ -111,9 +110,7 @@ const MusicRow = memo(function MusicRow({
       className={
         isAlbum
           ? 'flex-row items-center gap-[12px] py-[10px] border-b-hairline border-border'
-          : trackNumber !== undefined
-            ? 'flex-row items-center gap-[8px] min-h-[54px] py-[5px] border-b-hairline border-border'
-            : TRACK_ROW_CLASS
+          : TRACK_ROW_CLASS
       }
       style={
         height === undefined
@@ -133,45 +130,30 @@ const MusicRow = memo(function MusicRow({
         accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? 'Ir al artista' : albumCollection.kind === 'playlist' ? 'Ir a la playlist' : 'Ir al álbum') : added !== undefined ? (added ? 'Agregada a la playlist' : 'Agregar a playlist') : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
         onPress={() => onSelect(item, index)}
       >
-        {!isAlbum && trackNumber === undefined ? (
-          <TrackRowDetails track={item} />
+        {!isAlbum ? (
+          <TrackRowDetails track={item} trackNumber={trackNumber} />
         ) : (
           <>
-            {trackNumber !== undefined ? (
-              <Text className='w-[20px] text-center font-inter-regular text-[12px] text-muted'>
-                {trackNumber}
-              </Text>
-            ) : (
-              <Artwork
-                ref={artworkRef(albumCollection)}
-                source={item.artwork}
-                size={52}
-                className={
-                  albumCollection.kind === 'artist'
-                    ? 'w-[52px] h-[52px] rounded-full'
-                    : 'w-[52px] h-[52px] rounded-[5px]'
-                }
-                style={{
-                  opacity: isArtworkHidden(albumCollection) ? 0 : 1,
-                }}
-              />
-            )}
+            <Artwork
+              ref={artworkRef(albumCollection)}
+              source={item.artwork}
+              size={52}
+              className={
+                albumCollection.kind === 'artist'
+                  ? 'w-[52px] h-[52px] rounded-full'
+                  : 'w-[52px] h-[52px] rounded-[5px]'
+              }
+              style={{
+                opacity: isArtworkHidden(albumCollection) ? 0 : 1,
+              }}
+            />
             <View className='flex-1 min-w-0 gap-[4px]'>
-              <Text
-                className={
-                  isAlbum
-                    ? 'font-inter-semibold text-[15px] text-primary'
-                    : 'font-inter-medium text-[14px] text-primary'
-                }
-                numberOfLines={1}
-              >
+              <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
                 {item.title}
               </Text>
-              {trackNumber === undefined && (
-                <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-                  {item.artist}
-                </Text>
-              )}
+              <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
+                {item.artist}
+              </Text>
             </View>
           </>
         )}
@@ -348,7 +330,6 @@ export function MusicList({
       if (fontScale > 1) return undefined
       const type = getItemType(item)
       if (type === 'collection') return COLLECTION_ROW_HEIGHT
-      if (type === 'numbered-track') return NUMBERED_TRACK_ROW_HEIGHT
       return TRACK_ROW_HEIGHT
     },
     [
@@ -448,11 +429,7 @@ export function MusicList({
     ),
     renderItem,
     extraData: renderItem,
-    estimatedItemSize: albumTrackNumbers
-      ? NUMBERED_TRACK_ROW_HEIGHT
-      : tracks.length === items.length
-        ? TRACK_ROW_HEIGHT
-        : COLLECTION_ROW_HEIGHT,
+    estimatedItemSize: tracks.length === items.length ? TRACK_ROW_HEIGHT : COLLECTION_ROW_HEIGHT,
     drawDistance: 300,
     recycleItems,
     maintainVisibleContentPosition: false,

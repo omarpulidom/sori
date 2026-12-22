@@ -11,13 +11,38 @@ export const TRACK_ROW_CLASS =
 export const QUEUE_ROW_HEIGHT = 64
 export const QUEUE_SECONDARY_COLOR = 'rgba(255, 255, 255, 0.76)'
 
-export function TrackRowDetails({ track, dark = false }: { track?: PlayerTrack; dark?: boolean }) {
-  const trackArtwork = useTrackArtwork(track)
+export function TrackRowDetails({
+  track,
+  dark = false,
+  trackNumber,
+}: {
+  track?: PlayerTrack
+  dark?: boolean
+  trackNumber?: number
+}) {
+  const trackArtwork = useTrackArtwork(trackNumber === undefined ? track : undefined)
   const size = dark ? 44 : 36
   const secondary = dark ? QUEUE_SECONDARY_COLOR : Colors.muted
   return (
     <>
-      {track ? (
+      {trackNumber !== undefined ? (
+        <View
+          className='items-center justify-center'
+          style={{
+            width: size,
+            height: size,
+          }}
+        >
+          <Text
+            className='font-inter-regular text-[12px]'
+            style={{
+              color: secondary,
+            }}
+          >
+            {trackNumber}
+          </Text>
+        </View>
+      ) : track ? (
         <Artwork
           source={trackArtwork}
           size={size}
