@@ -86,6 +86,7 @@ export default function RootLayout() {
           }}
         >
           <Stack.Screen name='(tabs)' />
+          <Stack.Screen name='playlist-import' />
           <Stack.Screen
             name='collection'
             dangerouslySingular={(_, params) =>

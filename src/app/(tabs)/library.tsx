@@ -156,7 +156,7 @@ export default function LibraryScreen() {
     wheelRequested,
     wheelVisible,
   ])
-  const [menu, setMenu] = useState<'options' | null>(null)
+  const [menu, setMenu] = useState<'options' | 'create' | null>(null)
   const librarySorts = useViewPreferences((state) => state.librarySorts)
   const setLibrarySort = useViewPreferences((state) => state.setLibrarySort)
   const controls = SECTION_CONTROLS[section]
@@ -502,21 +502,10 @@ export default function LibraryScreen() {
         {controls.action === 'createPlaylist' && (
           <Pressable
             accessibilityRole='button'
-            accessibilityLabel='Nueva playlist'
+            accessibilityLabel='Crear o importar playlist'
             className='w-[40px] h-[40px] rounded-full items-center justify-center'
             style={GlossyStyles.translucentButton}
-            onPress={() =>
-              openPlaylistCreation({
-                onCreated: (id) =>
-                  router.push({
-                    pathname: '/collection',
-                    params: {
-                      kind: 'playlist',
-                      id,
-                    },
-                  }),
-              })
-            }
+            onPress={() => setMenu('create')}
           >
             <Ionicons name='add' size={26} color={Colors.primary} />
           </Pressable>
@@ -808,6 +797,74 @@ export default function LibraryScreen() {
             />
           </>
         )}
+      </OptionsMenu>
+
+      <OptionsMenu visible={menu === 'create'} onClose={closeOptions}>
+        <MenuAction
+          icon='add-circle-outline'
+          label='Nueva playlist'
+          onPress={() => {
+            closeOptions()
+            openPlaylistCreation({
+              onCreated: (id) =>
+                router.push({
+                  pathname: '/collection',
+                  params: {
+                    kind: 'playlist',
+                    id,
+                  },
+                }),
+            })
+          }}
+        />
+        <MenuDivider />
+        <MenuAction
+          icon='link-outline'
+          label='Importar desde Spotify'
+          onPress={() => {
+            closeOptions()
+            router.push({
+              pathname: '/playlist-import',
+              params: {
+                source: 'spotify',
+              },
+            })
+          }}
+        />
+        <MenuAction
+          icon='logo-youtube'
+          label='Importar desde YouTube Music'
+          onPress={() => {
+            closeOptions()
+            router.push({
+              pathname: '/playlist-import',
+              params: {
+                source: 'youtube',
+              },
+            })
+          }}
+        />
+        <MenuAction
+          icon='document-outline'
+          label='Importar archivo'
+          onPress={() => {
+            closeOptions()
+            router.push({
+              pathname: '/playlist-import',
+              params: {
+                source: 'file',
+              },
+            })
+          }}
+        />
+        <MenuAction
+          icon='time-outline'
+          label='Importaciones pendientes'
+          onPress={() => {
+            closeOptions()
+            router.push('/playlist-import')
+          }}
+        />
       </OptionsMenu>
     </SafeAreaView>
   )
