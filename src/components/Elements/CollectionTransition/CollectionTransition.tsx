@@ -28,6 +28,7 @@ export type Collection = {
   kind: 'album' | 'artist' | 'playlist'
   id: string
   catalogItem?: string
+  view?: 'library'
 }
 type Rect = {
   x: number

@@ -336,6 +336,10 @@ export class MusicRepository {
        SELECT artwork_uri FROM tracks JOIN library_tracks ON library_tracks.track_id = tracks.id
        WHERE artwork_uri IS NOT NULL
        UNION
+       SELECT albums.artwork_uri FROM albums JOIN tracks ON tracks.album_id = albums.id
+       JOIN library_tracks ON library_tracks.track_id = tracks.id
+       WHERE albums.artwork_uri IS NOT NULL
+       UNION
        SELECT artwork_uri FROM playlists
        WHERE artwork_uri IS NOT NULL AND COALESCE(removed_from_library, 0) = 0`,
       )

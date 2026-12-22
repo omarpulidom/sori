@@ -19,6 +19,7 @@ export function AlbumRow({ album, gridSize }: { album: VinylAlbum; gridSize?: nu
       collection={{
         kind: 'album',
         id: album.id,
+        view: album.collectionView,
         ...(album.catalogItem
           ? {
               catalogItem: JSON.stringify(album.catalogItem),

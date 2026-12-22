@@ -15,6 +15,7 @@ export function AlbumOptions({
   tracks,
   showFavorite = true,
   showAddToLibrary = true,
+  libraryView = false,
   onChoosePlaylist,
   onClose,
 }: {
@@ -23,6 +24,7 @@ export function AlbumOptions({
   tracks: PlayerTrack[]
   showFavorite?: boolean
   showAddToLibrary?: boolean
+  libraryView?: boolean
   onChoosePlaylist: () => void
   onClose: () => void
 }) {
@@ -77,20 +79,22 @@ export function AlbumOptions({
       />
       <MenuDivider />
       <CollectionQueueActions tracks={tracks} onClose={onClose} />
-      {inLibrary && (
+      {(inLibrary || libraryView) && (
         <>
           <MenuDivider />
           <CollectionDownloadAction kind='album' id={albumId} tracks={tracks} onClose={onClose} />
           <RemoveDownloadAction kind='album' id={albumId} onClose={onClose} />
-          <MenuAction
-            destructive
-            icon='trash-outline'
-            label='Eliminar de la biblioteca'
-            onPress={() => {
-              removeAlbum(albumId)
-              onClose()
-            }}
-          />
+          {inLibrary && (
+            <MenuAction
+              destructive
+              icon='trash-outline'
+              label='Eliminar de la biblioteca'
+              onPress={() => {
+                removeAlbum(albumId)
+                onClose()
+              }}
+            />
+          )}
         </>
       )}
     </>

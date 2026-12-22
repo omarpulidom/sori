@@ -1166,3 +1166,224 @@ test('downloads migrate from version 5 and share an asset between collections', 
   expect(reopened.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
+
+test('saved songs contribute their albums without saving every song in those albums', async () => {
+  const { repository } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const {
+    catalogTrack,
+    getLibraryAlbums,
+    getLibraryRecordingIndex,
+    libraryAlbumTracksFromIndex,
+    recentLibraryAlbums,
+  } = await import('../src/lib/musicData')
+  const another = {
+    ...remoteTrack,
+    id: 'another',
+    title: 'Another song',
+  }
+  const otherAlbum = {
+    ...remoteAlbum,
+    id: 'MPREother',
+    title: 'Other album',
+  }
+  const otherSong = {
+    ...remoteTrack,
+    id: 'other-song',
+    title: 'Other song',
+    album: {
+      id: otherAlbum.id,
+      title: otherAlbum.title,
+    },
+  }
+  repository.rememberAlbum(remoteAlbum, [
+    remoteTrack,
+    another,
+  ])
+  // This song was saved directly from search, without fetching its album.
+  repository.rememberCatalogItem(otherSong)
+  const otherId = 'youtube-music:other-song'
+  const saved = {
+    membershipById: {
+      [remoteTrackId]: true,
+      [otherId]: true,
+    },
+    addedAtById: {
+      [remoteTrackId]: 1000,
+      [otherId]: 2000,
+    },
+    favoriteIds: [],
+  }
+  const albums = getLibraryAlbums({}, saved)
+  expect(albums.map((album) => album.id)).toEqual([
+    remoteAlbum.id,
+    otherAlbum.id,
+  ])
+  expect(recentLibraryAlbums(albums).map((album) => album.id)).toEqual([
+    otherAlbum.id,
+    remoteAlbum.id,
+  ])
+  expect(albums.every((album) => album.collectionView === 'library')).toBe(true)
+  const index = getLibraryRecordingIndex({}, saved)
+  expect(
+    libraryAlbumTracksFromIndex(remoteAlbum.id, {}, index, [
+      catalogTrack(remoteTrack),
+      catalogTrack(another),
+    ]).map((track) => track.id),
+  ).toEqual([
+    remoteTrackId,
+  ])
+  expect(libraryAlbumTracksFromIndex(otherAlbum.id, {}, index).map((track) => track.id)).toEqual([
+    otherId,
+  ])
+
+  const removed = {
+    ...saved,
+    membershipById: {
+      ...saved.membershipById,
+      [remoteTrackId]: false,
+    },
+  }
+  expect(getLibraryAlbums({}, removed).map((album) => album.id)).toEqual([
+    otherAlbum.id,
+  ])
+  const entireAlbum = {
+    [remoteAlbum.id]: 3000,
+  }
+  const fullIndex = getLibraryRecordingIndex(entireAlbum, removed)
+  expect(
+    libraryAlbumTracksFromIndex(remoteAlbum.id, entireAlbum, fullIndex).map((track) => track.id),
+  ).toEqual([
+    'youtube-music:another',
+  ])
+  expect(
+    getLibraryAlbums(entireAlbum, removed).find((album) => album.id === remoteAlbum.id)?.addedAt,
+  ).toBe(3000)
+})
+
+test('library album editions share one recent cover and all saved recordings', async () => {
+  const { repository } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const {
+    catalogTrack,
+    getLibraryAlbums,
+    getLibraryRecordingIndex,
+    libraryAlbumTracksFromIndex,
+    recentLibraryAlbums,
+  } = await import('../src/lib/musicData')
+  const firstAlbum = {
+    ...remoteAlbum,
+    id: 'MPREfirst-edition',
+    title: 'Love And Sex',
+    year: 2014,
+  }
+  const secondAlbum = {
+    ...firstAlbum,
+    id: 'MPREsecond-edition',
+    title: 'Love and Sex',
+  }
+  const differentRelease = {
+    ...firstAlbum,
+    id: 'MPREdifferent-release',
+    year: 2020,
+  }
+  function song(album, id, title) {
+    return {
+      ...remoteTrack,
+      id,
+      title,
+      album: {
+        id: album.id,
+        title: album.title,
+      },
+    }
+  }
+  const candy = song(firstAlbum, 'candy', 'Candy')
+  const choca = song(firstAlbum, 'choca', 'Choca')
+  const fanatica = song(firstAlbum, 'fanatica', 'Fanática Sensual')
+  const unsaved = song(firstAlbum, 'unsaved', 'Unsaved song')
+  const alternateChoca = song(secondAlbum, 'choca-edition', 'Choca')
+  const alternateFanatica = song(secondAlbum, 'fanatica-edition', 'Fanatica Sensual')
+  const differentSong = song(differentRelease, 'different-song', 'Different song')
+  repository.rememberCatalogItems([
+    firstAlbum,
+    secondAlbum,
+    differentRelease,
+    candy,
+    choca,
+    fanatica,
+    unsaved,
+    alternateChoca,
+    alternateFanatica,
+    differentSong,
+  ])
+  const playlists = [
+    {
+      id: 'local:playlist:editions',
+      title: 'Songs',
+      trackIds: [
+        'youtube-music:candy',
+        'youtube-music:choca-edition',
+        'youtube-music:fanatica-edition',
+        'youtube-music:different-song',
+      ],
+      addedAt: 1000,
+      updatedAt: 1000,
+      lastPlayedAt: 0,
+    },
+  ]
+  const library = {
+    membershipById: {},
+    addedAtById: {},
+    favoriteIds: [],
+  }
+  const albumDates = {}
+  const albums = getLibraryAlbums(albumDates, library, playlists)
+  expect(albums.map((album) => album.id)).toEqual([
+    firstAlbum.id,
+    differentRelease.id,
+  ])
+  expect(recentLibraryAlbums(albums)).toHaveLength(2)
+  expect(albums[0].equivalentAlbumIds).toEqual([
+    firstAlbum.id,
+    secondAlbum.id,
+  ])
+  const index = getLibraryRecordingIndex(albumDates, library, playlists)
+  expect(
+    libraryAlbumTracksFromIndex(
+      firstAlbum.id,
+      albumDates,
+      index,
+      [
+        candy,
+        choca,
+        fanatica,
+        unsaved,
+      ].map(catalogTrack),
+    ).map((track) => track.title),
+  ).toEqual([
+    'Candy',
+    'Choca',
+    'Fanática Sensual',
+  ])
+  expect(
+    libraryAlbumTracksFromIndex(
+      secondAlbum.id,
+      albumDates,
+      index,
+      [
+        alternateChoca,
+        alternateFanatica,
+      ].map(catalogTrack),
+    ).map((track) => track.title),
+  ).toEqual([
+    'Choca',
+    'Fanatica Sensual',
+    'Candy',
+  ])
+  expect(libraryAlbumTracksFromIndex(firstAlbum.id, albumDates, index)).toHaveLength(3)
+})

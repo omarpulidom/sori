@@ -4,6 +4,8 @@ import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import {
   emptyDownloadedIds,
   getLibraryRecordingIndex,
+  libraryAlbumsFromIndex,
+  libraryAlbumTracksFromIndex,
   type PlayerTrack,
   readTrackItem,
   recordingStatus,
@@ -161,6 +163,7 @@ function useRecordingIndex(downloadedIds: ReadonlySet<string>) {
       downloadedIds,
     ),
     albums,
+    playlists,
   }
 }
 
@@ -200,6 +203,37 @@ export function useTracksOutsideLibrary(
       tracks,
       index,
       albums,
+    ],
+  )
+}
+
+export function useLibraryAlbums(downloadedIds: ReadonlySet<string>) {
+  const { index, albums, playlists } = useRecordingIndex(downloadedIds)
+  return useMemo(
+    () => libraryAlbumsFromIndex(albums, index, playlists, downloadedIds),
+    [
+      albums,
+      index,
+      playlists,
+      downloadedIds,
+    ],
+  )
+}
+
+export function useLibraryAlbumTracks(
+  albumId: string | undefined,
+  catalogTracks: readonly PlayerTrack[] | undefined,
+  downloadedIds: ReadonlySet<string>,
+) {
+  const { index, albums } = useRecordingIndex(downloadedIds)
+  return useMemo(
+    () =>
+      albumId ? libraryAlbumTracksFromIndex(albumId, albums, index, catalogTracks) : undefined,
+    [
+      albumId,
+      albums,
+      index,
+      catalogTracks,
     ],
   )
 }

@@ -10,8 +10,9 @@ import { RecentlyPlayed } from '@/components/Elements/RecentlyPlayed/RecentlyPla
 import { RecentPlaylists } from '@/components/Elements/RecentPlaylists/RecentPlaylists'
 import { RecentVinyls } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
-import { savedHomeAlbums } from '@/lib/musicData'
-import { useAlbumLibrary } from '@/store/albumLibrary'
+import { recentLibraryAlbums } from '@/lib/musicData'
+import { useTrackDownloads } from '@/store/trackDownloads'
+import { useLibraryAlbums } from '@/store/trackLibrary'
 
 export default function HomeScreen() {
   return (
@@ -31,11 +32,12 @@ export default function HomeScreen() {
 }
 
 function HomeContent() {
-  const addedAtById = useAlbumLibrary((state) => state.addedAtById)
+  const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const libraryAlbums = useLibraryAlbums(downloadedIds)
   const albums = useMemo(
-    () => savedHomeAlbums(addedAtById),
+    () => recentLibraryAlbums(libraryAlbums),
     [
-      addedAtById,
+      libraryAlbums,
     ],
   )
   const { refresh } = useHomeAlbumVisibility()

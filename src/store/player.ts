@@ -134,6 +134,16 @@ function recentAlbumEntry(
       artists: existing.artists?.length ? existing.artists : album.artists,
     })
   }
+  const storedTrack = readTrackItem(track.id)
+  if (storedTrack && !storedTrack.album && album?.id === id) {
+    repository.rememberCatalogItem({
+      ...storedTrack,
+      album: {
+        id: album.id,
+        title: album.title,
+      },
+    })
+  }
   return {
     kind: 'album',
     id,

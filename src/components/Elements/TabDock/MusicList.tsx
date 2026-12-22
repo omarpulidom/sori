@@ -65,6 +65,7 @@ function itemCollection(item: MusicItem): Collection {
           ? catalog.kind
           : 'album',
     id: item.id,
+    view: item.collectionView,
     ...(catalog
       ? {
           catalogItem: JSON.stringify(catalog),

@@ -39,7 +39,7 @@ import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useCatalogVersion, useTrackLibrary } from '@/store/trackLibrary'
+import { useCatalogVersion, useLibraryAlbums, useTrackLibrary } from '@/store/trackLibrary'
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const SECTIONS = [
@@ -216,40 +216,57 @@ export default function LibraryScreen() {
       favoriteOnly,
     ],
   )
-  const allAlbums = useMemo(
-    () =>
-      sortMusic(
-        (favoriteOnly ? favoriteAlbums : Object.keys(addedAtById)).flatMap((id) => {
+  const libraryAlbums = useLibraryAlbums(downloadedTrackIds)
+  const allAlbums = useMemo(() => {
+    const dates = new Map(
+      libraryAlbums.map((album) => [
+        album.id,
+        album.addedAt,
+      ]),
+    )
+    const albums = favoriteOnly
+      ? favoriteAlbums.flatMap((id) => {
+          const saved = libraryAlbums.find((album) => album.equivalentAlbumIds.includes(id))
+          if (saved)
+            return [
+              saved,
+            ]
           const item = readAlbumItem(id)
           return item
             ? [
                 catalogAlbum(item),
               ]
             : []
-        }),
-        librarySorts.albums,
-        (album, _, criterion) => {
-          switch (criterion) {
-            case 'title':
-              return album.title
-            case 'artist':
-              return album.artist
-            case 'year':
-              return album.year
-            case 'addedAt':
-              return addedAtById[album.id]
-            default:
-              return undefined
-          }
-        },
-      ),
-    [
-      librarySorts.albums,
-      addedAtById,
-      favoriteAlbums,
-      favoriteOnly,
-    ],
-  )
+        })
+      : libraryAlbums
+    const uniqueAlbums = [
+      ...new Map(
+        albums.map((album) => [
+          album.id,
+          album,
+        ]),
+      ).values(),
+    ]
+    return sortMusic(uniqueAlbums, librarySorts.albums, (album, _, criterion) => {
+      switch (criterion) {
+        case 'title':
+          return album.title
+        case 'artist':
+          return album.artist
+        case 'year':
+          return album.year
+        case 'addedAt':
+          return dates.get(album.id)
+        default:
+          return undefined
+      }
+    })
+  }, [
+    libraryAlbums,
+    librarySorts.albums,
+    favoriteAlbums,
+    favoriteOnly,
+  ])
   const allArtists = useMemo(
     () =>
       sortMusic(

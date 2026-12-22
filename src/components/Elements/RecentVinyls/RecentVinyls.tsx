@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Image,
   type ImageSourcePropType,
@@ -39,6 +39,7 @@ export type VinylAlbum = {
   artist: string
   artwork: ImageSourcePropType
   catalogItem?: CatalogItem
+  collectionView?: 'library'
 }
 
 type VinylItemProps = {
@@ -64,6 +65,7 @@ const VinylItem = memo(function VinylItem({
   const collection = {
     kind: 'album' as const,
     id: album.id,
+    view: album.collectionView,
     catalogItem: album.catalogItem ? JSON.stringify(album.catalogItem) : undefined,
   }
   const reveal = coverSize * 0.5
@@ -318,7 +320,15 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
     refresh?.()
   }
 
-  if (!albums[activeIndex]) return null
+  useEffect(() => {
+    if (activeIndex >= albums.length && albums.length) selectIndex(albums.length - 1)
+  }, [
+    activeIndex,
+    albums.length,
+    selectIndex,
+  ])
+
+  if (!albums.length) return null
 
   return (
     <View

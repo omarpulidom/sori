@@ -7,6 +7,7 @@ export type HomeAlbum = {
   id: string
   artwork: ImageSourcePropType
   catalogParam?: string
+  collectionView?: 'library'
 }
 
 export function initialHomeAlbum() {

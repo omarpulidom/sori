@@ -99,6 +99,7 @@ import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
+import { useLibraryAlbumTracks } from '@/store/trackLibrary'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const ACTION_GAP = 12
@@ -169,7 +170,9 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
   const albumSaved = useAlbumLibrary(
     (state) =>
       item.kind === 'album' &&
-      (state.addedAtById[item.id] !== undefined || state.favoriteIds.includes(item.id)),
+      (view === 'library' ||
+        state.addedAtById[item.id] !== undefined ||
+        state.favoriteIds.includes(item.id)),
   )
   const artistSaved = useArtistLibrary(
     (state) =>
@@ -406,6 +409,13 @@ function CollectionContent({
   const addAlbum = useAlbumLibrary((state) => state.addAlbum)
   const playlistInLibrary = !!localPlaylist && !localPlaylist.removedFromLibrary
   const requestDownloads = useTrackDownloads((state) => state.request)
+  const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const libraryAlbumView = !!album && view === 'library'
+  const libraryTracks = useLibraryAlbumTracks(
+    libraryAlbumView ? album.id : undefined,
+    remoteTracks,
+    downloadedIds,
+  )
   const albumFavorite = useAlbumLibrary((state) => !!album && state.favoriteIds.includes(album.id))
   const toggleAlbumFavorite = useAlbumLibrary((state) => state.toggleFavorite)
   const artistFavorite = useArtistLibrary(
@@ -477,10 +487,11 @@ function CollectionContent({
     () =>
       localPlaylist
         ? getPlaylistTracks(localPlaylist)
-        : (remoteTracks ?? (album ? getAlbumTracks(album.id) : [])),
+        : (libraryTracks ?? remoteTracks ?? (album ? getAlbumTracks(album.id) : [])),
     [
       localPlaylist,
       remoteTracks,
+      libraryTracks,
       album,
     ],
   )
@@ -1008,7 +1019,7 @@ function CollectionContent({
     disabled: editBusy || (!!remoteItem && !localPlaylist && !remoteReady),
     onPress: addPlaylistMusic,
   }
-  const collectionInLibrary = album ? albumInLibrary : playlistInLibrary
+  const collectionInLibrary = album ? albumInLibrary || libraryAlbumView : playlistInLibrary
   const downloadSummary = useDownloadSummary(baseTracks)
   const collectionDownloaded = downloadSummary.complete
   const canSaveCollection = album ? hasTracks : !!localPlaylist || !!remoteReady
@@ -1562,7 +1573,8 @@ function CollectionContent({
                 catalogItem={album.catalogItem}
                 tracks={baseTracks}
                 showFavorite={!showListHero && !actionsVisible}
-                showAddToLibrary={!showListHero && !actionsVisible}
+                showAddToLibrary={!showListHero && !actionsVisible && !libraryAlbumView}
+                libraryView={libraryAlbumView}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onClose={() => setMenu(null)}
               />

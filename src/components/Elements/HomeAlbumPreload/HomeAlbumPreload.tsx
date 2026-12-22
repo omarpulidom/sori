@@ -94,7 +94,7 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
   }, [])
 
   const prefetchDetail = useCallback((album: HomeAlbum) => {
-    const { id, catalogParam } = album
+    const { id, catalogParam, collectionView } = album
     if (prefetchedId.current === id) return
     prefetchedId.current = id
     router.prefetch({
@@ -103,6 +103,7 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
         kind: 'album',
         id,
         catalogItem: catalogParam,
+        view: collectionView,
       },
     })
   }, [])
@@ -310,6 +311,7 @@ export function useHomeAlbumArtwork(rail: Rail) {
           id: collection.id,
           artwork,
           catalogParam: collection.catalogItem,
+          collectionView: collection.view,
         },
         view,
       )
