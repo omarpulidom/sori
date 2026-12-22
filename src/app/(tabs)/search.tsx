@@ -4,12 +4,13 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } fro
 import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { CatalogHooks, mergeCatalogItems } from '@/api/Catalog/Catalog.Hooks'
+import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogSearchKind } from '@/api/Catalog/Catalog.Schemas'
-import { appendSearchResults, isMusicVideo } from '@/api/Catalog/Catalog.VideoFallback'
+import { appendSearchResults } from '@/api/Catalog/Catalog.VideoFallback'
 import { Colors } from '@/components/colors'
 import { catalogLabels } from '@/components/Elements/Catalog/CatalogRow'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
+import { VideoSearchToggle } from '@/components/Elements/Catalog/VideoSearchToggle'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogMusicItem } from '@/lib/musicData'
@@ -110,23 +111,11 @@ export default function SearchScreen() {
               returnKeyType='search'
               className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
             />
-            <Pressable
-              className={`ml-[10px] w-[44px] h-[44px] rounded-full items-center justify-center ${supportsVideoSearch ? '' : 'opacity-40'}`}
-              accessibilityRole='switch'
-              accessibilityLabel='Incluir canciones disponibles solo en video'
-              accessibilityState={{
-                checked: videoToggleActive,
-                disabled: !supportsVideoSearch,
-              }}
+            <VideoSearchToggle
+              enabled={videoToggleActive}
               disabled={!supportsVideoSearch}
               onPress={() => setVideoSearchEnabled((enabled) => !enabled)}
-            >
-              <Ionicons
-                name='logo-youtube'
-                size={23}
-                color={videoToggleActive ? Colors.primary : Colors.muted}
-              />
-            </Pressable>
+            />
           </Animated.View>
           {searching && (
             <Animated.View
@@ -213,83 +202,23 @@ const SearchResults = memo(function SearchResults({
   const rememberCatalog = useSearchHistory((state) => state.rememberCatalog)
   const waiting = term !== debounced
   const searchTerm = waiting ? '' : debounced
-  const includeVideos = !!searchTerm && videoSearchEnabled
-  const results = CatalogHooks.useSearchPages(searchTerm, kind)
-  const videoResults = CatalogHooks.useMusicVideoPages(includeVideos ? searchTerm : '')
-  const mainItems = useMemo(
-    () => mergeCatalogItems(results.data?.pages.flatMap((page) => page.items) ?? []),
-    [
-      results.data,
-    ],
-  )
-  const audioItems = useMemo(
-    () => mainItems.filter((item) => !isMusicVideo(item)),
-    [
-      mainItems,
-    ],
-  )
-  const videoCandidates = useMemo(
-    () =>
-      includeVideos
-        ? [
-            ...mainItems.filter(isMusicVideo),
-            ...(videoResults.data?.pages.flatMap((page) => page.items) ?? []),
-          ]
-        : [],
-    [
-      includeVideos,
-      mainItems,
-      videoResults.data,
-    ],
-  )
-  const verifiedVideos = CatalogHooks.useVerifiedMusicVideos(
-    videoCandidates,
-    audioItems,
-    includeVideos && !results.isPending,
-  )
-  const videosPending = includeVideos && (videoResults.isPending || verifiedVideos.isPending)
-  const videosFailed = includeVideos && (videoResults.isError || verifiedVideos.isError)
-  const searchFailed = results.isError || videosFailed
-  const canLoadMore = results.hasNextPage && !results.isFetchNextPageError
-  const canLoadMoreVideos =
-    includeVideos && videoResults.hasNextPage && !videoResults.isFetchNextPageError
-  const fetchingMore =
-    results.isFetchingNextPage || (includeVideos && videoResults.isFetchingNextPage)
-
-  function retrySearch() {
-    if (results.isError) void results.refetch()
-    if (includeVideos && videoResults.isError) void videoResults.refetch()
-    verifiedVideos.retry()
-  }
-
-  function loadMore() {
-    if (canLoadMore && !results.isFetching)
-      void results.fetchNextPage({
-        cancelRefetch: false,
-      })
-    if (canLoadMoreVideos && !videoResults.isFetching)
-      void videoResults.fetchNextPage({
-        cancelRefetch: false,
-      })
-  }
+  const {
+    results,
+    videoResults,
+    includeVideos,
+    incoming,
+    videosPending,
+    searchFailed,
+    canLoadMore,
+    canLoadMoreVideos,
+    fetchingMore,
+    retrySearch,
+    loadMore,
+  } = CatalogHooks.useSearchWithVideos(searchTerm, kind, videoSearchEnabled)
   const recentItems = useMemo(
     () => catalogRecent.map(catalogMusicItem),
     [
       catalogRecent,
-    ],
-  )
-  const incoming = useMemo(
-    () =>
-      includeVideos && verifiedVideos.items.length
-        ? [
-            ...audioItems,
-            ...verifiedVideos.items,
-          ]
-        : audioItems,
-    [
-      includeVideos,
-      audioItems,
-      verifiedVideos.items,
     ],
   )
   const searchKey = term ? `results:${debounced}:${kind}` : 'recent'

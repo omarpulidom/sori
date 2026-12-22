@@ -15,7 +15,7 @@ import type {
   CatalogSearchKind,
 } from './Catalog.Schemas'
 import { CatalogService } from './Catalog.Service'
-import { hasAudioVersion, isSearchVideoCandidate } from './Catalog.VideoFallback'
+import { hasAudioVersion, isMusicVideo, isSearchVideoCandidate } from './Catalog.VideoFallback'
 
 function nextCursor(
   page: CatalogPage,
@@ -156,6 +156,97 @@ export class CatalogHooks {
       retry: () => {
         for (const refetch of combined.failed) void refetch()
       },
+    }
+  }
+
+  static useSearchWithVideos(query: string, kind: CatalogSearchKind, videoSearchEnabled: boolean) {
+    const includeVideos =
+      !!query.trim() && videoSearchEnabled && (kind === 'all' || kind === 'song')
+    const results = CatalogHooks.useSearchPages(query, kind)
+    const videoResults = CatalogHooks.useMusicVideoPages(includeVideos ? query : '')
+    const mainItems = useMemo(
+      () => mergeCatalogItems(results.data?.pages.flatMap((page) => page.items) ?? []),
+      [
+        results.data,
+      ],
+    )
+    const audioItems = useMemo(
+      () => mainItems.filter((item) => !isMusicVideo(item)),
+      [
+        mainItems,
+      ],
+    )
+    const videoCandidates = useMemo(
+      () =>
+        includeVideos
+          ? [
+              ...mainItems.filter(isMusicVideo),
+              ...(videoResults.data?.pages.flatMap((page) => page.items) ?? []),
+            ]
+          : [],
+      [
+        includeVideos,
+        mainItems,
+        videoResults.data,
+      ],
+    )
+    const verifiedVideos = CatalogHooks.useVerifiedMusicVideos(
+      videoCandidates,
+      audioItems,
+      includeVideos && !results.isPending,
+    )
+    const videosPending = includeVideos && (videoResults.isPending || verifiedVideos.isPending)
+    const searchFailed =
+      results.isError || (includeVideos && (videoResults.isError || verifiedVideos.isError))
+    const canLoadMore = results.hasNextPage && !results.isFetchNextPageError
+    const canLoadMoreVideos =
+      includeVideos && videoResults.hasNextPage && !videoResults.isFetchNextPageError
+    const fetchingMore =
+      results.isFetchingNextPage || (includeVideos && videoResults.isFetchingNextPage)
+
+    function retrySearch() {
+      if (results.isError) void results.refetch()
+      if (includeVideos && videoResults.isError) void videoResults.refetch()
+      verifiedVideos.retry()
+    }
+
+    function loadMore() {
+      if (canLoadMore && !results.isFetching)
+        void results.fetchNextPage({
+          cancelRefetch: false,
+        })
+      if (canLoadMoreVideos && !videoResults.isFetching)
+        void videoResults.fetchNextPage({
+          cancelRefetch: false,
+        })
+    }
+
+    const incoming = useMemo(
+      () =>
+        includeVideos && verifiedVideos.items.length
+          ? [
+              ...audioItems,
+              ...verifiedVideos.items,
+            ]
+          : audioItems,
+      [
+        includeVideos,
+        audioItems,
+        verifiedVideos.items,
+      ],
+    )
+    return {
+      results,
+      videoResults,
+      includeVideos,
+      incoming,
+      videosPending,
+      searchFailed,
+      canLoadMore,
+      canLoadMoreVideos,
+      fetchingMore,
+      retrySearch,
+      loadMore,
     }
   }
 
