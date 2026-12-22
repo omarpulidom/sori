@@ -9,6 +9,24 @@ import {
 } from 'react-native'
 
 import { cacheArtwork, discardArtwork, getCachedArtwork, isRemoteArtwork } from '@/lib/artworkCache'
+import type { PlayerTrack } from '@/lib/musicData'
+import { findDownload, useTrackDownloads } from '@/store/trackDownloads'
+
+export function useTrackArtwork(track?: PlayerTrack): ImageSourcePropType {
+  const downloaded = useTrackDownloads(
+    (state) => !!track && !!findDownload(state.readyRecords, track.id, track.catalogItem),
+  )
+  const artwork = track?.artwork ?? require('../../../assets/images/vinyl-record.png')
+  if (!downloaded || typeof artwork === 'number' || Array.isArray(artwork)) return artwork
+  const uri = (artwork as ImageURISource).uri
+  if (!isRemoteArtwork(uri) || !uri) return artwork
+  const cached = getCachedArtwork(uri)
+  return cached
+    ? {
+        uri: cached,
+      }
+    : require('../../../assets/images/vinyl-record.png')
+}
 
 const pendingPrefetches = new Map<string, Promise<boolean>>()
 

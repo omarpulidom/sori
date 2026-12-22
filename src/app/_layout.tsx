@@ -41,7 +41,9 @@ export default function RootLayout() {
       useAlbumLibrary.subscribe(refresh),
       useArtistLibrary.subscribe(refresh),
       useTrackLibrary.subscribe(refresh),
-      useTrackDownloads.subscribe(refresh),
+      useTrackDownloads.subscribe((state, previous) => {
+        if (state.records !== previous.records) refresh()
+      }),
       usePlaylistStore.subscribe(refresh),
       usePlayerStore.subscribe((state, previous) => {
         if (state.queue !== previous.queue) refresh()

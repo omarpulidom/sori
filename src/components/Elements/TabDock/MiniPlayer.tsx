@@ -12,7 +12,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
-import { Artwork, ArtworkBackdrop } from '@/components/Elements/Artwork/Artwork'
+import { Artwork, ArtworkBackdrop, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import { usePlayerSheet } from '@/components/Elements/Player/PlayerSheet'
 import { Pressable } from '@/components/Elements/Pressable'
 import { usePlayerStore } from '@/store/player'
@@ -43,6 +43,7 @@ export const MiniPlayer = memo(function MiniPlayer({
   nextHidden?: boolean
 }) {
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
+  const trackArtwork = useTrackArtwork(track)
   const playbackId = usePlayerStore((state) => state.playbackId)
   const playRequested = usePlayerStore((state) => state.playRequested ?? state.isPlaying)
   const isLoading = usePlayerStore((state) => state.playRequested === true && !state.isPlaying)
@@ -197,7 +198,7 @@ export const MiniPlayer = memo(function MiniPlayer({
           }}
         >
           <ArtworkBackdrop
-            source={track.artwork}
+            source={trackArtwork}
             transition={reduceMotion ? 0 : backdropTransition}
           />
           <Animated.View
@@ -245,7 +246,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                 >
                   <View style={styles.artworkSlot}>
                     <Artwork
-                      source={track.artwork}
+                      source={trackArtwork}
                       size={38}
                       className='w-[38px] h-[38px] rounded-[8px] bg-darkBorder'
                     />

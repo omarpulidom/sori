@@ -5,7 +5,7 @@ export type MusicDatabase = Pick<
   'execSync' | 'runSync' | 'getAllSync' | 'getFirstSync' | 'withTransactionSync'
 >
 
-export const MUSIC_DATABASE_VERSION = 5
+export const MUSIC_DATABASE_VERSION = 6
 
 const schema = `
   CREATE TABLE IF NOT EXISTS artists (
@@ -122,6 +122,27 @@ const schema = `
   CREATE INDEX IF NOT EXISTS album_artists_artist ON album_artists(artist_id);
 `
 
+const downloadSchema = `
+  CREATE TABLE IF NOT EXISTS audio_downloads (
+    track_id TEXT PRIMARY KEY NOT NULL REFERENCES tracks(id),
+    status TEXT NOT NULL CHECK (status IN ('queued', 'downloading', 'waiting', 'failed', 'ready')),
+    requested_at INTEGER NOT NULL,
+    file_name TEXT UNIQUE,
+    provider_id TEXT,
+    duration_ms INTEGER,
+    byte_size INTEGER,
+    checksum TEXT,
+    recent_album_json TEXT,
+    error TEXT,
+    CHECK (status != 'ready' OR (file_name IS NOT NULL AND provider_id IS NOT NULL AND duration_ms IS NOT NULL AND duration_ms > 0 AND byte_size IS NOT NULL AND byte_size > 0 AND checksum IS NOT NULL))
+  );
+  CREATE TABLE IF NOT EXISTS download_requests (
+    track_id TEXT NOT NULL REFERENCES audio_downloads(track_id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    PRIMARY KEY (track_id, scope)
+  );
+`
+
 export function initializeMusicSchema(db: MusicDatabase) {
   db.execSync('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
   const version =
@@ -129,9 +150,11 @@ export function initializeMusicSchema(db: MusicDatabase) {
       user_version: number
     }>('PRAGMA user_version')?.user_version ?? 0
   if (version === MUSIC_DATABASE_VERSION) return
-  if (version !== 0) throw new Error('Versión de la base musical incompatible')
+  if (version !== 0 && version !== 5)
+    throw new Error('Versión de la base musical incompatible')
   db.withTransactionSync(() => {
-    db.execSync(schema)
+    if (version === 0) db.execSync(schema)
+    if (version < 6) db.execSync(downloadSchema)
     db.execSync(`PRAGMA user_version = ${MUSIC_DATABASE_VERSION}`)
   })
 }

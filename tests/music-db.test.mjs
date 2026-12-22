@@ -107,7 +107,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readCatalogItems('album')).toEqual([])
   expect(repository.readCatalogItems('song')).toEqual([])
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(5)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(6)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -315,7 +315,7 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
   db.close()
   connections.splice(connections.indexOf(db), 1)
   const { db: reopenedDb, repository: reopened } = connect(filename)
-  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(5)
+  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(6)
   expect(
     reopenedDb
       .query('PRAGMA table_info(playlists)')
@@ -881,6 +881,34 @@ test('playback retries recover at the last position and stop after a bounded num
   let nativePlayer
   let resets = 0
   let appStateListener
+  let localTrackId
+  let localReleases = 0
+  let metadataRequests = 0
+  const playerUris = []
+  mock.module('../src/lib/artworkCache', () => ({
+    getCachedArtwork: () => undefined,
+  }))
+  mock.module('../src/store/trackDownloads', () => ({
+    getDownloadedRecord: (id) =>
+      id === localTrackId
+        ? {
+            trackId: id,
+          }
+        : undefined,
+    acquireDownloadedAudio: (track) =>
+      track.id === localTrackId
+        ? {
+            file: {
+              uri: 'file:///offline.m4a',
+              exists: true,
+            },
+            providerId: 'offline-audio',
+            durationMs: 105000,
+            local: true,
+            release: () => localReleases++,
+          }
+        : undefined,
+  }))
   mock.module('react-native', () => ({
     Alert: {
       alert: (...args) => alerts.push(args),
@@ -897,7 +925,8 @@ test('playback retries recover at the last position and stop after a bounded num
   }))
   mock.module('expo-audio', () => ({
     setAudioModeAsync: async () => {},
-    createAudioPlayer: () => {
+    createAudioPlayer: (source) => {
+      playerUris.push(source.uri)
       const listeners = new Map()
       const status = {
         isLoaded: true,
@@ -941,6 +970,10 @@ test('playback retries recover at the last position and stop after a bounded num
     CatalogService: {
       resetPlaybackSession: () => {
         resets++
+      },
+      search: async () => {
+        metadataRequests++
+        return []
       },
     },
   }))
@@ -1054,8 +1087,82 @@ test('playback retries recover at the last position and stop after a bounded num
     expect(resolutions.length).toBe(beforePause + 1)
     expect(alerts).toHaveLength(1)
     expect(resets).toBeGreaterThan(0)
+
+    const localTrack = catalogTrack({
+      ...remoteTrack,
+      id: 'offline-song',
+      album: undefined,
+    })
+    localTrackId = localTrack.id
+    const beforeLocal = resolutions.length
+    const beforeReset = resets
+    usePlayerStore.getState().playQueue([
+      localTrack,
+      catalogTrack(remoteTrack),
+    ])
+    await waitFor(() => usePlayerStore.getState().isPlaying)
+    expect(playerUris.at(-1)).toBe('file:///offline.m4a')
+    usePlayerStore.getState().seek(localTrack.id, 40000)
+    await waitFor(() => nativePlayer.currentStatus.currentTime === 40)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    expect(resolutions).toHaveLength(beforeLocal)
+    expect(metadataRequests).toBe(0)
+    expect(resets).toBe(beforeReset)
+    expect(localReleases).toBe(0)
   } finally {
     stop()
     globalThis.__DEV__ = previousDev
   }
 }, 12000)
+
+test('downloads migrate from version 5 and share an asset between collections', () => {
+  const { db, repository, adapter } = connect()
+  repository.rememberCatalogItem(remoteTrack)
+  db.exec(
+    'DROP TABLE download_requests; DROP TABLE audio_downloads; PRAGMA user_version = 5;',
+  )
+  const migrated = new MusicRepository(adapter)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(6)
+  expect(migrated.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
+  migrated.requestDownloads(
+    [
+      remoteTrack,
+      remoteTrack,
+    ],
+    'album:one',
+  )
+  migrated.requestDownloads(
+    [
+      remoteTrack,
+    ],
+    'playlist:two',
+  )
+  expect(migrated.readDownloads()).toHaveLength(1)
+  expect(migrated.readDownloads()[0].scopes).toEqual([
+    'album:one',
+    'playlist:two',
+  ])
+  migrated.updateDownloadStatus(remoteTrackId, 'downloading')
+  migrated.completeDownload(remoteTrackId, {
+    fileName: 'sori-test.m4a',
+    providerId: 'actual-audio',
+    durationMs: 105000,
+    byteSize: 1234,
+    checksum: 'hash',
+    recentAlbum: remoteAlbum,
+  })
+  const reopened = new MusicRepository(adapter)
+  expect(reopened.readDownloads()[0]).toMatchObject({
+    status: 'ready',
+    byteSize: 1234,
+    providerId: 'actual-audio',
+  })
+  expect(reopened.removeDownloads('album:one')).toEqual([])
+  expect(reopened.readDownloads()[0].scopes).toEqual([
+    'playlist:two',
+  ])
+  expect(reopened.removeDownloads('playlist:two')[0].fileName).toBe('sori-test.m4a')
+  expect(reopened.readDownloads()).toEqual([])
+  expect(reopened.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+})

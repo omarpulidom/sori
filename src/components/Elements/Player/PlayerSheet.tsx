@@ -46,7 +46,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LyricsHooks } from '@/api/Lyrics/Lyrics.Hooks'
 import { Colors } from '@/components/colors'
-import { Artwork, ArtworkBackdrop } from '@/components/Elements/Artwork/Artwork'
+import { Artwork, ArtworkBackdrop, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
@@ -103,6 +103,7 @@ function PlayerBackground({
   panelVisible?: boolean
 }) {
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
+  const trackArtwork = useTrackArtwork(track)
   const { height } = useWindowDimensions()
 
   return (
@@ -115,7 +116,7 @@ function PlayerBackground({
     >
       {track && (
         <>
-          <ArtworkBackdrop source={track.artwork} blurRadius={panelVisible ? 100 : 65} />
+          <ArtworkBackdrop source={trackArtwork} blurRadius={panelVisible ? 100 : 65} />
           {!panelVisible && (
             <ArtworkMask
               style={{
@@ -123,7 +124,7 @@ function PlayerBackground({
               }}
               maskElement={<View style={styles.artworkMask} />}
             >
-              <Artwork source={track.artwork} style={StyleSheet.absoluteFill} />
+              <Artwork source={trackArtwork} style={StyleSheet.absoluteFill} />
             </ArtworkMask>
           )}
           <View style={styles.topShade} />
@@ -290,6 +291,7 @@ function PlayerSheetContent({
   const compact = height < 740
   const controlColor = playerForeground
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
+  const trackArtwork = useTrackArtwork(track)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const playRequested = usePlayerStore((state) => state.playRequested)
   const playbackId = usePlayerStore((state) => state.playbackId)
@@ -358,7 +360,7 @@ function PlayerSheetContent({
   const trackMetadata = (
     <View style={panelVisible ? styles.queueMetadata : styles.trackMetadata} pointerEvents='none'>
       {panelVisible && (
-        <Artwork source={track.artwork} size={56} className='w-[56px] h-[56px] rounded-[7px]' />
+        <Artwork source={trackArtwork} size={56} className='w-[56px] h-[56px] rounded-[7px]' />
       )}
       <View style={panelVisible ? styles.queueText : styles.trackText}>
         <Text

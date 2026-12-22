@@ -84,3 +84,22 @@ export type PlaylistData = {
 export type SearchHistoryData = {
   catalogRecent: CatalogItem[]
 }
+
+export type DownloadStatus = 'queued' | 'downloading' | 'waiting' | 'failed' | 'ready'
+export type DownloadRecord = {
+  trackId: string
+  status: DownloadStatus
+  requestedAt: number
+  scopes: string[]
+  fileName?: string
+  providerId?: string
+  durationMs?: number
+  byteSize?: number
+  checksum?: string
+  recentAlbum?: CatalogItem
+  error?: string
+}
+export type DownloadAsset = Required<
+  Pick<DownloadRecord, 'fileName' | 'providerId' | 'durationMs' | 'byteSize' | 'checksum'>
+> &
+  Pick<DownloadRecord, 'recentAlbum'>

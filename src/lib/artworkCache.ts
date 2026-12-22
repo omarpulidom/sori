@@ -1,9 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import { Image as ExpoImage } from 'expo-image'
 import { createMMKV } from 'react-native-mmkv'
-import { useTrackDownloads } from '@/store/trackDownloads'
 import { ARTWORK_MAX_PIXELS, fullArtworkUri } from './artworkUrl'
-import { readTrackItem } from './musicData'
 import { getMusicRepository } from './musicDb/database'
 
 const sessionDirectory = new Directory(Paths.cache, 'sori-artwork-session')
@@ -231,10 +229,6 @@ export function discardArtwork(uri: string, localUri: string) {
 
 function readLibraryUris() {
   const uris = getMusicRepository().readLibraryArtworkUris()
-  for (const trackId of useTrackDownloads.getState().trackIds) {
-    const uri = readTrackItem(trackId)?.artworkUri
-    if (uri) uris.push(uri)
-  }
   return new Map(
     uris.filter(isRemoteArtwork).map((uri) => [
       artworkKey(uri),

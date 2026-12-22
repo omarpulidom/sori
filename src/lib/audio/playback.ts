@@ -7,10 +7,12 @@ import {
 import { Alert, AppState } from 'react-native'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { musicalTitle } from '@/api/Catalog/Catalog.Versions'
+import { getCachedArtwork } from '@/lib/artworkCache'
 import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { albumFromSong } from '@/lib/recentMusic'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
+import { acquireDownloadedAudio, getDownloadedRecord } from '@/store/trackDownloads'
 import { resetPlayerScriptEvaluator } from './playerScript'
 import {
   getCompleteProgressiveAudio,
@@ -27,8 +29,24 @@ type MintToken = (
   onStage: (line: string) => void,
 ) => Promise<Uint8Array>
 type FileSource = Awaited<ReturnType<typeof resolveSabrAudio>>
-type Source = FileSource | ProgressiveSource
+type LocalSource = NonNullable<ReturnType<typeof acquireDownloadedAudio>>
+type Source = FileSource | ProgressiveSource | LocalSource
+
+function local(source?: Source): source is LocalSource {
+  return !!source && 'local' in source
+}
 const cachedSources = new Map<string, FileSource>()
+let currentProgressive:
+  | {
+      trackId: string
+      source: ProgressiveSource
+    }
+  | undefined
+
+export function getActiveProgressiveAudio(trackId: string) {
+  const entry = currentProgressive
+  return entry?.trackId === trackId && entry.source.startMs <= 100 ? entry.source : undefined
+}
 
 function progressive(source?: Source): source is ProgressiveSource {
   return source !== undefined && 'uri' in source
@@ -43,7 +61,7 @@ function providerTrackId(track: PlayerTrack) {
   )
 }
 
-function cachedSource(trackId: string) {
+export function getCachedPlaybackAudio(trackId: string) {
   const source = cachedSources.get(trackId)
   if (source?.file.exists) return source
   cachedSources.delete(trackId)
@@ -106,7 +124,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     positionMs = 0,
     prefetch = false,
   ): Promise<Source> {
-    const existing = cachedSource(track.id)
+    const existing = getCachedPlaybackAudio(track.id)
     if (existing) return existing
     const providerId = providerTrackId(track)
     if (!providerId) throw new Error('Fuente musical no disponible')
@@ -133,7 +151,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       })
     }
     const source = await resolveSabrAudio(providerId, signal, mint, catalogItem)
-    const alreadyCached = cachedSource(track.id)
+    const alreadyCached = getCachedPlaybackAudio(track.id)
     if (alreadyCached) {
       source.file.delete()
       return alreadyCached
@@ -155,6 +173,11 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
   function prepareUpcoming() {
     const state = usePlayerStore.getState()
     if (!active?.ready) return
+    if (local(active.source)) {
+      cancelUpcoming()
+      active.prefetchPrepared = true
+      return
+    }
     if (
       progressive(active.source) &&
       !active.source.complete &&
@@ -167,7 +190,12 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       (state.repeatMode === 'all' ? (state.shuffleOrder?.[0] ?? 0) : undefined)
     const track =
       nextIndex === undefined || state.repeatMode === 'one' ? undefined : state.queue[nextIndex]
-    if (!track || track.id === state.queue[state.trackIndex]?.id || cachedSource(track.id)) {
+    if (
+      !track ||
+      track.id === state.queue[state.trackIndex]?.id ||
+      getDownloadedRecord(track.id, track.catalogItem) ||
+      getCachedPlaybackAudio(track.id)
+    ) {
       cancelUpcoming()
       return
     }
@@ -214,7 +242,11 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       cleanup(() => player.clearLockScreenControls())
       cleanup(() => player.remove())
     }
-    if (progressive(previous.source)) cleanup(previous.source.dispose)
+    if (progressive(previous.source)) {
+      if (currentProgressive?.source === previous.source) currentProgressive = undefined
+      cleanup(previous.source.dispose)
+    }
+    if (local(previous.source)) cleanup(previous.source.release)
   }
 
   function current(session: Active) {
@@ -230,6 +262,18 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     const track = state.queue[state.trackIndex]
     release()
     cancelUpcoming()
+    if (local(session.source)) {
+      usePlayerStore.setState({
+        isPlaying: false,
+        playRequested: false,
+      })
+      if (AppState.currentState === 'active')
+        Alert.alert(
+          'No se pudo reproducir el archivo descargado',
+          'Intenta eliminar la descarga y volver a descargar la canción.',
+        )
+      return
+    }
     if (
       track &&
       session.source &&
@@ -319,7 +363,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
           const outsideRange =
             targetMs < source.startMs - (initialSeek ? 2000 : 100) ||
             (targetMs >= source.bufferedUntilMs - 100 && !source.complete)
-          if (outsideRange || (!initialSeek && trackId && cachedSource(trackId))) {
+          if (outsideRange || (!initialSeek && trackId && getCachedPlaybackAudio(trackId))) {
             release()
             cancelUpcoming()
             usePlayerStore.setState({
@@ -483,7 +527,13 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       if (!session.recentLookupStarted) {
         session.recentLookupStarted = true
         const track = state.queue[state.trackIndex]
-        if (track && !track.albumId && !source?.recentAlbum && !readTrackItem(track.id)?.album) {
+        if (
+          !local(source) &&
+          track &&
+          !track.albumId &&
+          !source?.recentAlbum &&
+          !readTrackItem(track.id)?.album
+        ) {
           // Older search/playlist results can omit an album. Resolve it without delaying playback.
           const id = providerTrackId(track)
           void CatalogService.search(
@@ -526,7 +576,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         interruptionMode: 'doNotMix',
       })
       if (!current(session)) return
-      let source: Source | undefined = cachedSource(track.id)
+      let source: Source | undefined =
+        acquireDownloadedAudio(track) ?? getCachedPlaybackAudio(track.id)
       if (source) {
         if (__DEV__) console.log('[Playback] Caché de sesión:', track.id)
         cancelUpcoming()
@@ -550,10 +601,17 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       }
       if (!source || !current(session)) {
         if (progressive(source)) source.dispose()
+        if (local(source)) source.release()
         return
       }
       session.source = source
-      if (progressive(source)) source.activate()
+      if (progressive(source)) {
+        currentProgressive = {
+          trackId: track.id,
+          source,
+        }
+        source.activate()
+      }
       const player = createAudioPlayer(
         {
           uri: progressive(source) ? source.uri : source.file.uri,
@@ -582,7 +640,11 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
           title: track.title,
           artist: track.artist,
           albumTitle: track.albumTitle,
-          artworkUrl: track.catalogItem?.artworkUri,
+          artworkUrl: local(source)
+            ? track.catalogItem?.artworkUri
+              ? getCachedArtwork(track.catalogItem.artworkUri)
+              : undefined
+            : track.catalogItem?.artworkUri,
         },
         {
           showNextTrack: true,

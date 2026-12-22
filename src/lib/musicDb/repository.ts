@@ -3,6 +3,9 @@ import { CatalogRepository } from './catalogRepository'
 import type {
   AlbumLibraryData,
   ArtistLibraryData,
+  DownloadAsset,
+  DownloadRecord,
+  DownloadStatus,
   MusicPlaylist,
   PlaylistData,
   PlaylistEntry,
@@ -184,6 +187,126 @@ export class MusicRepository {
     if (changed) this.catalogChanged()
   }
 
+  readDownloads(): DownloadRecord[] {
+    const scopes = this.db.getAllSync<{
+      track_id: string
+      scope: string
+    }>('SELECT track_id, scope FROM download_requests ORDER BY scope')
+    const scopesByTrack = new Map<string, string[]>()
+    for (const row of scopes) {
+      const entries = scopesByTrack.get(row.track_id) ?? []
+      entries.push(row.scope)
+      scopesByTrack.set(row.track_id, entries)
+    }
+    return this.db
+      .getAllSync<{
+        track_id: string
+        status: DownloadStatus
+        requested_at: number
+        file_name: string | null
+        provider_id: string | null
+        duration_ms: number | null
+        byte_size: number | null
+        checksum: string | null
+        recent_album_json: string | null
+        error: string | null
+      }>('SELECT * FROM audio_downloads ORDER BY requested_at, track_id')
+      .map((row) => ({
+        trackId: row.track_id,
+        status: row.status,
+        requestedAt: row.requested_at,
+        scopes: scopesByTrack.get(row.track_id) ?? [],
+        fileName: row.file_name ?? undefined,
+        providerId: row.provider_id ?? undefined,
+        durationMs: row.duration_ms ?? undefined,
+        byteSize: row.byte_size ?? undefined,
+        checksum: row.checksum ?? undefined,
+        recentAlbum: row.recent_album_json
+          ? (JSON.parse(row.recent_album_json) as CatalogItem)
+          : undefined,
+        error: row.error ?? undefined,
+      }))
+  }
+
+  requestDownloads(items: readonly CatalogItem[], scope: string) {
+    this.db.withTransactionSync(() => {
+      for (const item of items) {
+        if (item.kind !== 'song') continue
+        this.catalog.put(item)
+        const trackId = `youtube-music:${item.id}`
+        this.db.runSync(
+          `INSERT INTO audio_downloads (track_id, status, requested_at) VALUES (?, 'queued', ?)
+           ON CONFLICT(track_id) DO UPDATE SET status = CASE WHEN status IN ('failed', 'waiting') THEN 'queued' ELSE status END,
+           error = NULL`,
+          trackId,
+          Date.now(),
+        )
+        this.db.runSync(
+          'INSERT OR IGNORE INTO download_requests (track_id, scope) VALUES (?, ?)',
+          trackId,
+          scope,
+        )
+      }
+    })
+    this.catalogChanged()
+  }
+
+  updateDownloadStatus(trackId: string, status: Exclude<DownloadStatus, 'ready'>, error?: string) {
+    this.db.runSync(
+      `UPDATE audio_downloads SET status = ?, error = ?, file_name = NULL, provider_id = NULL,
+       duration_ms = NULL, byte_size = NULL, checksum = NULL, recent_album_json = NULL WHERE track_id = ?`,
+      status,
+      error ?? null,
+      trackId,
+    )
+  }
+
+  completeDownload(trackId: string, asset: DownloadAsset) {
+    let changed = false
+    this.db.withTransactionSync(() => {
+      if (asset.recentAlbum) {
+        changed = this.catalog.put(asset.recentAlbum)
+        const song = this.catalog.get('song', trackId.slice('youtube-music:'.length))
+        if (song && !song.album)
+          changed =
+            this.catalog.put({
+              ...song,
+              album: {
+                id: asset.recentAlbum.id,
+                title: asset.recentAlbum.title,
+              },
+            }) || changed
+      }
+      this.db.runSync(
+        `UPDATE audio_downloads SET status = 'ready', file_name = ?, provider_id = ?, duration_ms = ?,
+         byte_size = ?, checksum = ?, recent_album_json = ?, error = NULL WHERE track_id = ?`,
+        asset.fileName,
+        asset.providerId,
+        asset.durationMs,
+        asset.byteSize,
+        asset.checksum,
+        asset.recentAlbum ? JSON.stringify(asset.recentAlbum) : null,
+        trackId,
+      )
+    })
+    if (changed) this.catalogChanged()
+  }
+
+  removeDownloads(scope?: string, trackId?: string): DownloadRecord[] {
+    const removed: DownloadRecord[] = []
+    this.db.withTransactionSync(() => {
+      if (trackId) this.db.runSync('DELETE FROM download_requests WHERE track_id = ?', trackId)
+      else if (scope) this.db.runSync('DELETE FROM download_requests WHERE scope = ?', scope)
+      else return
+      for (const record of this.readDownloads()) {
+        if (record.scopes.length) continue
+        removed.push(record)
+        this.db.runSync('DELETE FROM audio_downloads WHERE track_id = ?', record.trackId)
+      }
+    })
+    return removed
+  }
+
   readLibraryArtworkUris(): string[] {
     return this.db
       .getAllSync<{
@@ -191,6 +314,8 @@ export class MusicRepository {
       }>(
         `WITH library_tracks AS (
          SELECT track_id FROM saved_tracks WHERE membership = 1 OR favorite_position IS NOT NULL
+         UNION
+         SELECT track_id FROM audio_downloads
          UNION
          SELECT album_tracks.track_id FROM album_tracks
          JOIN saved_albums ON saved_albums.album_id = album_tracks.album_id

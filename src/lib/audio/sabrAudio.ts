@@ -20,6 +20,7 @@ export async function resolveSabrAudio(
   signal: AbortSignal,
   mintToken: (providerId: string) => Promise<Uint8Array>,
   catalogItem?: CatalogItem,
+  onProgress?: (received: number, total?: number) => void,
 ) {
   const { stream, audioStream, format, providerId, recentAlbum, equivalentSongIds } =
     await CatalogService.openSabrAudio(
@@ -57,12 +58,19 @@ export async function resolveSabrAudio(
     file.create()
     const handle = file.open(FileMode.WriteOnly)
     const reader = audioStream.getReader()
+    let received = 0
+    const expectedBytes =
+      format.contentLength ||
+      Math.round(((format.averageBitrate ?? format.bitrate) * format.approxDurationMs) / 8000)
+    onProgress?.(received, expectedBytes || undefined)
     try {
       while (true) {
         signal.throwIfAborted()
         const { value, done } = await reader.read()
         if (done) break
         await handle.writeBytes(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+        received += value.byteLength
+        onProgress?.(received, expectedBytes || undefined)
       }
     } finally {
       reader.releaseLock()
