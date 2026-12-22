@@ -307,6 +307,89 @@ export class MusicRepository {
     return removed
   }
 
+  readPlaylistImports(): {
+    id: string
+    draft: string
+    playlistId?: string
+  }[] {
+    return this.db
+      .getAllSync<{
+        id: string
+        draft_json: string
+        playlist_id: string | null
+      }>('SELECT id, draft_json, playlist_id FROM playlist_imports ORDER BY updated_at DESC')
+      .map((row) => ({
+        id: row.id,
+        draft: row.draft_json,
+        playlistId: row.playlist_id ?? undefined,
+      }))
+  }
+
+  writePlaylistImport(id: string, draft: string) {
+    this.db.runSync(
+      `INSERT INTO playlist_imports (id, updated_at, draft_json) VALUES (?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, draft_json = excluded.draft_json
+       WHERE playlist_id IS NULL`,
+      id,
+      Date.now(),
+      draft,
+    )
+  }
+
+  removePlaylistImport(id: string) {
+    this.db.runSync('DELETE FROM playlist_imports WHERE id = ? AND playlist_id IS NULL', id)
+  }
+
+  finishPlaylistImport(
+    id: string,
+    details: {
+      title: string
+      artworkUri?: string
+    },
+    songs: CatalogItem[],
+  ) {
+    let playlistId = ''
+    this.db.withTransactionSync(() => {
+      const row = this.db.getFirstSync<{
+        playlist_id: string | null
+      }>('SELECT playlist_id FROM playlist_imports WHERE id = ?', id)
+      if (!row) throw new Error('Importación no disponible')
+      if (row.playlist_id) {
+        playlistId = row.playlist_id
+        return
+      }
+      for (const song of songs) this.catalog.put(song)
+      const previous = this.readPlaylists()
+      const now = Date.now()
+      playlistId = `local:playlist:import:${id}`
+      this.syncPlaylists(
+        {
+          playlists: [
+            ...previous.playlists,
+            {
+              id: playlistId,
+              title: details.title,
+              artworkUri: details.artworkUri,
+              trackIds: songs.map((song) => `youtube-music:${song.id}`),
+              addedAt: now,
+              updatedAt: now,
+              lastPlayedAt: 0,
+            },
+          ],
+        },
+        previous,
+      )
+      this.db.runSync(
+        'UPDATE playlist_imports SET playlist_id = ?, updated_at = ? WHERE id = ?',
+        playlistId,
+        now,
+        id,
+      )
+    })
+    this.catalogChanged()
+    return playlistId
+  }
+
   readLibraryArtworkUris(): string[] {
     return this.db
       .getAllSync<{

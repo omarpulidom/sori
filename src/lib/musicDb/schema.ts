@@ -5,7 +5,7 @@ export type MusicDatabase = Pick<
   'execSync' | 'runSync' | 'getAllSync' | 'getFirstSync' | 'withTransactionSync'
 >
 
-export const MUSIC_DATABASE_VERSION = 6
+export const MUSIC_DATABASE_VERSION = 7
 
 const schema = `
   CREATE TABLE IF NOT EXISTS artists (
@@ -143,6 +143,15 @@ const downloadSchema = `
   );
 `
 
+const importSchema = `
+  CREATE TABLE IF NOT EXISTS playlist_imports (
+    id TEXT PRIMARY KEY NOT NULL,
+    updated_at INTEGER NOT NULL,
+    draft_json TEXT NOT NULL,
+    playlist_id TEXT REFERENCES playlists(id) ON DELETE SET NULL
+  );
+`
+
 export function initializeMusicSchema(db: MusicDatabase) {
   db.execSync('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
   const version =
@@ -150,11 +159,12 @@ export function initializeMusicSchema(db: MusicDatabase) {
       user_version: number
     }>('PRAGMA user_version')?.user_version ?? 0
   if (version === MUSIC_DATABASE_VERSION) return
-  if (version !== 0 && version !== 5)
+  if (version !== 0 && version !== 5 && version !== 6)
     throw new Error('Versión de la base musical incompatible')
   db.withTransactionSync(() => {
     if (version === 0) db.execSync(schema)
     if (version < 6) db.execSync(downloadSchema)
+    if (version < 7) db.execSync(importSchema)
     db.execSync(`PRAGMA user_version = ${MUSIC_DATABASE_VERSION}`)
   })
 }

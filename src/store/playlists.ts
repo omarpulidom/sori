@@ -7,6 +7,7 @@ import { withMusicPersistence } from '@/lib/musicDb/persistence'
 
 type PlaylistState = PlaylistData & {
   markPlayed: (id: string) => void
+  finishImport: (id: string, details: PlaylistDetails, songs: CatalogItem[]) => string
   createPlaylist: (details: PlaylistDetails, songs?: readonly CatalogItem[]) => string
   updatePlaylist: (id: string, details: PlaylistDetails) => void
   moveTrack: (id: string, from: number, to: number) => void
@@ -25,6 +26,12 @@ export const usePlaylistStore = create<PlaylistState>()(
   withMusicPersistence<PlaylistState, PlaylistData>(
     (set, get) => ({
       playlists: [],
+      finishImport: (id, details, songs) => {
+        const repository = getMusicRepository()
+        const playlistId = repository.finishPlaylistImport(id, details, songs)
+        set(repository.readPlaylists())
+        return playlistId
+      },
       createPlaylist: (details, songs = []) => {
         const title = details.title.trim()
         if (!title) throw new Error('Escribe un nombre para la playlist.')

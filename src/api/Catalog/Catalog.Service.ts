@@ -1096,6 +1096,109 @@ export class CatalogService {
     })
   }
 
+  static async readPlaylistForImport(id: string, signal?: AbortSignal) {
+    const catalog = await getSession()
+    signal?.throwIfAborted()
+    try {
+      let page = await catalog.music.getPlaylist(id)
+      const title = page.header && 'title' in page.header ? page.header.title.toString() : undefined
+      const artworkUri = headerArtwork(page.header)
+      const tracks: {
+        title: string
+        artist?: string
+        durationMs?: number
+        youtubeId?: string
+        match?: CatalogItem
+      }[] = []
+      const seen = new Set<string>()
+      for (;;) {
+        signal?.throwIfAborted()
+        for (const node of page.items) {
+          if (!(node instanceof YTNodes.MusicResponsiveListItem)) continue
+          const song = normalize(node)
+          tracks.push({
+            title: song?.title ?? node.title ?? node.name ?? 'Canción no disponible',
+            artist:
+              song?.subtitle ??
+              node.artists?.map((artist) => artist.name).join(', ') ??
+              node.author?.name,
+            durationMs:
+              song?.durationMs ||
+              (node.duration?.seconds ? Math.round(node.duration.seconds * 1000) : undefined),
+            youtubeId: node.id,
+            match: song?.kind === 'song' ? song : undefined,
+          })
+        }
+        if (!page.has_continuation) break
+        const token =
+          continuationToken(page.items) ??
+          (page.page.continuation_contents instanceof MusicPlaylistShelfContinuation
+            ? page.page.continuation_contents.continuation
+            : undefined) ??
+          page.page.contents_memo?.getType(YTNodes.MusicPlaylistShelf)?.[0]?.continuation ??
+          page.items
+            .map((node) => (node instanceof YTNodes.MusicResponsiveListItem ? node.id : node.type))
+            .join(',')
+        if (seen.has(token)) throw new Error('No se pudo leer la playlist completa')
+        seen.add(token)
+        page = await page.getContinuation()
+      }
+      if (tracks.length)
+        return {
+          title: title || 'Playlist importada',
+          artworkUri,
+          tracks,
+        }
+    } catch {
+      signal?.throwIfAborted()
+      // Standard YouTube playlists may not be available through the music client.
+      if (__DEV__) console.log('[Import] Consultando playlist de YouTube')
+    }
+    let page = await catalog.getPlaylist(id.replace(/^VL/, ''))
+    const title = page.info.title ?? 'Playlist importada'
+    const artworkUri = bestArtwork(page.info.thumbnails)
+    const tracks: {
+      title: string
+      artist?: string
+      durationMs?: number
+      youtubeId?: string
+    }[] = []
+    const seen = new Set<string>()
+    for (;;) {
+      signal?.throwIfAborted()
+      for (const node of page.items) {
+        if (node instanceof YTNodes.PlaylistVideo) {
+          tracks.push({
+            title: node.title.toString() || 'Canción no disponible',
+            artist: node.author.name,
+            durationMs: node.duration?.seconds
+              ? Math.round(node.duration.seconds * 1000)
+              : undefined,
+            youtubeId: node.id,
+          })
+        } else
+          tracks.push({
+            title: 'Canción no disponible',
+          })
+      }
+      if (!page.has_continuation) break
+      const key = page.items
+        .map((node) =>
+          node instanceof YTNodes.PlaylistVideo ? (node.set_video_id ?? node.id) : node.type,
+        )
+        .join(',')
+      if (seen.has(key)) throw new Error('No se pudo leer la playlist completa')
+      seen.add(key)
+      page = await page.getContinuation()
+    }
+    if (!tracks.length) throw new Error('La playlist no contiene canciones accesibles')
+    return {
+      title,
+      artworkUri,
+      tracks,
+    }
+  }
+
   static async artistSongsPage(
     item: CatalogItem,
     cursor?: string,

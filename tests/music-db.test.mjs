@@ -107,7 +107,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readCatalogItems('album')).toEqual([])
   expect(repository.readCatalogItems('song')).toEqual([])
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(6)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(7)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -315,7 +315,7 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
   db.close()
   connections.splice(connections.indexOf(db), 1)
   const { db: reopenedDb, repository: reopened } = connect(filename)
-  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(6)
+  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(7)
   expect(
     reopenedDb
       .query('PRAGMA table_info(playlists)')
@@ -1146,10 +1146,10 @@ test('downloads migrate from version 5 and share an asset between collections', 
   const { db, repository, adapter } = connect()
   repository.rememberCatalogItem(remoteTrack)
   db.exec(
-    'DROP TABLE download_requests; DROP TABLE audio_downloads; PRAGMA user_version = 5;',
+    'DROP TABLE download_requests; DROP TABLE audio_downloads; DROP TABLE playlist_imports; PRAGMA user_version = 5;',
   )
   const migrated = new MusicRepository(adapter)
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(6)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(7)
   expect(migrated.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
   migrated.requestDownloads(
     [
@@ -1191,6 +1191,53 @@ test('downloads migrate from version 5 and share an asset between collections', 
   expect(reopened.removeDownloads('playlist:two')[0].fileName).toBe('sori-test.m4a')
   expect(reopened.readDownloads()).toEqual([])
   expect(reopened.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+})
+
+test('import finalization keeps duplicate occurrences, order and is idempotent', () => {
+  const { repository, db } = connect()
+  repository.writePlaylistImport(
+    'draft',
+    JSON.stringify({
+      title: 'Playlist importada',
+    }),
+  )
+  const other = {
+    ...remoteTrack,
+    id: 'other',
+    title: 'Otra canción',
+  }
+  const songs = [
+    remoteTrack,
+    other,
+    remoteTrack,
+  ]
+  const id = repository.finishPlaylistImport(
+    'draft',
+    {
+      title: 'Playlist importada',
+    },
+    songs,
+  )
+  const entries = repository.readPlaylistEntries(id)
+  expect(entries.map((entry) => entry.trackId)).toEqual([
+    remoteTrackId,
+    'youtube-music:other',
+    remoteTrackId,
+  ])
+  expect(new Set(entries.map((entry) => entry.id)).size).toBe(3)
+  expect(
+    repository.finishPlaylistImport(
+      'draft',
+      {
+        title: 'Playlist importada',
+      },
+      songs,
+    ),
+  ).toBe(id)
+  expect(repository.readPlaylists().playlists).toHaveLength(1)
+  expect(repository.readPlaylistEntries(id)).toEqual(entries)
+  expect(repository.readPlaylistImports()[0].playlistId).toBe(id)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
