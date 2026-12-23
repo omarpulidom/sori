@@ -14,6 +14,7 @@ import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { albumFromSong } from '@/lib/recentMusic'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 import { acquireDownloadedAudio, getDownloadedRecord } from '@/store/trackDownloads'
+import { startNativePlayback } from './nativePlayback'
 import { completedSourceReason, isExpectedPlaybackEnd } from './playbackRecovery'
 import { resetPlayerScriptEvaluator } from './playerScript'
 import {
@@ -32,9 +33,9 @@ type MintToken = (
   signal: AbortSignal,
   onStage: (line: string) => void,
 ) => Promise<Uint8Array>
-type FileSource = Awaited<ReturnType<typeof resolveSabrAudio>>
-type LocalSource = NonNullable<ReturnType<typeof acquireDownloadedAudio>>
-type Source = FileSource | ProgressiveSource | LocalSource
+export type FileSource = Awaited<ReturnType<typeof resolveSabrAudio>>
+export type LocalSource = NonNullable<ReturnType<typeof acquireDownloadedAudio>>
+export type Source = FileSource | ProgressiveSource | LocalSource
 type SoriPlayer = AudioPlayer & {
   detachSource?: () => Promise<void>
   configureSoriSource?: (offsetMs: number, durationMs: number) => void
@@ -173,6 +174,28 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     cachedSources.set(track.id, source)
     return source
   }
+
+  const native = startNativePlayback({
+    resolve,
+    cached: getCachedPlaybackAudio,
+    clearCached: discardSource,
+    setActiveProgressive: (trackId, source) => {
+      currentProgressive =
+        trackId && source
+          ? {
+              trackId,
+              source,
+            }
+          : undefined
+    },
+    resetTransport: (track) => {
+      CatalogService.resetPlaybackSession(providerTrackId(track))
+      resetWebPo()
+      resetPlayerScriptEvaluator()
+      void resetProgressiveTransport()
+    },
+  })
+  if (native) return native
 
   function cancelUpcoming() {
     const previous = upcoming

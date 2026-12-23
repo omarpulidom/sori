@@ -1,5 +1,9 @@
 import { Directory, Paths } from 'expo-file-system'
 import { AppState } from 'react-native'
+import {
+  getNativeQueueDiagnosticSnapshot,
+  pauseNativeProjectionForDiagnostics,
+} from '@/lib/audio/nativePlayback'
 import { catalogTrack } from '@/lib/musicData'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 
@@ -187,6 +191,69 @@ export async function verifyPlayer(
     if (beforeReturn !== afterReturn) throw new Error('La pista anterior se volvió a descargar')
     report('Caché · pista anterior reutilizada sin descargar')
   } finally {
+    usePlayerStore.setState({
+      ...previous,
+      playbackId: usePlayerStore.getState().playbackId + 1,
+      isPlaying: false,
+      playRequested: previous.playRequested,
+    })
+  }
+}
+
+export async function verifyNativeQueue(signal: AbortSignal, report: (message: string) => void) {
+  const previous = usePlayerStore.getState()
+  const sample = catalogTrack({
+    provider: 'youtube-music',
+    kind: 'song',
+    id: 'YCQFQk0CER8',
+    title: 'Doh De Oh',
+    subtitle: 'Kevin MacLeod',
+    durationMs: 29687,
+  })
+  try {
+    usePlayerStore.setState({
+      repeatMode: 'off',
+    })
+    previous.playQueue(
+      Array.from(
+        {
+          length: 5,
+        },
+        () => sample,
+      ),
+    )
+    await waitFor((state) => state.isPlaying, signal, 150000)
+    const deadline = Date.now() + 150000
+    while (true) {
+      signal.throwIfAborted()
+      const native = getNativeQueueDiagnosticSnapshot()
+      if (native?.preparedCount === 5 && native.sourceKind !== 'hls') break
+      if (Date.now() > deadline) throw new Error('No se prepararon las cinco ocurrencias nativas')
+      await new Promise<void>((resolve) => setTimeout(resolve, 250))
+    }
+    if (usePlayerStore.getState().trackIndex !== 0) {
+      usePlayerStore.getState().playQueueTrack(0)
+      await waitFor((state) => state.trackIndex === 0 && state.isPlaying, signal)
+    }
+    report('N02 · cinco ocurrencias preparadas en AVQueuePlayer')
+    const initial = usePlayerStore.getState()
+    if (new Set(initial.queueOccurrenceIds).size !== 5)
+      throw new Error('Identidades de cola repetidas')
+    initial.seek(sample.id, Math.max(0, initial.durationMs - 2000), initial.playbackId)
+    await waitFor((state) => state.positionMs >= initial.durationMs - 2500, signal)
+    pauseNativeProjectionForDiagnostics(135000)
+    report('N02 · proyección JavaScript detenida durante 135 segundos. Puedes bloquear el iPhone.')
+    await waitFor(
+      (state) =>
+        state.trackIndex === 4 &&
+        state.playbackId > initial.playbackId &&
+        (!state.playRequested || state.positionMs > 1000),
+      signal,
+      200000,
+    )
+    report('N02 · avance nativo de cinco ocurrencias y reconciliación del snapshot')
+  } finally {
+    pauseNativeProjectionForDiagnostics(0)
     usePlayerStore.setState({
       ...previous,
       playbackId: usePlayerStore.getState().playbackId + 1,

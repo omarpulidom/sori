@@ -13,6 +13,7 @@ import { albumFromSong, rememberRecent } from '@/lib/recentMusic'
 
 type PlayerState = {
   queue: PlayerTrack[]
+  queueOccurrenceIds: string[]
   trackIndex: number
   positionMs: number
   isPlaying: boolean
@@ -28,6 +29,12 @@ type PlayerState = {
     positionMs: number,
     durationMs: number,
     resolvedAlbum?: CatalogItem,
+  ) => void
+  rememberPlayedOccurrence: (
+    occurrenceId: string,
+    resolvedAlbum?: CatalogItem,
+    trackOverride?: PlayerTrack,
+    recentEntry?: RecentMusicEntry,
   ) => void
   rememberPlayedAlbum: (playbackId: number, album: CatalogItem) => void
   shuffleOrder: number[] | null
@@ -52,8 +59,32 @@ type PlayerState = {
 }
 
 type QueueState = Pick<PlayerState, 'queue' | 'trackIndex' | 'shuffleOrder'>
+type QueueCommand = 'toggle' | 'next' | 'previous' | 'previousOrRestart' | 'seek'
+let commandSink:
+  | ((command: QueueCommand, occurrenceId?: string, positionMs?: number) => void)
+  | undefined
+let occurrenceSequence = 0
+const occurrencePrefix = Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+function newOccurrenceIds(count: number) {
+  return Array.from(
+    {
+      length: count,
+    },
+    () => `queue-${occurrencePrefix}-${++occurrenceSequence}`,
+  )
+}
+export function setNativeQueueCommandSink(sink?: typeof commandSink) {
+  commandSink = sink
+}
 
-function queueOrder(state: QueueState) {
+export function getQueueOccurrenceIds(state: Pick<PlayerState, 'queue' | 'queueOccurrenceIds'>) {
+  return state.queueOccurrenceIds.length === state.queue.length &&
+    new Set(state.queueOccurrenceIds).size === state.queue.length
+    ? state.queueOccurrenceIds
+    : newOccurrenceIds(state.queue.length)
+}
+
+export function queueOrder(state: QueueState) {
   return state.shuffleOrder ?? state.queue.map((_, index) => index)
 }
 
@@ -76,7 +107,10 @@ function shuffleIndices(indices: number[]) {
   return order
 }
 
-function removeQueueEntries(state: QueueState, indices: number[]) {
+function removeQueueEntries(
+  state: QueueState & Pick<PlayerState, 'queueOccurrenceIds'>,
+  indices: number[],
+) {
   const removed = new Set(indices)
   const newIndices = new Map<number, number>()
   const queue = state.queue.filter((_, index) => {
@@ -86,6 +120,7 @@ function removeQueueEntries(state: QueueState, indices: number[]) {
   })
   return {
     queue,
+    queueOccurrenceIds: getQueueOccurrenceIds(state).filter((_, index) => !removed.has(index)),
     trackIndex: newIndices.get(state.trackIndex) ?? 0,
     shuffleOrder:
       state.shuffleOrder?.flatMap((index) => {
@@ -208,6 +243,8 @@ export const usePlayerStore = create<PlayerState>()(
           ...selectTrack(state, index),
           durationMs: tracks[index].durationMs,
           queue: tracks,
+          queueOccurrenceIds:
+            tracks === state.queue ? getQueueOccurrenceIds(state) : newOccurrenceIds(tracks.length),
           playRequested: true,
           shuffleOrder,
           recentEntry,
@@ -217,6 +254,7 @@ export const usePlayerStore = create<PlayerState>()(
 
       return {
         queue: [],
+        queueOccurrenceIds: [],
         trackIndex: 0,
         positionMs: 0,
         durationMs: 0,
@@ -227,8 +265,9 @@ export const usePlayerStore = create<PlayerState>()(
         shuffleOrder: null,
         repeatMode: 'off',
         recentlyPlayed: [],
-        togglePlaying: () =>
-          set((state) => {
+        togglePlaying: () => {
+          if (commandSink) return commandSink('toggle')
+          return set((state) => {
             if (!state.queue[state.trackIndex]) return state
             if (
               !state.playRequested &&
@@ -242,10 +281,12 @@ export const usePlayerStore = create<PlayerState>()(
             return {
               playRequested: !state.playRequested,
             }
-          }),
-        next: () => moveTrack(1),
-        previous: () => moveTrack(-1),
+          })
+        },
+        next: () => (commandSink ? commandSink('next') : moveTrack(1)),
+        previous: () => (commandSink ? commandSink('previous') : moveTrack(-1)),
         previousOrRestart: () => {
+          if (commandSink) return commandSink('previousOrRestart')
           const state = get()
           const track = state.queue[state.trackIndex]
           if (!track) return
@@ -274,6 +315,22 @@ export const usePlayerStore = create<PlayerState>()(
               recentlyPlayed,
             }
           }),
+        rememberPlayedOccurrence: (occurrenceId, resolvedAlbum, trackOverride, recentEntry) =>
+          set((state) => {
+            const index = state.queueOccurrenceIds.indexOf(occurrenceId)
+            const track = state.queue[index] ?? trackOverride
+            if (!track) return state
+            const album = recentAlbumEntry(track, resolvedAlbum)
+            const entries = [
+              album,
+              recentEntry ?? (index === state.trackIndex ? state.recentEntry : undefined),
+            ].filter((entry): entry is RecentMusicEntry => entry !== undefined)
+            return entries.length
+              ? {
+                  recentlyPlayed: rememberRecent(state.recentlyPlayed, ...entries),
+                }
+              : state
+          }),
         rememberPlayedAlbum: (playbackId, resolvedAlbum) =>
           set((state) => {
             if (state.playbackId !== playbackId) return state
@@ -284,8 +341,18 @@ export const usePlayerStore = create<PlayerState>()(
                 }
               : state
           }),
-        seek: (trackId, positionMs, playbackId) =>
-          set((state) => {
+        seek: (trackId, positionMs, playbackId) => {
+          const current = get()
+          if (commandSink) {
+            if (
+              current.queue[current.trackIndex]?.id === trackId &&
+              Number.isFinite(positionMs) &&
+              (playbackId === undefined || playbackId === current.playbackId)
+            )
+              commandSink('seek', current.queueOccurrenceIds[current.trackIndex], positionMs)
+            return
+          }
+          return set((state) => {
             const track = state.queue[state.trackIndex]
             if (
               track?.id !== trackId ||
@@ -297,7 +364,8 @@ export const usePlayerStore = create<PlayerState>()(
               positionMs: Math.round(Math.max(0, Math.min(state.durationMs, positionMs))),
               seekRevision: state.seekRevision + 1,
             }
-          }),
+          })
+        },
         playQueue: (tracks, index = 0, recentEntry) => {
           startQueue(tracks, index, recentEntry)
         },
@@ -312,6 +380,7 @@ export const usePlayerStore = create<PlayerState>()(
             if (!state.queue.length)
               return {
                 queue: tracks,
+                queueOccurrenceIds: newOccurrenceIds(tracks.length),
                 ...selectTrack(state, 0),
                 durationMs: tracks[0].durationMs,
                 shuffleOrder: null,
@@ -323,9 +392,16 @@ export const usePlayerStore = create<PlayerState>()(
               ...tracks,
               ...state.queue.slice(insertAt),
             ]
+            const ids = getQueueOccurrenceIds(state)
+            const queueOccurrenceIds = [
+              ...ids.slice(0, insertAt),
+              ...newOccurrenceIds(tracks.length),
+              ...ids.slice(insertAt),
+            ]
             if (!state.shuffleOrder)
               return {
                 queue,
+                queueOccurrenceIds,
               }
 
             const nextPosition = state.shuffleOrder.indexOf(state.trackIndex) + 1
@@ -335,6 +411,7 @@ export const usePlayerStore = create<PlayerState>()(
             shuffleOrder.splice(nextPosition, 0, ...tracks.map((_, index) => insertAt + index))
             return {
               queue,
+              queueOccurrenceIds,
               shuffleOrder,
             }
           })
@@ -347,6 +424,10 @@ export const usePlayerStore = create<PlayerState>()(
               queue: [
                 ...state.queue,
                 ...tracks,
+              ],
+              queueOccurrenceIds: [
+                ...getQueueOccurrenceIds(state),
+                ...newOccurrenceIds(tracks.length),
               ],
               shuffleOrder: state.shuffleOrder
                 ? [
@@ -383,12 +464,14 @@ export const usePlayerStore = create<PlayerState>()(
               ...order.slice(0, currentPosition + 1),
               ...upcoming,
             ]
+            const ids = getQueueOccurrenceIds(state)
             return state.shuffleOrder
               ? {
                   shuffleOrder: nextOrder,
                 }
               : {
                   queue: nextOrder.map((index) => state.queue[index]),
+                  queueOccurrenceIds: nextOrder.map((index) => ids[index]),
                 }
           }),
         toggleShuffle: () =>
@@ -405,11 +488,16 @@ export const usePlayerStore = create<PlayerState>()(
                   ...shuffleIndices(upcoming),
                 ],
               }
+            const ids = getQueueOccurrenceIds(state)
             return {
               queue: [
                 ...played,
                 ...upcoming.sort((a, b) => a - b),
               ].map((index) => state.queue[index]),
+              queueOccurrenceIds: [
+                ...played,
+                ...upcoming,
+              ].map((index) => ids[index]),
               trackIndex: currentPosition,
               shuffleOrder: null,
             }
@@ -442,6 +530,7 @@ export const usePlayerStore = create<PlayerState>()(
               recentlyPlayed: RecentMusicEntry[]
               repeatMode: PlayerState['repeatMode']
               queueIds: string[]
+              queueOccurrenceIds: string[]
               trackIndex: number
               positionMs: number
               durationMs: number
@@ -452,6 +541,15 @@ export const usePlayerStore = create<PlayerState>()(
         const queueIds = Array.isArray(state?.queueIds) ? state.queueIds : []
         const savedIndex = state?.trackIndex ?? 0
         const indices = new Map<number, number>()
+        const restoredIds = state?.queueOccurrenceIds
+        const occurrenceIds = newOccurrenceIds(queueIds.length)
+        if (
+          Array.isArray(restoredIds) &&
+          restoredIds.length === queueIds.length &&
+          restoredIds.every((id) => typeof id === 'string' && id.length > 0) &&
+          new Set(restoredIds).size === queueIds.length
+        )
+          occurrenceIds.splice(0, occurrenceIds.length, ...restoredIds)
         const queue = queueIds.flatMap((id, index) => {
           const item = typeof id === 'string' ? readTrackItem(id) : undefined
           if (!item) return []
@@ -481,6 +579,7 @@ export const usePlayerStore = create<PlayerState>()(
         return {
           ...current,
           queue,
+          queueOccurrenceIds: Array.from(indices.keys(), (index) => occurrenceIds[index]),
           trackIndex,
           durationMs,
           positionMs:
@@ -503,6 +602,7 @@ export const usePlayerStore = create<PlayerState>()(
         recentlyPlayed: state.recentlyPlayed,
         repeatMode: state.repeatMode,
         queueIds: state.queue.map((track) => track.id),
+        queueOccurrenceIds: state.queueOccurrenceIds,
         trackIndex: state.trackIndex,
         durationMs: state.durationMs,
         positionMs: state.isPlaying ? Math.floor(state.positionMs / 1000) * 1000 : state.positionMs,

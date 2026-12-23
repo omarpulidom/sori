@@ -285,7 +285,7 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
          guard self.canStartPlayback() else {
            return
          }
-@@ -260,11 +262,19 @@
+@@ -260,12 +262,20 @@
        }
  
        Function("pause") { player in
@@ -294,19 +294,105 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
          if !player.keepAudioSessionActive {
            self.deactivateSession()
          }
-+      }
-+
+       }
+ 
 +      Function("configureSoriSource") { (player: AudioPlayer, offsetMs: Double, durationMs: Double) in
 +        player.configureSoriSource(offsetMs: offsetMs, durationMs: durationMs)
-       }
++      }
 +
 +      AsyncFunction("detachSource") { (player: AudioPlayer) in
 +        player.detachSoriSource()
 +      }.runOnQueue(.main)
- 
++
        Function("remove") { player in
          self.registry.remove(player)
-@@ -651,6 +661,11 @@
+         self.unregisterAudioSessionActivityKeeper(player.id)
+@@ -315,8 +325,84 @@
+         playlist.owningRegistry = self.registry
+         self.registry.add(playlist)
+         return playlist
++      }
++
++      AsyncFunction("soriEnable") { (playlist: AudioPlaylist) -> String in
++        let playlistId = playlist.id
++        playlist.enableSoriQueue { [weak self] in self?.activateSoriQueue(id: playlistId) }
++        playlist.soriOnRelease = { [weak self] in self?.unregisterAudioSessionActivityKeeper(playlistId) }
++        return playlist.soriQueue?.snapshot() ?? "{}"
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriApplyQueue") { (playlist: AudioPlaylist, json: String) -> String in
++        let configuration = try JSONDecoder().decode(SoriQueueConfiguration.self, from: Data(json.utf8))
++        playlist.soriQueue?.apply(configuration)
++        return playlist.soriQueue?.snapshot() ?? "{}"
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriSupplySource") { (playlist: AudioPlaylist, occurrence: String, revision: Int, request: Int, json: String) async throws -> String in
++        let source = try JSONDecoder().decode(SoriQueueSource.self, from: Data(json.utf8))
++        // Downloads were already verified before their SQLite commit. Validate
++        // session files before they enter the future native queue.
++        if request < 0 && source.kind == "file" {
++          guard let url = URL(string: source.uri), url.isFileURL else { return "invalid" }
++          let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
++          let deadline = DispatchWorkItem { asset.cancelLoading() }
++          DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: deadline)
++          defer { deadline.cancel() }
++          guard let duration = try? await asset.load(.duration),
++                let playable = try? await asset.load(.isPlayable), playable,
++                duration.seconds.isFinite, abs(duration.seconds * 1000 - source.durationMs) <= 2000 else {
++            SoriDiagnostics.shared.record("queue_native", "prepared_file_invalid", level: "warn", fields: [
++              "playerId": playlist.id, "occurrenceId": occurrence, "sourceId": source.id
++            ])
++            return "invalid"
++          }
++        }
++        return await MainActor.run {
++          playlist.soriQueue?.supply(source, occurrence: occurrence, revision: revision, request: request) == true ? "accepted" : "stale"
++        }
+       }
+ 
++      AsyncFunction("soriUpdateSource") { (playlist: AudioPlaylist, occurrence: String, json: String) in
++        let source = try JSONDecoder().decode(SoriQueueSource.self, from: Data(json.utf8))
++        playlist.soriQueue?.updateSource(source, occurrence: occurrence)
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriOfferPromotion") { (playlist: AudioPlaylist, occurrence: String, generation: Int, json: String) -> Bool in
++        let source = try JSONDecoder().decode(SoriQueueSource.self, from: Data(json.utf8))
++        return playlist.soriQueue?.offerPromotion(source, occurrence: occurrence, generation: generation) ?? false
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriSourceFailed") { (playlist: AudioPlaylist, occurrence: String, request: Int, sourceId: String) in
++        playlist.soriQueue?.sourceFailed(occurrence: occurrence, request: request, sourceId: sourceId)
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriQueueCommand") { (playlist: AudioPlaylist, json: String) -> String in
++        let command = try JSONDecoder().decode(SoriQueueCommand.self, from: Data(json.utf8))
++        playlist.soriQueue?.command(command.command, occurrence: command.occurrenceId, position: command.positionMs)
++        return playlist.soriQueue?.snapshot() ?? "{}"
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriSnapshot") { (playlist: AudioPlaylist) -> String in
++        playlist.soriQueue?.snapshot() ?? "{}"
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriAcknowledge") { (playlist: AudioPlaylist, through: Int) in
++        playlist.soriQueue?.acknowledge(through)
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriClose") { (playlist: AudioPlaylist) in
++        playlist.soriQueue?.close()
++        playlist.soriQueue = nil
++        playlist.soriOnRelease?()
++        playlist.soriOnRelease = nil
++        if playlist.isActiveForLockScreen {
++          playlist.setActiveForLockScreen(false, metadata: nil, options: nil)
++        }
++        self.registry.remove(playlist)
++      }.runOnQueue(.main)
++
+       Property("id") { playlist in
+         playlist.id
+       }
+@@ -651,6 +737,11 @@
        return
      }
  
@@ -318,10 +404,14 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
      switch interruptionType {
      case .began:
        handleInterruptionBegan()
-@@ -673,6 +688,14 @@
+@@ -673,6 +764,18 @@
      playerVolumes.removeAll()
  
      registry.allPlayables.forEach { playable in
++      if let playlist = playable as? AudioPlaylist, let queue = playlist.soriQueue {
++        DispatchQueue.main.async { queue.beginInterruption() }
++        return
++      }
 +      if let player = playable as? AudioPlayer, player.soriManaged {
 +        player.soriInterrupted = true
 +        player.soriResumeRecommended = nil
@@ -333,7 +423,7 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
        if playable.isPlaying {
          interruptedPlayers.insert(playable.id)
          switch interruptionMode {
-@@ -696,11 +719,25 @@
+@@ -696,11 +799,26 @@
  
    private func handleInterruptionEnded(with options: AVAudioSession.InterruptionOptions) {
      sessionQueue.async { [weak self] in
@@ -346,6 +436,7 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
 +      let activated = self.audioEnabled.withLock({ $0 }) && self.applySessionActive(true)
 +      let recommended = options.contains(.shouldResume) && activated
 +      DispatchQueue.main.async {
++        self.registry.allPlaylists.values.forEach { $0.soriQueue?.endInterruption(recommended: recommended) }
 +        self.registry.allPlayers.values.forEach { player in
 +          guard player.soriManaged, player.soriInterrupted else { return }
 +          player.soriInterrupted = false
@@ -364,7 +455,7 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
        }
      }
    }
-@@ -712,6 +749,7 @@
+@@ -712,6 +830,7 @@
        return
      }
  
@@ -372,7 +463,7 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
      switch reason {
      case .oldDeviceUnavailable:
        pauseAllPlayers()
-@@ -722,6 +760,7 @@
+@@ -722,12 +841,16 @@
  
    #if os(iOS)
    @objc private func handleMediaServicesReset(_ notification: Notification) {
@@ -380,12 +471,23 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
      reconfigureAudioSession()
  
      registry.allRecorders.values.forEach { recorder in
-@@ -784,7 +823,11 @@
+       recorder.handleMediaServicesReset()
+     }
+ 
++    registry.allPlaylists.values.forEach { playlist in
++      if let queue = playlist.soriQueue { DispatchQueue.main.async { queue.mediaReset() } }
++    }
+     registry.allPlayers.values.forEach { player in
+       if player.isPlaying {
+         player.wasPlaying = true
+@@ -784,7 +907,13 @@
  
    private func pauseAllPlayers() {
      registry.allPlayables.forEach { playable in
 -      if playable.isPlaying {
-+      if let player = playable as? AudioPlayer, player.soriManaged, player.soriWantsPlayback {
++      if let playlist = playable as? AudioPlaylist, playlist.soriQueue != nil {
++        playlist.soriCommand("pause")
++      } else if let player = playable as? AudioPlayer, player.soriManaged, player.soriWantsPlayback {
 +        player.pause()
 +        player.soriResumeRecommended = false
 +        player.updateStatus(with: [:])
@@ -393,6 +495,23 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
          playable.wasPlaying = true
          playable.pause()
        }
+@@ -927,6 +1056,16 @@
+         return
+       }
+       self.applySessionActive(true)
++    }
++  }
++
++  private func activateSoriQueue(id: String) {
++    sessionQueue.async { [weak self] in
++      guard let self, self.audioEnabled.withLock({ $0 }) else { return }
++      let registered = self.registerAudioSessionActivityKeeper(id)
++      if !self.sessionIsActive && !self.applySessionActive(true) && registered {
++        self.audioSessionActivityKeepers.remove(id)
++      }
+     }
+   }
+ 
 diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
 --- a/ios/AudioPlayer.swift
 +++ b/ios/AudioPlayer.swift
@@ -685,7 +804,7 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
 -      info[MPMediaItemPropertyPlaybackDuration] = playable.duration
 -      info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = playable.currentTime
 +      if let player = playable as? AudioPlayer, player.soriManaged {
-+        info[MPMediaItemPropertyPlaybackDuration] = player.soriDurationMs
++        info[MPMediaItemPropertyPlaybackDuration] = player.soriDurationMs / 1000
 +        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime + player.soriOffsetMs / 1000
 +      } else {
 +        info[MPMediaItemPropertyPlaybackDuration] = playable.duration
@@ -720,18 +839,20 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
        return .success
      }
      remoteCommandTargets.append((remoteCommandCenter.pauseCommand, pauseTarget))
-@@ -321,7 +335,9 @@
+@@ -321,7 +335,11 @@
          return .commandFailed
        }
  
 -      if playable.isPlaying {
 +      if let player = playable as? AudioPlayer, player.soriManaged {
 +        player.soriRemoteCommand(player.soriWantsPlayback ? "pause" : "play")
++      } else if let playlist = playable as? AudioPlaylist, playlist.soriQueue != nil {
++        playlist.soriCommand("toggle")
 +      } else if playable.isPlaying {
          playable.pause()
        } else {
          playable.play(at: Float(playable.currentRate > 0 ? playable.currentRate : 1.0))
-@@ -336,6 +352,11 @@
+@@ -336,6 +354,15 @@
          return .commandFailed
        }
  
@@ -740,10 +861,14 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
 +        player.soriRemoteCommand("seek", positionMs: event.positionTime * 1000)
 +        return .success
 +      }
++      if let playlist = playable as? AudioPlaylist, playlist.soriQueue != nil {
++        playlist.soriCommand("seek", position: event.positionTime * 1000)
++        return .success
++      }
        let seekTime = MediaController.cmTime(seconds: event.positionTime)
        playable.lockScreenPlayer.seek(to: seekTime)
  
-@@ -352,6 +373,11 @@
+@@ -352,6 +379,15 @@
        }
  
        let currentTime = playable.lockScreenPlayer.currentTime()
@@ -752,16 +877,24 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
 +        player.soriRemoteCommand("seek", positionMs: player.currentTime * 1000 + player.soriOffsetMs + event.interval * 1000)
 +        return .success
 +      }
++      if let playlist = playable as? AudioPlaylist, playlist.soriQueue != nil {
++        playlist.soriCommand("seek", position: playlist.currentTime * 1000 + event.interval * 1000)
++        return .success
++      }
        let seekTime = currentTime + MediaController.cmTime(seconds: event.interval)
        playable.lockScreenPlayer.seek(to: seekTime, toleranceBefore: .zero, toleranceAfter: .zero)
  
-@@ -368,6 +394,11 @@
+@@ -368,6 +404,15 @@
        }
  
        let currentTime = playable.lockScreenPlayer.currentTime()
 +      SoriDiagnostics.shared.record("audio_native", "remote_skip_backward", fields: ["playerId": playable.id, "intervalMs": event.interval * 1000])
 +      if let player = playable as? AudioPlayer, player.soriManaged {
 +        player.soriRemoteCommand("seek", positionMs: player.currentTime * 1000 + player.soriOffsetMs - event.interval * 1000)
++        return .success
++      }
++      if let playlist = playable as? AudioPlaylist, playlist.soriQueue != nil {
++        playlist.soriCommand("seek", position: playlist.currentTime * 1000 - event.interval * 1000)
 +        return .success
 +      }
        let seekTime = currentTime - MediaController.cmTime(seconds: event.interval)
@@ -780,3 +913,804 @@ index 3194a8e..f75d662 100644
    /** Fired when audio sampling is enabled and new sample data is available. */
    audioSampleUpdate(data: AudioSample): void;
  };
+diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
+--- a/ios/AudioPlaylist.swift
++++ b/ios/AudioPlaylist.swift
+@@ -1,6 +1,10 @@
+ import ExpoModulesCore
+ import AVFoundation
+ import Combine
++import SoriStreaming
++#if os(iOS)
++import UIKit
++#endif
+ 
+ private enum PlaylistConstants {
+   static let playlistStatusUpdate = "playlistStatusUpdate"
+@@ -9,6 +13,31 @@
+ 
+ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayable {
+   let id = UUID().uuidString
++  var soriQueue: SoriQueueCoordinator?
++  var soriOnRelease: (() -> Void)?
++
++  func enableSoriQueue(activateSession: @escaping () -> Void) {
++    guard soriQueue == nil else { return }
++    cancellables.removeAll()
++    if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
++    endObserver = nil
++    if let timeToken { ref.removeTimeObserver(timeToken) }
++    timeToken = nil
++    ref.pause()
++    ref.removeAllItems()
++    soriQueue = SoriQueueCoordinator(playlist: self)
++    soriQueue?.activateSession = activateSession
++  }
++
++  func soriPublish(_ snapshot: String) {
++    emit(event: "soriQueueUpdate", payload: ["snapshot": snapshot])
++    if isActiveForLockScreen { MediaController.shared.updateNowPlayingInfo(for: self) }
++  }
++
++  func soriCommand(_ command: String, occurrence: String? = nil, position: Double? = nil) {
++    let execute = { [weak self] in self?.soriQueue?.command(command, occurrence: occurrence, position: position) }
++    if Thread.isMainThread { execute() } else { DispatchQueue.main.async { execute() } }
++  }
+   private let interval: Double
+   private(set) var currentRate: Float = 1.0
+   var isActiveForLockScreen = false
+@@ -42,12 +71,14 @@
+   weak var owningRegistry: AudioComponentRegistry?
+ 
+   var duration: Double {
++    if let soriQueue { return soriQueue.durationMs / 1000 }
+     let d = ref.currentItem?.duration.seconds ?? 0.0
+     return d.isNaN ? 0.0 : d
+   }
+ 
+   var currentTime: Double {
+-    ref.currentItem?.currentTime().seconds ?? 0.0
++    if let soriQueue { return soriQueue.positionMs / 1000 }
++    return ref.currentItem?.currentTime().seconds ?? 0.0
+   }
+ 
+   var isLoaded: Bool {
+@@ -95,6 +126,7 @@
+   }
+ 
+   func play(at rate: Float) {
++    if soriQueue != nil { soriCommand("play"); return }
+     registerTimeObserver()
+     ref.playImmediately(atRate: rate)
+ 
+@@ -104,6 +136,7 @@
+   }
+ 
+   func pause() {
++    if soriQueue != nil { soriCommand("pause"); return }
+     ref.pause()
+ 
+     if isActiveForLockScreen {
+@@ -112,6 +145,7 @@
+   }
+ 
+   func next() {
++    if soriQueue != nil { soriCommand("next"); return }
+     if currentTrackIndex < sources.count - 1 {
+       ref.advanceToNextItem()
+     } else if loopMode == .all && !sources.isEmpty {
+@@ -120,6 +154,7 @@
+   }
+ 
+   func previous() {
++    if soriQueue != nil { soriCommand("previous"); return }
+     if currentTrackIndex > 0 {
+       let wasPlaying = isPlaying
+       rebuildPlaylist(startingAt: currentTrackIndex - 1)
+@@ -136,6 +171,7 @@
+   }
+ 
+   func previousTrack() {
++    if soriQueue != nil { soriCommand("previousOrRestart"); return }
+     previous()
+   }
+ 
+@@ -413,6 +449,10 @@
+   }
+ 
+   public override func sharedObjectWillRelease() {
++    soriOnRelease?()
++    soriOnRelease = nil
++    soriQueue?.close()
++    soriQueue = nil
+     ref.currentItem?.cancelPendingSeeks()
+     owningRegistry?.remove(self)
+     cancellables.removeAll()
+@@ -431,5 +471,687 @@
+ 
+     ref.pause()
+     ref.removeAllItems()
++  }
++}
++
++// Sori's queue owns the AVQueuePlayer while the standard AudioPlaylist API remains available.
++struct SoriQueueEntry: Codable {
++  let id: String
++  let trackId: String
++  let title: String
++  let artist: String
++  let albumTitle: String
++  let artworkUrl: String?
++  let durationMs: Double
++}
++
++struct SoriQueueConfiguration: Codable {
++  let revision: Int
++  let entries: [SoriQueueEntry]
++  let selected: String?
++  let select: Bool
++  let positionMs: Double
++  let intent: Bool
++  let repeatMode: String
++}
++
++struct SoriQueueSource: Codable {
++  let id: String
++  let uri: String
++  let providerId: String
++  let durationMs: Double
++  let startMs: Double
++  var bufferedUntilMs: Double
++  var complete: Bool
++  let kind: String
++  let sourceId: String?
++  let manifestId: String?
++}
++
++struct SoriQueueCommand: Codable {
++  let command: String
++  let occurrenceId: String?
++  let positionMs: Double?
++}
++
++struct SoriQueueStart: Codable {
++  let generation: Int
++  let occurrenceId: String
++  let sourceId: String
++}
++
++final class SoriQueueCoordinator {
++  private weak var playlist: AudioPlaylist?
++  private var player: AVQueuePlayer
++  private var entries: [SoriQueueEntry] = []
++  private var descriptors: [String: SoriQueueSource] = [:]
++  private var futureItems: [String: AVPlayerItem] = [:]
++  private var currentItem: AVPlayerItem?
++  private var currentSource: SoriQueueSource?
++  private var promotion: SoriQueueSource?
++  private var promotionTask: Task<Void, Never>?
++  private var promotionStartedAt: Double = 0
++  private var timer: DispatchSourceTimer?
++  private var endObserver: NSObjectProtocol?
++  private var revision = 0
++  private var sequence = 0
++  private var generation = 0
++  private var request = 0
++  private var occurrenceId: String?
++  private var targetMs: Double = 0
++  private var lastPositionMs: Double = 0
++  private var lastProgressAt = ProcessInfo.processInfo.systemUptime
++  private var attachedAt = ProcessInfo.processInfo.systemUptime
++  private var retryCount = 0
++  private var progressStartMs: Double = 0
++  private var state = "idle"
++  private var reason = "initial"
++  private var repeatMode = "off"
++  private var seekGeneration = 0
++  private var pendingSeek = false
++  private var seeking = false
++  private var startedGeneration = -1
++  private var starts: [SoriQueueStart] = []
++  private var lastSampleAt: Double = 0
++  private var lastPublishedAt: Double = 0
++  private var detached = false
++  private(set) var intent = false
++  private(set) var interrupted = false
++  var activateSession: (() -> Void)?
++
++  init(playlist: AudioPlaylist) {
++    self.playlist = playlist
++    self.player = playlist.ref
++    player.actionAtItemEnd = .pause
++    endObserver = NotificationCenter.default.addObserver(
++      forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main
++    ) { [weak self] notification in
++      guard let self, let item = notification.object as? AVPlayerItem,
++            self.currentItem === item, self.player.currentItem === item else { return }
++      self.handleEnd(item)
++    }
++    let timer = DispatchSource.makeTimerSource(queue: .main)
++    timer.schedule(deadline: .now(), repeating: .milliseconds(250))
++    timer.setEventHandler { [weak self] in self?.tick() }
++    self.timer = timer
++    timer.resume()
++  }
++
++  var positionMs: Double {
++    if pendingSeek || seeking || currentItem == nil { return targetMs }
++    let seconds = currentItem?.currentTime().seconds ?? 0
++    return seconds.isFinite ? max(0, min(durationMs, seconds * 1000 + (currentSource?.startMs ?? 0))) : lastPositionMs
++  }
++
++  var durationMs: Double {
++    currentSource?.durationMs ?? entries.first { $0.id == occurrenceId }?.durationMs ?? 0
++  }
++
++  private var playing: Bool {
++    player.timeControlStatus == .playing && !pendingSeek && !seeking
++  }
++
++  private func log(_ event: String, level: String = "info", fields: [String: Any] = [:]) {
++    var values: [String: Any] = [
++      "playerId": playlist?.id ?? "", "revision": revision, "generation": generation,
++      "occurrenceId": occurrenceId ?? "", "positionMs": positionMs, "durationMs": durationMs,
++      "intent": intent, "state": state, "reason": reason, "request": request
++    ]
++    if let source = currentSource {
++      values["providerId"] = source.providerId
++      values["sourceId"] = source.sourceId ?? source.id
++      values["manifestId"] = source.manifestId
++    }
++    values.merge(fields) { _, new in new }
++    SoriDiagnostics.shared.record("queue_native", event, level: level, fields: values)
++  }
++
++  func snapshot() -> String {
++    var retained = Set(descriptors.values.map(\.id))
++    if let source = currentSource { retained.insert(source.id) }
++    if let promotion { retained.insert(promotion.id) }
++    let history = starts.map { ["generation": $0.generation, "occurrenceId": $0.occurrenceId, "sourceId": $0.sourceId] as [String: Any] }
++    let data: [String: Any] = [
++      "revision": revision, "sequence": sequence, "generation": generation, "request": request,
++      "occurrenceId": occurrenceId ?? "", "positionMs": positionMs, "durationMs": durationMs,
++      "playing": playing, "intent": intent, "interrupted": interrupted, "state": state, "reason": reason,
++      "sourceId": currentSource?.id ?? "", "providerId": currentSource?.providerId ?? "",
++      "retainedSourceIds": Array(retained), "preparedOccurrenceIds": Array(descriptors.keys),
++      "order": entries.map(\.id),
++      "starts": history
++    ]
++    guard let bytes = try? JSONSerialization.data(withJSONObject: data),
++          let result = String(data: bytes, encoding: .utf8) else { return "{}" }
++    return result
++  }
++
++  private func publish() {
++    guard !detached else { return }
++    sequence += 1
++    lastPublishedAt = ProcessInfo.processInfo.systemUptime
++    playlist?.soriPublish(snapshot())
++  }
++
++  func acknowledge(_ through: Int) {
++    starts.removeAll { $0.generation <= through }
++  }
++
++  func apply(_ configuration: SoriQueueConfiguration) {
++    guard configuration.revision > revision, !detached else { return }
++    revision = configuration.revision
++    let previousEntries = entries
++    entries = configuration.entries
++    // A future item can become audible while a queue edit is crossing the bridge.
++    // Preserve that item and apply the remainder of the requested order.
++    if !configuration.select, let occurrenceId,
++       !entries.contains(where: { $0.id == occurrenceId }),
++       let oldIndex = previousEntries.firstIndex(where: { $0.id == occurrenceId }) {
++      let preceding = previousEntries.prefix(oldIndex).reversed().first { previous in
++        entries.contains(where: { $0.id == previous.id })
++      }
++      let insertion = preceding.flatMap { previous in entries.firstIndex(where: { $0.id == previous.id }) }.map { $0 + 1 } ?? 0
++      entries.insert(previousEntries[oldIndex], at: insertion)
++      log("audible_item_retained")
++    }
++    repeatMode = configuration.repeatMode
++    let ids = Set(entries.map(\.id))
++    for id in Array(descriptors.keys) where !ids.contains(id) {
++      descriptors.removeValue(forKey: id)
++    }
++    if configuration.select || occurrenceId.map({ !ids.contains($0) }) != false {
++      intent = configuration.intent
++      if intent { activateSession?() }
++      if let selected = configuration.selected, ids.contains(selected) {
++        select(selected, position: configuration.positionMs, cause: "selection")
++      } else {
++        detachItems()
++        descriptors.removeAll()
++        occurrenceId = nil
++        intent = false
++        state = "idle"
++      }
++    } else {
++      rebuildFuture()
++    }
++    log("queue_applied", fields: ["trackCount": entries.count])
++    publish()
++  }
++
++  private func metadata() {
++    guard let entry = entries.first(where: { $0.id == occurrenceId }) else {
++      playlist?.metadata = nil
++      return
++    }
++    var metadata = Metadata()
++    metadata.title = entry.title
++    metadata.artist = entry.artist
++    metadata.albumTitle = entry.albumTitle
++    metadata.artworkUrl = entry.artworkUrl.flatMap(URL.init(string:))
++    playlist?.metadata = metadata
++  }
++
++  private func nextId(_ direction: Int, natural: Bool = false) -> String? {
++    guard let index = entries.firstIndex(where: { $0.id == occurrenceId }), !entries.isEmpty else { return nil }
++    if natural && repeatMode == "one" { return entries[index].id }
++    let next = index + direction
++    if entries.indices.contains(next) { return entries[next].id }
++    if repeatMode == "all" { return entries[(next + entries.count) % entries.count].id }
++    return nil
++  }
++
++  private func createItem(_ source: SoriQueueSource) -> AVPlayerItem? {
++    guard let url = URL(string: source.uri), url.isFileURL || url.host == "127.0.0.1" else { return nil }
++    return AVPlayerItem(url: url)
++  }
++
++  private func cancelPromotion() {
++    promotionTask?.cancel()
++    promotionTask = nil
++    promotion = nil
++  }
++
++  private func detachItems() {
++    player.pause()
++    seekGeneration += 1
++    pendingSeek = false
++    seeking = false
++    cancelPromotion()
++    let items = player.items()
++    items.forEach { $0.cancelPendingSeeks() }
++    currentItem = nil
++    currentSource = nil
++    futureItems.removeAll()
++    player.removeAllItems()
++    items.forEach { $0.asset.cancelLoading() }
++  }
++
++  private func removeFutureItems() {
++    for item in player.items() where item !== currentItem {
++      item.cancelPendingSeeks()
++      player.remove(item)
++      item.asset.cancelLoading()
++    }
++    futureItems.removeAll()
++  }
++
++  private func rebuildFuture() {
++    removeFutureItems()
++    guard repeatMode != "one", let currentItem,
++          let index = entries.firstIndex(where: { $0.id == occurrenceId }) else { return }
++    var upcoming = Array(entries.dropFirst(index + 1))
++    if repeatMode == "all" { upcoming += Array(entries.prefix(index)) }
++    var last = currentItem
++    for entry in upcoming.prefix(4) {
++      guard let source = descriptors[entry.id], source.kind != "hls",
++            let item = createItem(source), player.canInsert(item, after: last) else { break }
++      player.insert(item, after: last)
++      futureItems[entry.id] = item
++      last = item
++    }
++  }
++
++  private func select(_ id: String, position: Double, cause: String) {
++    let previousId = occurrenceId
++    let nextItem = futureItems[id]
++    let nextSource = descriptors[id]
++    player.pause()
++    seekGeneration += 1
++    pendingSeek = false
++    seeking = false
++    cancelPromotion()
++    if let previousId, descriptors[previousId]?.kind == "hls" {
++      descriptors.removeValue(forKey: previousId)
++    }
++    occurrenceId = id
++    generation += 1
++    request += 1
++    retryCount = 0
++    reason = cause
++    targetMs = max(0, position)
++    lastPositionMs = targetMs
++    progressStartMs = targetMs
++    startedGeneration = -1
++    metadata()
++    // Reuse the queued item for natural forward transitions; rebuild only future items.
++    if position <= 0, let nextItem, let nextSource,
++       player.items().dropFirst().first === nextItem {
++      let previousItem = currentItem
++      previousItem?.cancelPendingSeeks()
++      currentItem = nextItem
++      currentSource = nextSource
++      player.advanceToNextItem()
++      previousItem?.asset.cancelLoading()
++      prepareAttached()
++    } else {
++      detachItems()
++      if let source = descriptors[id] {
++        attach(source, position: targetMs)
++      } else {
++        state = "waitingSource"
++      }
++    }
++    log("selected")
++  }
++
++  private func prepareAttached() {
++    pendingSeek = true
++    seeking = false
++    state = "loading"
++    attachedAt = ProcessInfo.processInfo.systemUptime
++    lastProgressAt = attachedAt
++    rebuildFuture()
+   }
++
++  private func attach(_ source: SoriQueueSource, position: Double) {
++    guard let item = createItem(source) else {
++      state = "waitingSource"
++      return
++    }
++    detachItems()
++    currentSource = source
++    currentItem = item
++    targetMs = max(0, min(source.durationMs, position))
++    player.insert(item, after: nil)
++    prepareAttached()
++    log("source_attached", fields: ["sourceType": source.kind])
++  }
++
++  func supply(_ source: SoriQueueSource, occurrence: String, revision suppliedRevision: Int, request suppliedRequest: Int) -> Bool {
++    guard !detached, suppliedRevision == revision, entries.contains(where: { $0.id == occurrence }),
++          source.durationMs > 0, createItem(source) != nil else { return false }
++    if occurrence == occurrenceId {
++      guard request == suppliedRequest, state == "waitingSource" else { return false }
++      descriptors[occurrence] = source
++      attach(source, position: targetMs)
++    } else {
++      guard source.kind != "hls" else { return false }
++      descriptors[occurrence] = source
++      rebuildFuture()
++    }
++    publish()
++    return true
++  }
++
++  func updateSource(_ source: SoriQueueSource, occurrence: String) {
++    guard occurrence == occurrenceId, source.id == currentSource?.id else { return }
++    currentSource = source
++    descriptors[occurrence] = source
++  }
++
++  func offerPromotion(_ source: SoriQueueSource, occurrence: String, generation suppliedGeneration: Int) -> Bool {
++    guard occurrence == occurrenceId, generation == suppliedGeneration, currentSource?.kind == "hls",
++          source.kind != "hls", source.startMs == 0, source.providerId == currentSource?.providerId, abs(source.durationMs - durationMs) <= 2000,
++          promotion == nil, let url = URL(string: source.uri), url.isFileURL else { return false }
++    promotion = source
++    promotionStartedAt = ProcessInfo.processInfo.systemUptime
++    // AVURLAsset validates the complete candidate while the old item stays audible.
++    let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
++    let expectedGeneration = generation
++    let expectedSourceId = currentSource?.id
++    promotionTask = Task { [weak self] in
++      let duration = try? await asset.load(.duration)
++      let playable = (try? await asset.load(.isPlayable)) ?? false
++      guard !Task.isCancelled else { return }
++      DispatchQueue.main.async {
++        guard let self, self.generation == expectedGeneration, self.currentSource?.id == expectedSourceId,
++              self.promotion?.id == source.id else { return }
++        self.promotionTask = nil
++        guard playable, let duration, duration.seconds.isFinite,
++              abs(duration.seconds * 1000 - source.durationMs) <= 2000 else {
++          self.promotion = nil
++          self.reason = "promotion_failed"
++          self.log("promotion_failed", level: "warn")
++          self.publish()
++          return
++        }
++        self.promoteIfReady()
++      }
++    }
++    publish()
++    return true
++  }
++
++  private func promoteIfReady(force: Bool = false) {
++    guard promotionTask == nil, let source = promotion, let occurrenceId,
++          (force || (!seeking && !pendingSeek)), !interrupted else { return }
++    let realPosition = positionMs
++    let position = pendingSeek || seeking || realPosition >= lastPositionMs - 1500 ? realPosition : lastPositionMs
++    let old = currentSource?.id ?? ""
++    promotion = nil
++    descriptors[occurrenceId] = source
++    reason = ProcessInfo.processInfo.systemUptime - lastProgressAt >= 2.5 ? "stall" : "complete"
++    attach(source, position: position)
++    log("source_promoted", fields: ["previousSourceId": old, "resumePositionMs": position])
++    publish()
++  }
++
++  private func seekNative(_ position: Double, initial: Bool = false) {
++    guard let item = currentItem, let source = currentSource else { return }
++    targetMs = max(0, min(position, max(0, source.durationMs - 20)))
++    if targetMs < source.startMs - (initial ? 2000 : 150) || (source.kind == "hls" && targetMs >= source.bufferedUntilMs - 100 && !source.complete) {
++      requestSource(position: targetMs, cause: "seek", retry: false)
++      return
++    }
++    targetMs = max(targetMs, source.startMs)
++    player.pause()
++    pendingSeek = false
++    seeking = true
++    attachedAt = ProcessInfo.processInfo.systemUptime
++    seekGeneration += 1
++    let seek = seekGeneration
++    let relative = max(0, targetMs - source.startMs)
++    let finish: (Bool) -> Void = { [weak self, weak item] completed in
++      DispatchQueue.main.async {
++        guard let self, let item, self.currentItem === item, self.seekGeneration == seek else { return }
++        self.seeking = false
++        let actual = item.currentTime().seconds * 1000
++        if !completed || !actual.isFinite || abs(actual - relative) > 1500 {
++          self.requestSource(position: self.targetMs, cause: "seek_failed", retry: true)
++          return
++        }
++        self.lastProgressAt = ProcessInfo.processInfo.systemUptime
++        self.lastPositionMs = self.targetMs
++        self.progressStartMs = self.targetMs
++        self.state = self.intent ? "buffering" : "paused"
++        self.resumeIfAllowed()
++        self.log("seek_completed")
++        self.publish()
++      }
++    }
++    if relative < 50 && abs(item.currentTime().seconds) < 0.05 {
++      finish(true)
++    } else {
++      item.cancelPendingSeeks()
++      item.seek(to: CMTime(seconds: relative / 1000, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: finish)
++    }
++  }
++
++  private func resumeIfAllowed() {
++    if intent && !interrupted && !pendingSeek && !seeking && currentItem != nil {
++      player.playImmediately(atRate: 1)
++    }
++  }
++
++  private func requestSource(position: Double, cause: String, retry: Bool) {
++    if retry { retryCount += 1 }
++    reason = cause
++    targetMs = max(0, min(durationMs, position))
++    if let occurrenceId { descriptors.removeValue(forKey: occurrenceId) }
++    detachItems()
++    request += 1
++    if retryCount > 2 {
++      intent = false
++      state = "failed"
++    } else {
++      state = "waitingSource"
++    }
++    log("source_requested", level: retry ? "warn" : "info", fields: ["retryCount": retryCount])
++    publish()
++  }
++
++  func sourceFailed(occurrence: String, request suppliedRequest: Int, sourceId: String) {
++    guard occurrenceId == occurrence, request == suppliedRequest,
++          (currentSource?.id ?? "") == sourceId else { return }
++    requestSource(position: positionMs, cause: "transfer_failed", retry: true)
++  }
++
++  func command(_ command: String, occurrence: String? = nil, position: Double? = nil) {
++    guard !detached else { return }
++    if let occurrence, occurrence != occurrenceId { return }
++    switch command {
++    case "toggle":
++      self.command(intent ? "pause" : "play")
++      return
++    case "play":
++      lastProgressAt = ProcessInfo.processInfo.systemUptime
++      intent = true
++      activateSession?()
++      if state == "ended" || state == "failed", let occurrenceId {
++        select(occurrenceId, position: state == "ended" ? 0 : targetMs, cause: "play")
++      } else { resumeIfAllowed() }
++    case "pause":
++      intent = false
++      player.pause()
++      if currentItem != nil { state = "paused" }
++    case "next", "previous", "previousOrRestart":
++      if command == "previousOrRestart" && positionMs > 3000 {
++        self.command("seek", position: 0)
++        return
++      }
++      if let id = nextId(command == "next" ? 1 : -1) {
++        select(id, position: 0, cause: command)
++      }
++    case "seek":
++      guard let position, position.isFinite else { return }
++      targetMs = max(0, min(durationMs, position))
++      reason = "seek"
++      if currentItem != nil {
++        if pendingSeek { publish(); return }
++        seekNative(targetMs)
++      } else {
++        requestSource(position: targetMs, cause: "seek", retry: false)
++      }
++    default: return
++    }
++    log("command", fields: ["command": command])
++    publish()
++  }
++
++  func beginInterruption() {
++    interrupted = true
++    player.pause()
++    log("interruption_began")
++    publish()
++  }
++
++  func endInterruption(recommended: Bool) {
++    guard interrupted else { return }
++    interrupted = false
++    if !recommended { intent = false; if currentItem != nil { state = "paused" } }
++    resumeIfAllowed()
++    lastProgressAt = ProcessInfo.processInfo.systemUptime
++    log("interruption_ended", fields: ["shouldResume": recommended])
++    publish()
++  }
++
++  private func handleEnd(_ item: AVPlayerItem) {
++    guard !interrupted, !seeking, !pendingSeek, state != "ended" else { return }
++    let real = item.currentTime().seconds * 1000 + (currentSource?.startMs ?? 0)
++    guard real.isFinite, real >= durationMs - 1500, currentSource?.complete == true else {
++      log("premature_finish", level: "warn", fields: ["nativePositionMs": real.isFinite ? real : -1])
++      if intent {
++        if promotionTask == nil && promotion != nil { promoteIfReady(force: true) }
++        else if promotionTask != nil {
++          lastPositionMs = real.isFinite ? max(lastPositionMs, real) : lastPositionMs
++          state = "buffering"
++        } else { requestSource(position: real.isFinite && real >= lastPositionMs - 1500 ? real : lastPositionMs, cause: "premature_finish", retry: true) }
++      }
++      return
++    }
++    log("track_finished", fields: ["nativePositionMs": real])
++    if intent, let next = nextId(1, natural: true) {
++      select(next, position: 0, cause: "natural_end")
++    } else {
++      intent = false
++      targetMs = durationMs
++      player.pause()
++      state = "ended"
++    }
++    publish()
++  }
++
++  private func tick() {
++    guard !detached else { return }
++    guard let item = currentItem, let source = currentSource else { return }
++    if interrupted { return }
++    let now = ProcessInfo.processInfo.systemUptime
++    #if os(iOS)
++    let publishInterval: Double = UIApplication.shared.applicationState == .active ? 0.2 : 3
++    #else
++    let publishInterval: Double = 0.2
++    #endif
++    defer {
++      if now - lastPublishedAt >= publishInterval { publish() }
++    }
++    if promotionTask != nil && now - promotionStartedAt > 10 {
++      cancelPromotion()
++      reason = "promotion_timeout"
++      log("promotion_failed", level: "warn")
++      publish()
++    }
++    if item.status == .failed {
++      let error = item.error as NSError?
++      log("item_failed", level: "error", fields: ["errorDomain": error?.domain ?? "", "errorCode": error?.code ?? 0])
++      if promotionTask == nil && promotion != nil { promoteIfReady(force: true) }
++      else if promotionTask == nil { requestSource(position: pendingSeek || seeking ? targetMs : max(positionMs, lastPositionMs), cause: "engine_failed", retry: true) }
++      return
++    }
++    if pendingSeek {
++      if promotionTask == nil && promotion != nil {
++        promoteIfReady(force: true)
++        return
++      }
++      if item.status == .readyToPlay {
++        let nativeDuration = item.duration.seconds * 1000
++        if source.kind != "hls", (!nativeDuration.isFinite || abs(nativeDuration - source.durationMs) > 2000) {
++          requestSource(position: targetMs, cause: "duration_mismatch", retry: true)
++        } else {
++          seekNative(targetMs, initial: true)
++        }
++      } else if now - attachedAt > 30 {
++        requestSource(position: targetMs, cause: "load_timeout", retry: true)
++      }
++      return
++    }
++    if seeking {
++      if now - attachedAt > 10 {
++        if promotionTask == nil && promotion != nil { promoteIfReady(force: true) }
++        else { requestSource(position: targetMs, cause: "seek_timeout", retry: true) }
++      }
++      return
++    }
++    let position = positionMs
++    if playing {
++      state = "playing"
++      if startedGeneration != generation, let occurrenceId {
++        startedGeneration = generation
++        starts.append(SoriQueueStart(generation: generation, occurrenceId: occurrenceId, sourceId: source.id))
++        if starts.count > 256 { starts.removeFirst(starts.count - 256) }
++        log("started")
++        publish()
++      }
++      if position > lastPositionMs {
++        lastProgressAt = now
++        lastPositionMs = position
++        if position - progressStartMs >= 10000 { retryCount = 0 }
++      }
++    } else if intent && state != "ended" {
++      state = "buffering"
++    }
++    if promotionTask == nil && promotion != nil { promoteIfReady(); return }
++    if intent && now - lastProgressAt > 30 {
++      requestSource(position: lastPositionMs, cause: "stall", retry: true)
++      return
++    }
++    if now - lastSampleAt >= 5 {
++      lastSampleAt = now
++      log("sample", fields: [
++        "nativeDurationMs": item.duration.seconds.isFinite ? item.duration.seconds * 1000 : -1,
++        "nativePositionMs": item.currentTime().seconds.isFinite ? item.currentTime().seconds * 1000 : -1,
++        "loadedRanges": item.loadedTimeRanges.prefix(8).map { ["startMs": $0.timeRangeValue.start.seconds * 1000, "durationMs": $0.timeRangeValue.duration.seconds * 1000] },
++        "bufferedUntilMs": source.bufferedUntilMs, "timeControl": player.timeControlStatus.rawValue
++      ])
++    }
++  }
++
++  func mediaReset() {
++    guard let source = currentSource else { return }
++    let position = positionMs
++    reason = "media_services_reset"
++    detachItems()
++    player = AVQueuePlayer()
++    player.actionAtItemEnd = .pause
++    playlist?.ref = player
++    attach(source, position: position)
++    log("media_reset")
++    publish()
++  }
++
++  func close() {
++    guard !detached else { return }
++    log("closed")
++    detached = true
++    timer?.cancel()
++    timer = nil
++    if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
++    endObserver = nil
++    detachItems()
++    descriptors.removeAll()
++    entries.removeAll()
++  }
++
++  deinit {
++    timer?.cancel()
++    if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
++  }
+ }

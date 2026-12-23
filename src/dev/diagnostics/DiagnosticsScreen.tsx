@@ -24,7 +24,7 @@ import {
   verifyPlayback,
   verifySabrPlayback,
 } from './media'
-import { verifyPlayer } from './player'
+import { verifyNativeQueue, verifyPlayer } from './player'
 import { verifyProgressiveSabr, verifyProgressiveSeek } from './progressive'
 
 const youtubeSample = {
@@ -421,6 +421,20 @@ function DiagnosticsContent() {
         }
         if (verify === 'cache') await verifyArtworkCache(report)
         await verifyPlayer(signal, report, verify === 'player-background', verify === 'n01')
+      })
+    } else if (verify === 'n02') {
+      autoStarted.current = true
+      void execute(async (signal) => {
+        setResults([])
+        setSource('Cola nativa · N02')
+        await verifyNativeQueue(signal, (line) => {
+          console.log('[Diagnostics]', line)
+          setNotice((previous) => (previous ? `${previous}\n${line}` : line))
+          setResults((previous) => [
+            ...previous,
+            line,
+          ])
+        })
       })
     } else if (verify === 'resolve' || verify === 'ranges') {
       autoStarted.current = true

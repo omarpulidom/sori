@@ -897,6 +897,8 @@ test('playing a song records its album and artist immediately and restores recen
   expect(restoredPlayer.getState().playRequested).toBe(false)
 })
 
+let makeNativeQueue
+
 test('playback retries recover at the last position and stop after a bounded number of failures', async () => {
   const { repository } = connect()
   mock.module('../src/lib/musicDb/database', () => ({
@@ -943,6 +945,9 @@ test('playback retries recover at the last position and stop after a bounded num
     getCachedArtwork: () => undefined,
   }))
   mock.module('../src/store/trackDownloads', () => ({
+    useTrackDownloads: {
+      subscribe: () => () => {},
+    },
     getDownloadedRecord: (id) =>
       id === localTrackId
         ? {
@@ -982,6 +987,10 @@ test('playback retries recover at the last position and stop after a bounded num
   }))
   mock.module('expo-audio', () => ({
     setAudioModeAsync: async () => {},
+    createAudioPlaylist: () =>
+      makeNativeQueue?.() ?? {
+        destroy() {},
+      },
     createAudioPlayer: (source) => {
       playerUris.push(source.uri)
       const listeners = new Map()
@@ -1273,6 +1282,315 @@ test('playback retries recover at the last position and stop after a bounded num
     globalThis.__DEV__ = previousDev
   }
 }, 20000)
+
+test('native playback projects autonomous transitions, preserves duplicate occurrences and queues cached sources', async () => {
+  const { repository } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { usePlayerStore } = await import('../src/store/player')
+  const { catalogTrack } = await import('../src/lib/musicData')
+  const { startNativePlayback, upcomingNativeOccurrences } = await import(
+    '../src/lib/audio/nativePlayback'
+  )
+  const commands = []
+  const configurations = []
+  const sources = new Map()
+  const transferred = []
+  let runningTransfers = 0
+  let maxTransfers = 0
+  let listener
+  let nativeState = {
+    revision: 0,
+    sequence: 0,
+    generation: 0,
+    request: 0,
+    occurrenceId: '',
+    positionMs: 0,
+    durationMs: 105000,
+    playing: false,
+    intent: false,
+    interrupted: false,
+    state: 'idle',
+    reason: 'initial',
+    sourceId: '',
+    providerId: '',
+    retainedSourceIds: [],
+    preparedOccurrenceIds: [],
+    order: [],
+    starts: [],
+  }
+  const serialize = () =>
+    JSON.stringify({
+      ...nativeState,
+      retainedSourceIds: [
+        ...sources.values(),
+      ].map((source) => source.id),
+      preparedOccurrenceIds: [
+        ...sources.keys(),
+      ],
+    })
+  const publish = () => {
+    nativeState.sequence++
+    const snapshot = serialize()
+    listener?.({
+      snapshot,
+    })
+    return snapshot
+  }
+  function select(id, positionMs = 0) {
+    const source = sources.get(id)
+    nativeState = {
+      ...nativeState,
+      occurrenceId: id,
+      positionMs,
+      generation: nativeState.generation + 1,
+      request: nativeState.request + 1,
+      sourceId: source?.id ?? '',
+      providerId: source?.providerId ?? '',
+      state: source ? 'playing' : 'waitingSource',
+      playing: Boolean(source),
+    }
+    if (source)
+      nativeState.starts.push({
+        generation: nativeState.generation,
+        occurrenceId: id,
+        sourceId: source.id,
+      })
+  }
+  makeNativeQueue = () => ({
+    id: 'native-queue-test',
+    soriEnable: async () => serialize(),
+    soriApplyQueue: async (json) => {
+      const config = JSON.parse(json)
+      configurations.push(config)
+      nativeState.revision = config.revision
+      const order = config.entries.map((entry) => entry.id)
+      if (!config.select && nativeState.occurrenceId && !order.includes(nativeState.occurrenceId)) {
+        const previousIndex = nativeState.order.indexOf(nativeState.occurrenceId)
+        order.splice(Math.min(previousIndex, order.length), 0, nativeState.occurrenceId)
+      }
+      nativeState.order = order
+      for (const id of sources.keys()) if (!order.includes(id)) sources.delete(id)
+      if (config.select) {
+        nativeState.intent = config.intent
+        select(config.selected ?? '', config.positionMs)
+      }
+      return publish()
+    },
+    soriSupplySource: async (id, revision, request, json) => {
+      if (revision !== nativeState.revision) return 'stale'
+      const source = JSON.parse(json)
+      sources.set(id, source)
+      if (id === nativeState.occurrenceId && request === nativeState.request) {
+        nativeState.sourceId = source.id
+        nativeState.providerId = source.providerId
+        nativeState.state = 'playing'
+        nativeState.playing = true
+        nativeState.starts.push({
+          generation: nativeState.generation,
+          occurrenceId: id,
+          sourceId: source.id,
+        })
+      }
+      publish()
+      return 'accepted'
+    },
+    soriQueueCommand: async (json) => {
+      const command = JSON.parse(json)
+      commands.push(command)
+      if (command.command === 'seek') nativeState.positionMs = command.positionMs
+      return publish()
+    },
+    soriSnapshot: async () => serialize(),
+    soriAcknowledge: async (through) => {
+      nativeState.starts = nativeState.starts.filter((start) => start.generation > through)
+    },
+    soriClose: async () => {
+      sources.clear()
+    },
+    pause() {},
+    clearLockScreenControls() {},
+    setActiveForLockScreen() {},
+    addListener: (_event, callback) => {
+      listener = callback
+      return {
+        remove() {
+          listener = undefined
+        },
+      }
+    },
+  })
+  const previousDev = globalThis.__DEV__
+  globalThis.__DEV__ = false
+  usePlayerStore.setState({
+    queue: [],
+    queueOccurrenceIds: [],
+    trackIndex: 0,
+    isPlaying: false,
+    playRequested: false,
+    shuffleOrder: null,
+    repeatMode: 'off',
+  })
+  const stop = startNativePlayback({
+    resolve: async (track, signal, _position, prefetch) => {
+      runningTransfers++
+      maxTransfers = Math.max(maxTransfers, runningTransfers)
+      transferred.push({
+        trackId: track.id,
+        prefetch,
+      })
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        signal.throwIfAborted()
+        return {
+          file: {
+            uri: 'file:///prefetched.m4a',
+            exists: true,
+          },
+          durationMs: 105000,
+          providerId: track.id,
+        }
+      } finally {
+        runningTransfers--
+      }
+    },
+    cached: (trackId) =>
+      trackId === remoteTrackId
+        ? {
+            file: {
+              uri: 'file:///prepared.m4a',
+              exists: true,
+            },
+            durationMs: 105000,
+            providerId: remoteTrack.id,
+          }
+        : undefined,
+    clearCached() {},
+    setActiveProgressive() {},
+    resetTransport() {},
+  })
+  expect(typeof stop).toBe('function')
+  const waitFor = async (condition) => {
+    const deadline = Date.now() + 3500
+    while (!condition()) {
+      if (Date.now() > deadline) throw new Error('Native queue did not converge')
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+  try {
+    const track = catalogTrack(remoteTrack)
+    usePlayerStore.getState().playQueue([
+      track,
+      track,
+      track,
+      track,
+      track,
+    ])
+    await waitFor(() => sources.size === 5 && usePlayerStore.getState().isPlaying)
+    const ids = usePlayerStore.getState().queueOccurrenceIds
+    expect(new Set(ids).size).toBe(5)
+    expect(upcomingNativeOccurrences(ids, ids[4], 'all')).toEqual(ids.slice(0, 4))
+    expect(upcomingNativeOccurrences(ids, ids[0], 'one')).toEqual([])
+    const initialPlaybackId = usePlayerStore.getState().playbackId
+    const stale = serialize()
+    // Simulate multiple native transitions before JavaScript receives an event.
+    select(ids[1], 1000)
+    select(ids[2], 2500)
+    publish()
+    await waitFor(() => usePlayerStore.getState().trackIndex === 2)
+    expect(usePlayerStore.getState().positionMs).toBe(2500)
+    expect(usePlayerStore.getState().playbackId).toBeGreaterThan(initialPlaybackId)
+    const transitioned = usePlayerStore.getState().playbackId
+    listener({
+      snapshot: stale,
+    })
+    expect(usePlayerStore.getState().trackIndex).toBe(2)
+    expect(usePlayerStore.getState().playbackId).toBe(transitioned)
+    expect(commands).toEqual([])
+    // Reordering upcoming entries must preserve identity and avoid selecting the audible item.
+    usePlayerStore.getState().moveUpcomingTrack(0, 1)
+    await waitFor(() => configurations.at(-1).entries[3].id === ids[4])
+    expect(configurations.at(-1).select).toBe(false)
+    expect(usePlayerStore.getState().queueOccurrenceIds).toEqual([
+      ids[0],
+      ids[1],
+      ids[2],
+      ids[4],
+      ids[3],
+    ])
+    expect(usePlayerStore.getState().playbackId).toBe(transitioned)
+    usePlayerStore.getState().seek(track.id, 50000, transitioned)
+    await waitFor(() => usePlayerStore.getState().positionMs === 50000)
+    expect(commands.at(-1)).toEqual({
+      command: 'seek',
+      occurrenceId: ids[2],
+      positionMs: 50000,
+    })
+    usePlayerStore.getState().removeFromQueue(4)
+    await waitFor(() => !sources.has(ids[3]))
+    expect(usePlayerStore.getState().queueOccurrenceIds).toEqual([
+      ids[0],
+      ids[1],
+      ids[2],
+      ids[4],
+    ])
+    // Explicit selection followed immediately by a queue edit must reach native.
+    usePlayerStore.getState().playQueueTrack(1)
+    usePlayerStore.getState().addToQueue([
+      track,
+    ])
+    await waitFor(
+      () => nativeState.occurrenceId === ids[1] && usePlayerStore.getState().trackIndex === 1,
+    )
+    expect(configurations.at(-1).select).toBe(true)
+
+    // A lock-screen advance can race an edit based on the old UI position.
+    const beforeRace = usePlayerStore.getState()
+    const audible = beforeRace.queueOccurrenceIds[2]
+    select(audible, 500)
+    beforeRace.removeFromQueue(2)
+    await waitFor(
+      () =>
+        usePlayerStore.getState().queueOccurrenceIds[usePlayerStore.getState().trackIndex] ===
+        audible,
+    )
+    expect(nativeState.occurrenceId).toBe(audible)
+    expect(configurations.at(-1).select).toBe(false)
+
+    // Only two future remote sources are prepared, with one transfer at a time.
+    const future = [
+      'future-one',
+      'future-two',
+      'future-three',
+    ].map((id) =>
+      catalogTrack({
+        ...remoteTrack,
+        id,
+      }),
+    )
+    usePlayerStore.getState().playQueue([
+      track,
+      ...future,
+    ])
+    await waitFor(() => transferred.length === 2 && sources.size === 3)
+    expect(transferred.map((item) => item.trackId)).toEqual(
+      future.slice(0, 2).map((item) => item.id),
+    )
+    expect(transferred.every((item) => item.prefetch)).toBe(true)
+    expect(maxTransfers).toBe(1)
+    const remoteIds = usePlayerStore.getState().queueOccurrenceIds
+    select(remoteIds[1], 1000)
+    publish()
+    await waitFor(() => transferred.length === 3 && sources.size === 4)
+    expect(transferred.at(-1).trackId).toBe(future[2].id)
+    expect(maxTransfers).toBe(1)
+  } finally {
+    stop?.()
+    makeNativeQueue = undefined
+    globalThis.__DEV__ = previousDev
+  }
+}, 12000)
 
 test('downloads migrate from version 5 and share an asset between collections', () => {
   const { db, repository, adapter } = connect()
