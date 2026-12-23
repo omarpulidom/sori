@@ -4,6 +4,12 @@ import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { normalizeSabrMp4Duration } from './mp4'
+import {
+  configureNativeAudioRegistry,
+  nativeAudioRegistry,
+  type RegisteredAudioFile,
+} from './nativeAudioRegistry'
+import { resolveNativeAudioFile } from './nativeProgressiveSabr'
 
 const directory = new Directory(Paths.cache, 'sori-playback')
 let nextFile = 0
@@ -12,7 +18,8 @@ let initialized = false
 
 export function initializePlaybackCache() {
   if (initialized) return
-  if (directory.exists) directory.delete()
+  if (nativeAudioRegistry) configureNativeAudioRegistry()
+  else if (directory.exists) directory.delete()
   initialized = true
   diagnostic('cache', 'playback_cache_initialized')
 }
@@ -23,7 +30,9 @@ export async function resolveSabrAudio(
   mintToken: (providerId: string) => Promise<Uint8Array>,
   catalogItem?: CatalogItem,
   onProgress?: (received: number, total?: number) => void,
-) {
+): Promise<RegisteredAudioFile> {
+  if (nativeAudioRegistry)
+    return resolveNativeAudioFile(trackId, signal, mintToken, catalogItem, onProgress)
   diagnostic('sabr', 'file_transfer_started', {
     trackId,
   })

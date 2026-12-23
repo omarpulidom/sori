@@ -41,6 +41,7 @@ type Snapshot = {
     | 'failed'
   reason: string
   sourceId: string
+  sourceKind?: string
   providerId: string
   retainedSourceIds: string[]
   preparedOccurrenceIds: string[]
@@ -88,6 +89,7 @@ type SourceLease = {
   track: PlayerTrack
   source: Source
   controller?: AbortController
+  releaseManaged?: () => void
   pending: boolean
   offeredPromotion?: boolean
   lastBuffer?: string
@@ -121,6 +123,10 @@ function releaseLease(lease: SourceLease) {
   lease.controller?.abort()
   if (streaming(lease.source)) lease.source.dispose()
   else if ('local' in lease.source) lease.source.release()
+  else {
+    lease.releaseManaged?.()
+    lease.source.release?.()
+  }
 }
 
 function serializeSource(lease: SourceLease) {
@@ -131,10 +137,14 @@ function serializeSource(lease: SourceLease) {
     providerId: source.providerId,
     durationMs: source.durationMs,
     startMs: streaming(source) ? source.startMs : 0,
-    bufferedUntilMs: streaming(source) ? source.bufferedUntilMs : source.durationMs,
+    bufferedUntilMs: streaming(source) ? source.publishedUntilMs : source.durationMs,
     complete: streaming(source) ? source.complete : true,
     kind: streaming(source) ? 'hls' : 'local' in source ? 'download' : 'file',
-    sourceId: streaming(source) ? source.sourceId : undefined,
+    sourceId: streaming(source)
+      ? source.sourceId
+      : 'registrySourceId' in source
+        ? source.registrySourceId
+        : undefined,
     manifestId: streaming(source) ? source.manifestId : undefined,
   })
 }
@@ -243,12 +253,17 @@ export function startNativePlayback(options: Options) {
     source: Source,
     controller?: AbortController,
   ) {
+    const releaseManaged =
+      !streaming(source) && !('local' in source) ? source.retain?.() : undefined
+    if (!streaming(source) && !('local' in source) && source.retain && !releaseManaged)
+      throw new Error('Archivo de audio no disponible')
     const lease: SourceLease = {
       id: `prepared-${++leaseSequence}`,
       occurrenceId,
       track,
       source,
       controller,
+      releaseManaged,
       pending: true,
     }
     leases.set(lease.id, lease)
@@ -320,10 +335,9 @@ export function startNativePlayback(options: Options) {
     const track = trackFor(next.occurrenceId)
     if (
       !track ||
-      !lease ||
-      'local' in lease.source ||
+      (lease && 'local' in lease.source) ||
       track.albumId ||
-      lease.source.recentAlbum ||
+      lease?.source.recentAlbum ||
       readTrackItem(track.id)?.album
     )
       return
@@ -340,8 +354,7 @@ export function startNativePlayback(options: Options) {
         const album = albumFromSong(
           songs.find(
             (song) =>
-              (song.id === track.catalogItem?.id || song.id === lease.source.providerId) &&
-              song.album,
+              (song.id === track.catalogItem?.id || song.id === next.providerId) && song.album,
           ),
         )
         if (album) usePlayerStore.getState().rememberPlayedAlbum(playbackId, album)
@@ -455,13 +468,15 @@ export function startNativePlayback(options: Options) {
       diagnosticSnapshot = {
         generation: next.generation,
         preparedCount: next.preparedOccurrenceIds.length,
-        sourceKind: active
-          ? streaming(active.source)
-            ? 'hls'
-            : 'local' in active.source
-              ? 'download'
-              : 'file'
-          : undefined,
+        sourceKind:
+          next.sourceKind ||
+          (active
+            ? streaming(active.source)
+              ? 'hls'
+              : 'local' in active.source
+                ? 'download'
+                : 'file'
+            : undefined),
       }
     if (active && streaming(active.source))
       options.setActiveProgressive(active.track.id, active.source)
@@ -692,6 +707,7 @@ export function startNativePlayback(options: Options) {
       if (source && !handedOff) {
         if (streaming(source)) source.dispose()
         else if ('local' in source) source.release()
+        else source.release?.()
       }
       if (job === work) job = undefined
       scanNeeded = true

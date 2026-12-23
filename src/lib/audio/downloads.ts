@@ -145,6 +145,7 @@ export function startDownloads(mintToken: MintToken) {
     const destination = new File(downloadDirectory, fileName)
     let owned: Awaited<ReturnType<typeof resolveSabrAudio>> | undefined
     let committed = false
+    let releaseCached: (() => void) | undefined
     diagnostic('downloads', 'transfer_started', {
       trackId: record.trackId,
       appState: AppState.currentState,
@@ -187,6 +188,10 @@ export function startDownloads(mintToken: MintToken) {
         source = owned
       }
       signal.throwIfAborted()
+      if (source.retain) {
+        releaseCached = source.retain()
+        if (!releaseCached) throw new Error('Archivo de audio no disponible')
+      }
       if (Paths.availableDiskSpace < source.file.size)
         throw new Error('Espacio de almacenamiento insuficiente')
       downloadDirectory.create({
@@ -255,7 +260,9 @@ export function startDownloads(mintToken: MintToken) {
         deleteDownloadFile(fileName)
       }
       try {
-        if (owned?.file.exists) owned.file.delete()
+        releaseCached?.()
+        if (owned?.release) owned.release()
+        else if (owned?.file.exists && !owned.registrySourceId) owned.file.delete()
       } catch {}
       store.getState().setProgress(record.trackId)
       store.getState().refresh()

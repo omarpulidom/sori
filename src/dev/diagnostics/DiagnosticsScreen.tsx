@@ -25,7 +25,7 @@ import {
   verifySabrPlayback,
 } from './media'
 import { verifyNativeQueue, verifyPlayer } from './player'
-import { verifyProgressiveSabr, verifyProgressiveSeek } from './progressive'
+import { verifyNativeRegistry, verifyProgressiveSabr, verifyProgressiveSeek } from './progressive'
 
 const youtubeSample = {
   id: '2eZVbrO6Z1M',
@@ -383,16 +383,20 @@ function DiagnosticsContent() {
               ? 'short'
               : 'normal',
       )
-    } else if (verify === 'progressive' || verify === 'progressive-seek') {
+    } else if (verify === 'progressive' || verify === 'progressive-seek' || verify === 'n03') {
       autoStarted.current = true
       void execute(async (signal) => {
-        setSource('SABR progresivo · HLS')
+        setSource(verify === 'n03' ? 'Registro nativo · N03' : 'SABR progresivo · HLS')
         const report = (line: string) => {
           console.log('[Diagnostics]', line)
           setNotice((previous) => (previous ? `${previous}\n${line}` : line))
         }
         const verifyAudio =
-          verify === 'progressive-seek' ? verifyProgressiveSeek : verifyProgressiveSabr
+          verify === 'n03'
+            ? verifyNativeRegistry
+            : verify === 'progressive-seek'
+              ? verifyProgressiveSeek
+              : verifyProgressiveSabr
         await verifyAudio(
           player,
           youtubeSample.id,

@@ -1026,12 +1026,10 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
      ref.currentItem?.cancelPendingSeeks()
      owningRegistry?.remove(self)
      cancellables.removeAll()
-@@ -431,5 +471,687 @@
- 
-     ref.pause()
+@@ -433,3 +473,758 @@
      ref.removeAllItems()
-+  }
-+}
+   }
+ }
 +
 +// Sori's queue owns the AVQueuePlayer while the standard AudioPlaylist API remains available.
 +struct SoriQueueEntry: Codable {
@@ -1058,7 +1056,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  let id: String
 +  let uri: String
 +  let providerId: String
-+  let durationMs: Double
++  var durationMs: Double
 +  let startMs: Double
 +  var bufferedUntilMs: Double
 +  var complete: Bool
@@ -1084,6 +1082,9 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  private var player: AVQueuePlayer
 +  private var entries: [SoriQueueEntry] = []
 +  private var descriptors: [String: SoriQueueSource] = [:]
++  private let registryReferencePrefix = UUID().uuidString
++  private var registryReferences: Set<String> = []
++  private var registryPromotionAttempted: Set<String> = []
 +  private var futureItems: [String: AVPlayerItem] = [:]
 +  private var currentItem: AVPlayerItem?
 +  private var currentSource: SoriQueueSource?
@@ -1175,6 +1176,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +      "occurrenceId": occurrenceId ?? "", "positionMs": positionMs, "durationMs": durationMs,
 +      "playing": playing, "intent": intent, "interrupted": interrupted, "state": state, "reason": reason,
 +      "sourceId": currentSource?.id ?? "", "providerId": currentSource?.providerId ?? "",
++      "sourceKind": currentSource?.kind ?? "",
 +      "retainedSourceIds": Array(retained), "preparedOccurrenceIds": Array(descriptors.keys),
 +      "order": entries.map(\.id),
 +      "starts": history
@@ -1184,8 +1186,57 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +    return result
 +  }
 +
++  private func referenceToken(_ id: String) -> String {
++    "\(registryReferencePrefix)-\(id)"
++  }
++
++  private func retainRegisteredSource(_ source: SoriQueueSource) {
++    guard !registryReferences.contains(source.id) else { return }
++    if SoriAudioRegistry.shared.retain(uri: source.uri, token: referenceToken(source.id),
++                                      adoptManifest: source.kind == "hls") {
++      registryReferences.insert(source.id)
++    }
++  }
++
++  private func releaseUnusedRegisteredSources() {
++    var retained = Set(descriptors.values.map(\.id))
++    if let currentSource { retained.insert(currentSource.id) }
++    if let promotion { retained.insert(promotion.id) }
++    for id in registryReferences.subtracting(retained) {
++      SoriAudioRegistry.shared.release(token: referenceToken(id))
++      registryReferences.remove(id)
++    }
++    registryPromotionAttempted.formIntersection(retained)
++  }
++
++  private func refreshRegistryCoverage() {
++    guard var source = currentSource, source.kind == "hls", let occurrenceId,
++          let coverage = SoriAudioRegistry.shared.coverage(uri: source.uri) else { return }
++    source.durationMs = coverage.durationMs
++    source.bufferedUntilMs = coverage.publishedUntilMs
++    source.complete = coverage.complete
++    currentSource = source
++    descriptors[occurrenceId] = source
++    // The registry verifies complete files before publishing them. The engine
++    // can therefore promote a supplied HLS item even while JS is suspended.
++    if let uri = coverage.fileUri, promotion == nil,
++       !registryPromotionAttempted.contains(source.id) {
++      let complete = SoriQueueSource(id: "registry-file-\(UUID().uuidString)", uri: uri,
++        providerId: source.providerId, durationMs: coverage.durationMs, startMs: 0,
++        bufferedUntilMs: coverage.durationMs, complete: true, kind: "file",
++        sourceId: coverage.sourceId, manifestId: nil)
++      retainRegisteredSource(complete)
++      guard registryReferences.contains(complete.id) else { return }
++      registryPromotionAttempted.insert(source.id)
++      promotion = complete
++      promotionTask = nil
++      log("registry_file_available")
++    }
++  }
++
 +  private func publish() {
 +    guard !detached else { return }
++    releaseUnusedRegisteredSources()
 +    sequence += 1
 +    lastPublishedAt = ProcessInfo.processInfo.systemUptime
 +    playlist?.soriPublish(snapshot())
@@ -1359,7 +1410,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +    attachedAt = ProcessInfo.processInfo.systemUptime
 +    lastProgressAt = attachedAt
 +    rebuildFuture()
-   }
++  }
 +
 +  private func attach(_ source: SoriQueueSource, position: Double) {
 +    guard let item = createItem(source) else {
@@ -1380,10 +1431,12 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +          source.durationMs > 0, createItem(source) != nil else { return false }
 +    if occurrence == occurrenceId {
 +      guard request == suppliedRequest, state == "waitingSource" else { return false }
++      retainRegisteredSource(source)
 +      descriptors[occurrence] = source
 +      attach(source, position: targetMs)
 +    } else {
 +      guard source.kind != "hls" else { return false }
++      retainRegisteredSource(source)
 +      descriptors[occurrence] = source
 +      rebuildFuture()
 +    }
@@ -1395,12 +1448,14 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +    guard occurrence == occurrenceId, source.id == currentSource?.id else { return }
 +    currentSource = source
 +    descriptors[occurrence] = source
++    refreshRegistryCoverage()
 +  }
 +
 +  func offerPromotion(_ source: SoriQueueSource, occurrence: String, generation suppliedGeneration: Int) -> Bool {
 +    guard occurrence == occurrenceId, generation == suppliedGeneration, currentSource?.kind == "hls",
 +          source.kind != "hls", source.startMs == 0, source.providerId == currentSource?.providerId, abs(source.durationMs - durationMs) <= 2000,
 +          promotion == nil, let url = URL(string: source.uri), url.isFileURL else { return false }
++    retainRegisteredSource(source)
 +    promotion = source
 +    promotionStartedAt = ProcessInfo.processInfo.systemUptime
 +    // AVURLAsset validates the complete candidate while the old item stays audible.
@@ -1417,6 +1472,9 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +        self.promotionTask = nil
 +        guard playable, let duration, duration.seconds.isFinite,
 +              abs(duration.seconds * 1000 - source.durationMs) <= 2000 else {
++          if source.kind == "file" {
++            SoriAudioRegistry.shared.invalidate(trackId: occurrence, uri: source.uri)
++          }
 +          self.promotion = nil
 +          self.reason = "promotion_failed"
 +          self.log("promotion_failed", level: "warn")
@@ -1445,10 +1503,16 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  }
 +
 +  private func seekNative(_ position: Double, initial: Bool = false) {
++    refreshRegistryCoverage()
 +    guard let item = currentItem, let source = currentSource else { return }
 +    targetMs = max(0, min(position, max(0, source.durationMs - 20)))
 +    if targetMs < source.startMs - (initial ? 2000 : 150) || (source.kind == "hls" && targetMs >= source.bufferedUntilMs - 100 && !source.complete) {
-+      requestSource(position: targetMs, cause: "seek", retry: false)
++      if promotionTask == nil && promotion != nil {
++        pendingSeek = true
++        promoteIfReady(force: true)
++      } else {
++        requestSource(position: targetMs, cause: "seek", retry: false)
++      }
 +      return
 +    }
 +    targetMs = max(targetMs, source.startMs)
@@ -1495,6 +1559,9 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +    if retry { retryCount += 1 }
 +    reason = cause
 +    targetMs = max(0, min(durationMs, position))
++    if let source = currentSource, source.kind == "file", cause == "duration_mismatch" || cause == "engine_failed" {
++      SoriAudioRegistry.shared.invalidate(trackId: occurrenceId ?? "", uri: source.uri)
++    }
 +    if let occurrenceId { descriptors.removeValue(forKey: occurrenceId) }
 +    detachItems()
 +    request += 1
@@ -1574,6 +1641,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  }
 +
 +  private func handleEnd(_ item: AVPlayerItem) {
++    refreshRegistryCoverage()
 +    guard !interrupted, !seeking, !pendingSeek, state != "ended" else { return }
 +    let real = item.currentTime().seconds * 1000 + (currentSource?.startMs ?? 0)
 +    guard real.isFinite, real >= durationMs - 1500, currentSource?.complete == true else {
@@ -1601,6 +1669,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +
 +  private func tick() {
 +    guard !detached else { return }
++    refreshRegistryCoverage()
 +    guard let item = currentItem, let source = currentSource else { return }
 +    if interrupted { return }
 +    let now = ProcessInfo.processInfo.systemUptime
@@ -1707,10 +1776,12 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +    detachItems()
 +    descriptors.removeAll()
 +    entries.removeAll()
++    releaseUnusedRegisteredSources()
 +  }
 +
 +  deinit {
++    for id in registryReferences { SoriAudioRegistry.shared.release(token: referenceToken(id)) }
 +    timer?.cancel()
 +    if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
 +  }
- }
++}

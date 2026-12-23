@@ -160,15 +160,24 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     }
     const mint = (sourceId: string) => mintToken(sourceId, signal, () => undefined)
     if (supportsProgressiveAudio) {
-      return openProgressiveSabrAudio(providerId, positionMs, signal, mint, {
+      const source = await openProgressiveSabrAudio(providerId, positionMs, signal, mint, {
         catalogItem,
         report: __DEV__ ? (line) => console.log('[Playback]', line) : undefined,
       })
+      if (source.uri.startsWith('file:')) {
+        const complete = getCachedPlaybackAudio(track.id)
+        if (complete) {
+          source.dispose()
+          return complete
+        }
+      }
+      return source
     }
     const source = await resolveSabrAudio(providerId, signal, mint, catalogItem)
     const alreadyCached = getCachedPlaybackAudio(track.id)
     if (alreadyCached) {
-      source.file.delete()
+      if (source.release) source.release()
+      else if (!source.registrySourceId) source.file.delete()
       return alreadyCached
     }
     cachedSources.set(track.id, source)

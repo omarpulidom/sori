@@ -1,0 +1,165 @@
+import { requireOptionalNativeModule } from 'expo'
+import { Directory, File, Paths } from 'expo-file-system'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+
+export type RegisteredAudioFile = {
+  file: File
+  durationMs: number
+  providerId: string
+  recentAlbum?: CatalogItem
+  registrySourceId?: string
+  retain?: () => (() => void) | undefined
+  release?: () => void
+}
+
+type NativeFile = {
+  sourceId: string
+  fileUri: string
+  providerId: string
+  durationMs: number
+  byteSize: number
+}
+
+type Interval = {
+  firstSegment: number
+  lastSegment: number
+  startMs: number
+  endMs: number
+}
+
+export type AudioSupplySnapshot = {
+  sessionId: string
+  sourceId?: string
+  providerId?: string
+  durationMs: number
+  startMs: number
+  bufferedUntilMs: number
+  publishedUntilMs: number
+  resumeAtMs: number
+  manifestId?: string
+  uri?: string
+  generation: number
+  complete: boolean
+  rangeComplete: boolean
+  downloadedBytes: number
+  downloaded: Interval[]
+  published?: Interval
+  completeFile?: NativeFile
+}
+
+export type AudioSegmentInfo = {
+  number: number
+  startMs: number
+  endMs: number
+  durationMs: number
+}
+
+type NativeRegistry = {
+  configureAudioRegistry(root: string): void
+  lookupAudioFile(trackId: string): string | null
+  invalidateAudioFile(trackId: string, uri: string): void
+  retainAudioFile(uri: string, token: string): boolean
+  releaseAudioFile(token: string): void
+  openAudioSupply(
+    root: string,
+    trackId: string,
+    positionMs: number,
+    publish: boolean,
+  ): Promise<string>
+  bindAudioSupply(
+    sessionId: string,
+    formatJSON: string,
+    durationMs: number,
+    targetDuration: number,
+  ): Promise<string>
+  allocateAudioStage(sessionId: string): Promise<string>
+  discardAudioStage(sessionId: string, uri: string): Promise<void>
+  commitAudioInitialization(sessionId: string, uri: string, bytes: number): Promise<string>
+  commitAudioSegment(
+    sessionId: string,
+    uri: string,
+    bytes: number,
+    infoJSON: string,
+    endTimeMs: number,
+    endSegment: number | null,
+  ): Promise<string>
+  finishAudioSupply(
+    sessionId: string,
+    endTimeMs: number,
+    endSegment: number | null,
+  ): Promise<string>
+  assembleAudioSupply(sessionId: string): Promise<string | null>
+  audioSupplySnapshot(sessionId: string): Promise<string>
+  verifyAudioSupply(sessionId: string): Promise<boolean>
+  closeAudioConsumer(sessionId: string): void
+  closeAudioTransfer(sessionId: string): Promise<void>
+}
+
+const candidate = requireOptionalNativeModule<NativeRegistry>('SoriStreaming')
+export const nativeAudioRegistry =
+  typeof candidate?.configureAudioRegistry === 'function' ? candidate : undefined
+export const audioCacheDirectory = new Directory(Paths.cache, 'sori-playback')
+const albums = new Map<string, CatalogItem>()
+let sequence = 0
+let configured = false
+
+export function requireNativeAudioRegistry() {
+  if (!nativeAudioRegistry) throw new Error('El registro nativo de audio no está disponible')
+  return nativeAudioRegistry
+}
+
+export function configureNativeAudioRegistry() {
+  if (!nativeAudioRegistry || configured) return
+  nativeAudioRegistry.configureAudioRegistry(audioCacheDirectory.uri)
+  configured = true
+}
+
+export function rememberSourceAlbum(sourceId: string | undefined, album: CatalogItem | undefined) {
+  if (sourceId && album) albums.set(sourceId, album)
+}
+
+export function readSourceAlbum(sourceId?: string) {
+  return sourceId ? albums.get(sourceId) : undefined
+}
+
+export function registeredAudioFile(record: NativeFile): RegisteredAudioFile {
+  const file = new File(record.fileUri)
+  return {
+    file,
+    durationMs: record.durationMs,
+    providerId: record.providerId,
+    recentAlbum: readSourceAlbum(record.sourceId),
+    registrySourceId: record.sourceId,
+    retain: () => {
+      const token = `js-file-${Date.now()}-${++sequence}`
+      if (!nativeAudioRegistry?.retainAudioFile(file.uri, token)) return undefined
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        nativeAudioRegistry.releaseAudioFile(token)
+      }
+    },
+  }
+}
+
+export function getRegisteredAudioFile(trackId: string) {
+  if (!nativeAudioRegistry) return undefined
+  try {
+    configureNativeAudioRegistry()
+    const result = nativeAudioRegistry.lookupAudioFile(trackId)
+    if (!result) return undefined
+    return registeredAudioFile(JSON.parse(result) as NativeFile)
+  } catch {
+    return undefined
+  }
+}
+
+export function invalidateRegisteredAudioFile(trackId: string, file: File) {
+  nativeAudioRegistry?.invalidateAudioFile(trackId, file.uri)
+}
+
+export async function readAudioSupply(sessionId: string): Promise<AudioSupplySnapshot | undefined> {
+  if (!nativeAudioRegistry) return undefined
+  return JSON.parse(await nativeAudioRegistry.audioSupplySnapshot(sessionId)) as AudioSupplySnapshot
+}

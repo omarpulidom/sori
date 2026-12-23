@@ -1,4 +1,5 @@
 import type { AudioPlayer } from 'expo-audio'
+import { nativeAudioRegistry } from '@/lib/audio/nativeAudioRegistry'
 import { openProgressiveSabrAudio, type ProgressiveSource } from '@/lib/audio/progressiveSabr'
 import { configureProbeAudio } from './media'
 
@@ -17,6 +18,7 @@ export async function verifyProgressiveSabr(
   signal: AbortSignal,
   mintToken: () => Promise<Uint8Array>,
   report: (line: string) => void,
+  verifyBytes = false,
 ) {
   const started = Date.now()
   let source: ProgressiveSource | undefined
@@ -33,6 +35,7 @@ export async function verifyProgressiveSabr(
     await configureProbeAudio()
     source = await openProgressiveSabrAudio(trackId, 0, controller.signal, mintToken, {
       report,
+      verifyBytes,
       // Hold later segments until the native engine audibly advances.
       onSegment: async () => {
         if (source) await gate
@@ -147,4 +150,18 @@ export async function verifyProgressiveSeek(
     signal.removeEventListener('abort', abort)
     await closeSource()
   }
+}
+
+export async function verifyNativeRegistry(
+  player: AudioPlayer,
+  trackId: string,
+  signal: AbortSignal,
+  mintToken: () => Promise<Uint8Array>,
+  report: (line: string) => void,
+) {
+  if (!nativeAudioRegistry) throw new Error('Recompila el cliente para probar N03')
+  await verifyProgressiveSeek(player, trackId, signal, mintToken, report)
+  report('N03 · intervalos separados y reutilización del buffer nativo')
+  await verifyProgressiveSabr(player, trackId, signal, mintToken, report, true)
+  report('N03 · reproducción, ensamblado y seek sobre el mismo audio')
 }

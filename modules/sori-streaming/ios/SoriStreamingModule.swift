@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Foundation
 import Network
+import AVFoundation
 #if os(iOS)
 import UIKit
 #endif
@@ -12,6 +13,10 @@ public final class SoriStreamingModule: Module {
   private var prefix = ""
   private var address: String?
   private var generation = 0
+  private var serverWaiters: [(Result<ServerEndpoint, Error>) -> Void] = []
+  private var healthConnection: NWConnection?
+  private let registry = SoriAudioRegistry.shared
+  private var ownedSupplies: Set<String> = []
   private var networkMonitor: NWPathMonitor?
   private var memoryObserver: NSObjectProtocol?
   private let diagnostics = SoriDiagnostics.shared
@@ -86,79 +91,14 @@ public final class SoriStreamingModule: Module {
     AsyncFunction("start") { (directory: String, promise: Promise) in
       self.queue.async {
         do {
-          if let address = self.address, let listener = self.listener, case .ready = listener.state {
-            promise.resolve(address)
-            return
-          }
-          guard let url = URL(string: directory), url.isFileURL else {
-            throw StreamingError.invalidPath
-          }
-          self.root = url.resolvingSymlinksInPath().standardizedFileURL
-          self.listener?.cancel()
-          self.listener = nil
-          self.address = nil
-          self.generation += 1
-          self.prefix = UUID().uuidString
-          let parameters = NWParameters.tcp
-          parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-          let listener = try NWListener(using: parameters)
-          self.listener = listener
-          listener.newConnectionHandler = { [weak self] connection in
-            guard let self else { connection.cancel(); return }
-            connection.start(queue: self.queue)
-            self.readRequest(connection, data: Data())
-            self.queue.asyncAfter(deadline: .now() + 15) { connection.cancel() }
-          }
-          var settled = false
-          listener.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            guard self.listener === listener else {
-              if !settled {
-                settled = true
-                promise.reject("ERR_STREAM_SERVER", "Servidor local cancelado")
-              }
-              return
-            }
-            switch state {
-            case .ready:
-              guard let port = listener.port else {
-                settled = true
-                self.listener = nil
-                listener.cancel()
-                promise.reject("ERR_STREAM_SERVER", "Puerto local no disponible")
-                return
-              }
-              let address = "http://127.0.0.1:\(port.rawValue)/\(self.prefix)"
-              self.address = address
-              self.diagnostics.record("hls", "server_ready", fields: ["generation": self.generation])
-              if !settled {
-                settled = true
-                promise.resolve(address)
-              }
-            case .failed(let error):
-              self.diagnostics.record("hls", "server_failed", level: "error", fields: ["generation": self.generation])
-              self.address = nil
-              self.listener = nil
-              listener.cancel()
-              if !settled {
-                settled = true
-                promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
-              }
-            case .cancelled:
-              self.diagnostics.record("hls", "server_cancelled", fields: ["generation": self.generation])
-              self.address = nil
-              self.listener = nil
-              if !settled {
-                settled = true
-                promise.reject("ERR_STREAM_SERVER", "Servidor local cancelado")
-              }
-            default:
-              break
+          let root = try self.cacheRoot(directory)
+          self.ensureServer(root) { result in
+            switch result {
+            case .success(let endpoint): promise.resolve(endpoint.address)
+            case .failure(let error): promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
             }
           }
-          listener.start(queue: self.queue)
         } catch {
-          self.diagnostics.record("hls", "server_start_error", level: "error")
           promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
         }
       }
@@ -166,8 +106,8 @@ public final class SoriStreamingModule: Module {
 
     AsyncFunction("listenerState") { (promise: Promise) in
       self.queue.async {
-        var ready = false
-        if let listener = self.listener, case .ready = listener.state { ready = true }
+        let ready: Bool
+        if let listener = self.listener, case .ready = listener.state { ready = true } else { ready = false }
         promise.resolve(["generation": self.generation, "ready": ready])
       }
     }
@@ -175,12 +115,129 @@ public final class SoriStreamingModule: Module {
     AsyncFunction("reset") { (promise: Promise) in
       self.queue.async {
         self.diagnostics.record("hls", "server_reset", fields: ["generation": self.generation])
-        let listener = self.listener
-        self.listener = nil
-        self.address = nil
-        listener?.cancel()
+        self.stopServer()
+        self.resolveWaiters(.failure(StreamingError.serverUnavailable))
         promise.resolve(nil)
       }
+    }
+
+    Function("configureAudioRegistry") { (directory: String) in
+      try self.registry.configure(root: self.cacheRoot(directory))
+    }
+
+    Function("lookupAudioFile") { (trackId: String) -> String? in
+      guard let file = self.registry.lookup(trackId: trackId) else { return nil }
+      return try self.json(file)
+    }
+
+    Function("invalidateAudioFile") { (trackId: String, uri: String) in
+      self.registry.invalidate(trackId: trackId, uri: uri)
+    }
+
+    Function("retainAudioFile") { (uri: String, token: String) -> Bool in
+      self.registry.retain(uri: uri, token: token)
+    }
+
+    Function("releaseAudioFile") { (token: String) in
+      self.registry.release(token: token)
+    }
+
+    AsyncFunction("openAudioSupply") { (directory: String, trackId: String, positionMs: Double, publish: Bool, promise: Promise) in
+      self.queue.async {
+        do {
+          let root = try self.cacheRoot(directory)
+          try self.registry.configure(root: root)
+          if !publish {
+            let supply = try self.registry.open(trackId: trackId, positionMs: positionMs, address: nil, generation: 0, publish: false)
+            self.ownedSupplies.insert(supply.sessionId)
+            promise.resolve(try self.json(supply))
+            return
+          }
+          self.ensureServer(root) { result in
+            do {
+              let endpoint = try result.get()
+              let supply = try self.registry.open(trackId: trackId, positionMs: positionMs,
+                address: endpoint.address, generation: endpoint.generation, publish: true)
+              self.ownedSupplies.insert(supply.sessionId)
+              promise.resolve(try self.json(supply))
+            } catch {
+              promise.reject("ERR_AUDIO_SUPPLY", error.localizedDescription)
+            }
+          }
+        } catch {
+          promise.reject("ERR_AUDIO_SUPPLY", error.localizedDescription)
+        }
+      }
+    }
+
+    AsyncFunction("bindAudioSupply") { (sessionId: String, formatJSON: String, durationMs: Double, targetDuration: Double) -> String in
+      let format = try JSONDecoder().decode(SoriAudioFormat.self, from: Data(formatJSON.utf8))
+      return try self.json(self.registry.bind(sessionId: sessionId, format: format, durationMs: durationMs, targetDuration: targetDuration))
+    }
+
+    AsyncFunction("allocateAudioStage") { (sessionId: String) -> String in
+      try self.registry.allocateStage(sessionId: sessionId)
+    }
+
+    AsyncFunction("discardAudioStage") { (sessionId: String, uri: String) in
+      self.registry.discardStage(sessionId: sessionId, uri: uri)
+    }
+
+    AsyncFunction("commitAudioInitialization") { (sessionId: String, uri: String, bytes: Double) -> String in
+      guard bytes.isFinite, bytes > 0, bytes < Double(Int64.max) else { throw SoriAudioCacheError.invalidStage }
+      return try self.json(self.registry.commitInitialization(sessionId: sessionId, uri: uri, bytes: Int64(bytes)))
+    }
+
+    AsyncFunction("commitAudioSegment") { (sessionId: String, uri: String, bytes: Double, infoJSON: String, endTimeMs: Double, endSegment: Int?) -> String in
+      guard bytes.isFinite, bytes > 0, bytes < Double(Int64.max) else { throw SoriAudioCacheError.invalidStage }
+      let info = try JSONDecoder().decode(SoriAudioSegmentInfo.self, from: Data(infoJSON.utf8))
+      return try self.json(self.registry.commitSegment(sessionId: sessionId, uri: uri, bytes: Int64(bytes),
+        info: info, endTimeMs: endTimeMs, endSegment: endSegment))
+    }
+
+    AsyncFunction("finishAudioSupply") { (sessionId: String, endTimeMs: Double, endSegment: Int?) -> String in
+      try self.json(self.registry.finish(sessionId: sessionId, endTimeMs: endTimeMs, endSegment: endSegment))
+    }
+
+    AsyncFunction("assembleAudioSupply") { (sessionId: String) async throws -> String? in
+      if let candidate = try self.registry.prepareAssembly(sessionId: sessionId) {
+        let asset = AVURLAsset(url: candidate.url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let deadline = DispatchWorkItem { asset.cancelLoading() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: deadline)
+        defer { deadline.cancel() }
+        let duration = try? await asset.load(.duration)
+        let playable = (try? await asset.load(.isPlayable)) ?? false
+        let actual = playable ? duration.map { $0.seconds * 1000 } : nil
+        guard let complete = try self.registry.confirmAssembly(candidate, actualDurationMs: actual) else { return nil }
+        return try self.json(complete)
+      }
+      guard let file = try self.registry.currentSupply(sessionId: sessionId).completeFile else { return nil }
+      return try self.json(file)
+    }
+
+    AsyncFunction("audioSupplySnapshot") { (sessionId: String) -> String in
+      try self.json(self.registry.currentSupply(sessionId: sessionId))
+    }
+
+    AsyncFunction("verifyAudioSupply") { (sessionId: String, promise: Promise) in
+      self.queue.async {
+        guard let supply = try? self.registry.currentSupply(sessionId: sessionId),
+              let uri = supply.uri else { promise.resolve(false); return }
+        if uri.hasPrefix("file:") { promise.resolve(supply.completeFile != nil); return }
+        guard let root = self.root else { promise.resolve(false); return }
+        self.ensureServer(root) { result in
+          guard let endpoint = try? result.get() else { promise.resolve(false); return }
+          promise.resolve(supply.generation == endpoint.generation && uri.hasPrefix(endpoint.address + "/"))
+        }
+      }
+    }
+
+    Function("closeAudioConsumer") { (sessionId: String) in
+      self.registry.closeConsumer(sessionId: sessionId)
+    }
+
+    AsyncFunction("closeAudioTransfer") { (sessionId: String) in
+      self.registry.closeTransfer(sessionId: sessionId)
     }
 
     AsyncFunction("publishPlaylist") { (relativePath: String, text: String) in
@@ -207,14 +264,149 @@ public final class SoriStreamingModule: Module {
       self.queue.async {
         self.networkMonitor?.cancel()
         self.networkMonitor = nil
-        self.listener?.cancel()
-        self.listener = nil
-        self.address = nil
+        self.registry.closeSupplies(self.ownedSupplies)
+        self.ownedSupplies.removeAll()
+        self.stopServer()
+        self.resolveWaiters(.failure(StreamingError.serverUnavailable))
       }
     }
   }
 
-  private enum StreamingError: Error { case invalidPath }
+  private enum StreamingError: Error { case invalidPath, serverUnavailable }
+  private struct ServerEndpoint {
+    let address: String
+    let generation: Int
+  }
+
+  private func json<T: Encodable>(_ value: T) throws -> String {
+    String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+  }
+
+  private func cacheRoot(_ directory: String) throws -> URL {
+    guard let url = URL(string: directory), url.isFileURL,
+          let caches = appContext?.config.cacheDirectory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+      throw StreamingError.invalidPath
+    }
+    let root = url.resolvingSymlinksInPath().standardizedFileURL
+    let expected = caches.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent("sori-playback")
+    guard root.path == expected.path else { throw StreamingError.invalidPath }
+    return root
+  }
+
+  private func resolveWaiters(_ result: Result<ServerEndpoint, Error>) {
+    let waiters = serverWaiters
+    serverWaiters.removeAll()
+    waiters.forEach { $0(result) }
+  }
+
+  private func stopServer() {
+    let probe = healthConnection
+    healthConnection = nil
+    probe?.cancel()
+    let old = listener
+    listener = nil
+    address = nil
+    old?.cancel()
+  }
+
+  private func ensureServer(_ requestedRoot: URL, completion: @escaping (Result<ServerEndpoint, Error>) -> Void) {
+    if let root, root.path != requestedRoot.path {
+      completion(.failure(StreamingError.invalidPath)); return
+    }
+    root = requestedRoot
+    serverWaiters.append(completion)
+    if serverWaiters.count > 1 { return }
+    if let address, let listener, case .ready = listener.state, let port = listener.port {
+      probeServer(port: port, address: address)
+    } else {
+      startServer()
+    }
+  }
+
+  private func startServer() {
+    stopServer()
+    generation += 1
+    prefix = UUID().uuidString
+    do {
+      let parameters = NWParameters.tcp
+      parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+      let listener = try NWListener(using: parameters)
+      self.listener = listener
+      listener.newConnectionHandler = { [weak self, weak listener] connection in
+        guard let self, let listener, self.listener === listener else { connection.cancel(); return }
+        connection.start(queue: self.queue)
+        self.readRequest(connection, data: Data())
+        self.queue.asyncAfter(deadline: .now() + 15) { connection.cancel() }
+      }
+      listener.stateUpdateHandler = { [weak self, weak listener] state in
+        guard let self, let listener, self.listener === listener else { return }
+        switch state {
+        case .ready:
+          guard let port = listener.port else {
+            self.stopServer()
+            self.resolveWaiters(.failure(StreamingError.serverUnavailable))
+            return
+          }
+          let address = "http://127.0.0.1:\(port.rawValue)/\(self.prefix)"
+          self.address = address
+          self.diagnostics.record("hls", "server_ready", fields: ["generation": self.generation])
+          self.resolveWaiters(.success(ServerEndpoint(address: address, generation: self.generation)))
+        case .failed(let error):
+          self.diagnostics.record("hls", "server_failed", level: "error", fields: ["generation": self.generation])
+          self.stopServer()
+          self.resolveWaiters(.failure(error))
+        case .cancelled:
+          self.stopServer()
+          self.resolveWaiters(.failure(StreamingError.serverUnavailable))
+        default: break
+        }
+      }
+      listener.start(queue: queue)
+      queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+        guard let self, self.listener === listener, self.address == nil else { return }
+        self.stopServer()
+        self.resolveWaiters(.failure(StreamingError.serverUnavailable))
+      }
+    } catch {
+      diagnostics.record("hls", "server_start_error", level: "error")
+      resolveWaiters(.failure(error))
+    }
+  }
+
+  private func probeServer(port: NWEndpoint.Port, address: String) {
+    let probe = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
+    healthConnection = probe
+    let currentGeneration = generation
+    let finish: (Bool) -> Void = { [weak self, weak probe] healthy in
+      guard let self, let probe, self.healthConnection === probe else { return }
+      self.healthConnection = nil
+      probe.cancel()
+      if healthy && self.generation == currentGeneration {
+        self.resolveWaiters(.success(ServerEndpoint(address: address, generation: currentGeneration)))
+      } else {
+        self.diagnostics.record("hls", "listener_unavailable", level: "warn", fields: ["generation": currentGeneration])
+        self.startServer()
+      }
+    }
+    probe.stateUpdateHandler = { [weak self, weak probe] state in
+      guard let self, let probe, self.healthConnection === probe else { return }
+      switch state {
+      case .ready:
+        let request = Data("HEAD /\(self.prefix)/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".utf8)
+        probe.send(content: request, completion: .contentProcessed { error in
+          if error != nil { finish(false); return }
+          probe.receive(minimumIncompleteLength: 12, maximumLength: 4096) { data, _, _, error in
+            let response = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            finish(error == nil && response.hasPrefix("HTTP/1.1 200"))
+          }
+        })
+      case .failed, .cancelled: finish(false)
+      default: break
+      }
+    }
+    probe.start(queue: queue)
+    queue.asyncAfter(deadline: .now() + 2.5) { finish(false) }
+  }
 
   private func fileURL(_ path: String) throws -> URL {
     guard let root else { throw StreamingError.invalidPath }
@@ -269,7 +461,8 @@ public final class SoriStreamingModule: Module {
       "source": file.deletingLastPathComponent().lastPathComponent, "file": file.lastPathComponent,
       "head": head, "range": text.components(separatedBy: "\r\n").contains { $0.lowercased().hasPrefix("range: bytes=") }
     ])
-    guard let bytes = try? Data(contentsOf: file) else {
+    let managed = registry.readRegisteredPath(String(path.dropFirst(prefix.count)))
+    guard let bytes = managed.managed ? managed.bytes : (try? Data(contentsOf: file)) else {
       respond(connection, code: 404, reason: "Not Found"); return
     }
     let type: String

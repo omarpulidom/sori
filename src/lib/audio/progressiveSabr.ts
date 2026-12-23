@@ -6,6 +6,12 @@ import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { hasInitialHlsBuffer } from './hlsBuffer'
 import { normalizeSabrMp4Duration } from './mp4'
+import {
+  getRegisteredAudioFile,
+  invalidateRegisteredAudioFile,
+  nativeAudioRegistry,
+} from './nativeAudioRegistry'
+import { openNativeProgressiveAudio } from './nativeProgressiveSabr'
 import { coversCompleteAudio } from './playbackRecovery'
 import { initializePlaybackCache } from './sabrAudio'
 
@@ -68,6 +74,10 @@ async function getServerAddress(transport: StreamingModule) {
 export async function verifyProgressiveTransport(source: ProgressiveSource) {
   if (!server) return false
   try {
+    if (nativeAudioRegistry && source.sessionId) {
+      await serverOperation
+      return await nativeAudioRegistry.verifyAudioSupply(source.sessionId)
+    }
     const address = await getServerAddress(server)
     if (!source.uri.startsWith(`${address}/`)) return false
     return await probeServer(source.uri)
@@ -121,6 +131,7 @@ type SegmentMetadata = Omit<Segment, 'file'>
 const caches = new Map<string, TrackCache>()
 
 export type ProgressiveSource = {
+  readonly sessionId?: string
   uri: string
   readonly providerId: string
   readonly recentAlbum?: CatalogItem
@@ -167,6 +178,7 @@ function reachesEnd(cache: TrackCache, range: Segment[]) {
 }
 
 export function getCompleteProgressiveAudio(trackId: string) {
+  if (nativeAudioRegistry) return getRegisteredAudioFile(trackId)
   const cache = caches.get(trackId)
   if (!cache?.completeFile?.exists || !cache.completeFile.size) return undefined
   return {
@@ -178,6 +190,7 @@ export function getCompleteProgressiveAudio(trackId: string) {
 }
 
 export function invalidateCompleteProgressiveAudio(trackId: string, file: File) {
+  if (nativeAudioRegistry) return invalidateRegisteredAudioFile(trackId, file)
   const cache = caches.get(trackId)
   if (cache?.completeFile?.uri === file.uri) {
     cache.completeFile = undefined
@@ -263,8 +276,14 @@ export async function openProgressiveSabrAudio(
     prefetch?: boolean
     onSegment?: () => Promise<void>
     report?: (line: string) => void
+    verifyBytes?: boolean
   } = {},
 ): Promise<ProgressiveSource> {
+  if (nativeAudioRegistry) {
+    await serverOperation
+    signal.throwIfAborted()
+    return openNativeProgressiveAudio(trackId, positionMs, signal, mintToken, options)
+  }
   if (!server) throw new Error('El cliente nativo de streaming no está disponible')
   const transport: StreamingModule = server
   initializePlaybackCache()
