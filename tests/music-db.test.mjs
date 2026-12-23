@@ -1303,6 +1303,8 @@ test('native playback projects autonomous transitions, preserves duplicate occur
   let rejectCurrent = false
   let transportResets = 0
   let sourceFailures = 0
+  let progressiveSignal
+  let progressiveDisposals = 0
   let listener
   let nativeState = {
     revision: 0,
@@ -1403,6 +1405,7 @@ test('native playback projects autonomous transitions, preserves duplicate occur
     soriSourceFailed: async () => {
       sourceFailures++
     },
+    soriUpdateSource: async () => {},
     soriQueueCommand: async (json) => {
       const command = JSON.parse(json)
       commands.push(command)
@@ -1452,6 +1455,28 @@ test('native playback projects autonomous transitions, preserves duplicate occur
         await new Promise((resolve) => setTimeout(resolve, 30))
         signal.throwIfAborted()
         if (!prefetch && rejectCurrent) throw new Error('Contexto WebPO suspendido')
+        if (
+          track.id ===
+          catalogTrack({
+            ...remoteTrack,
+            id: 'progressive-live',
+          }).id
+        ) {
+          progressiveSignal = signal
+          return {
+            uri: 'http://127.0.0.1:1234/fixture.m3u8',
+            providerId: 'progressive-live',
+            durationMs: 105000,
+            startMs: 0,
+            bufferedUntilMs: 20000,
+            publishedUntilMs: 20000,
+            complete: false,
+            completed: new Promise(() => {}),
+            dispose: () => {
+              progressiveDisposals++
+            },
+          }
+        }
         return {
           file: {
             uri: 'file:///prefetched.m4a',
@@ -1622,6 +1647,24 @@ test('native playback projects autonomous transitions, preserves duplicate occur
     await waitFor(() => usePlayerStore.getState().isPlaying && transferred.length === 9)
     expect(transportResets).toBeGreaterThan(0)
     expect(sourceFailures).toBe(0)
+
+    // The native snapshot can synchronously acknowledge the HLS source before
+    // soriSupplySource resolves. The producer belongs to the accepted lease.
+    const progressive = catalogTrack({
+      ...remoteTrack,
+      id: 'progressive-live',
+    })
+    usePlayerStore.getState().playQueue([
+      progressive,
+    ])
+    await waitFor(() => progressiveSignal && usePlayerStore.getState().isPlaying)
+    await new Promise((resolve) => setTimeout(resolve, 75))
+    expect(progressiveSignal.aborted).toBe(false)
+    expect(progressiveDisposals).toBe(0)
+    usePlayerStore.getState().playQueue([
+      track,
+    ])
+    await waitFor(() => progressiveSignal.aborted && progressiveDisposals === 1)
   } finally {
     AppState.currentState = 'active'
     stop?.()

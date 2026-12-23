@@ -101,6 +101,7 @@ type Job = {
   current: boolean
   request: number
   background: boolean
+  handedOff: boolean
 }
 
 type Options = {
@@ -654,7 +655,7 @@ export function startNativePlayback(options: Options) {
   }
 
   function cancelJob() {
-    job?.controller.abort()
+    if (job && !job.handedOff) job.controller.abort()
   }
 
   async function prepareRemote(
@@ -671,10 +672,10 @@ export function startNativePlayback(options: Options) {
       current,
       request,
       background: AppState.currentState !== 'active',
+      handedOff: false,
     }
     job = work
     let source: Source | undefined
-    let handedOff = false
     let timedOut = false
     const timeout = setTimeout(() => {
       timedOut = true
@@ -722,7 +723,10 @@ export function startNativePlayback(options: Options) {
         source,
         streaming(source) ? controller : undefined,
       )
-      handedOff = true
+      // The native snapshot may acknowledge the source before supply returns.
+      // The lease owns cancellation from this point until it is released.
+      work.handedOff = true
+      clearTimeout(timeout)
       if (current && deferredSource?.request === request) deferredSource = undefined
       await supply(lease, current, request)
     } catch (error) {
@@ -765,7 +769,7 @@ export function startNativePlayback(options: Options) {
       }
     } finally {
       clearTimeout(timeout)
-      if (source && !handedOff) {
+      if (source && !work.handedOff) {
         if (streaming(source)) source.dispose()
         else if ('local' in source) source.release()
         else source.release?.()
