@@ -9,12 +9,21 @@ type WebPoWindow = Window & {
   ReactNativeWebView: {
     postMessage: (value: string) => void
   }
-  soriMintWebPo: (requestId: number, trackId: string) => Promise<void>
+  soriMintWebPo: (requestId: number, trackId: string, reuse?: boolean) => Promise<void>
 }
 
 const browser = window as unknown as WebPoWindow
 
-async function mint(requestId: number, trackId: string) {
+let retained:
+  | {
+      client: BotGuardClient
+      minter: WebPoMinter
+      expiresAt: number
+      mintRefreshThreshold?: number
+    }
+  | undefined
+
+async function mint(requestId: number, trackId: string, reuse = false) {
   const post = (payload: object) => {
     browser.ReactNativeWebView.postMessage(
       JSON.stringify({
@@ -30,6 +39,19 @@ async function mint(requestId: number, trackId: string) {
       throw new Error('Origen inesperado para la acreditación WebPO')
     }
 
+    if (reuse && retained && retained.expiresAt - Date.now() > 30_000) {
+      const token = await retained.minter.mint(trackId)
+      post({
+        token: Array.from(token),
+        estimatedTtlSecs: Math.floor((retained.expiresAt - Date.now()) / 1000),
+        mintRefreshThreshold: retained.mintRefreshThreshold,
+        reusedMinter: true,
+      })
+      return
+    }
+    const previous = retained
+    retained = undefined
+    await previous?.client.shutdown().catch(() => undefined)
     post({
       stage: 'Solicitando acreditación WebPO',
     })
@@ -86,12 +108,27 @@ async function mint(requestId: number, trackId: string) {
       webPoSignalOutput,
     )
     const token = await minter.mint(trackId)
+    // Only the isolated native prototype opts into minter reuse. Every mint
+    // still supplies its own content binding and the provider TTL is respected.
+    if (reuse && client && Number.isFinite(estimatedTtlSecs) && estimatedTtlSecs > 30) {
+      retained = {
+        client,
+        minter,
+        expiresAt: Date.now() + Math.min(300, estimatedTtlSecs) * 1000,
+        mintRefreshThreshold,
+      }
+      client = undefined
+    }
     post({
       token: Array.from(token),
       estimatedTtlSecs,
       mintRefreshThreshold,
+      reusedMinter: false,
     })
   } catch (error) {
+    const previous = retained
+    retained = undefined
+    await previous?.client.shutdown().catch(() => undefined)
     post({
       error: error instanceof Error ? error.message : String(error),
     })
@@ -103,8 +140,8 @@ async function mint(requestId: number, trackId: string) {
 // The same anonymous provider document can serve consecutive requests. Each
 // request still obtains its own attestation bound to the selected track.
 let previous = Promise.resolve()
-browser.soriMintWebPo = (requestId, trackId) => {
-  const operation = previous.then(() => mint(requestId, trackId))
+browser.soriMintWebPo = (requestId, trackId, reuse) => {
+  const operation = previous.then(() => mint(requestId, trackId, reuse))
   previous = operation.catch(() => undefined)
   return operation
 }

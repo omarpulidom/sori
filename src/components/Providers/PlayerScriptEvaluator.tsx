@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import WebView, { type WebViewMessageEvent } from 'react-native-webview'
 import z from 'zod'
 import { registerPlayerScriptEvaluator } from '@/lib/audio/playerScript'
+import { advanceSourceContext } from '@/lib/audio/sourceResolution'
 import { diagnostic } from '@/lib/diagnostics'
 
 const origin = 'https://sori-evaluator.invalid/'
@@ -60,6 +61,7 @@ type Job = {
 export function PlayerScriptEvaluator() {
   const view = useRef<WebView<object>>(null)
   const ready = useRef(false)
+  const failed = useRef(false)
   const nextId = useRef(0)
   const jobs = useRef(new Map<number, Job>())
   const [generation, setGeneration] = useState(0)
@@ -82,6 +84,8 @@ export function PlayerScriptEvaluator() {
       'warn',
     )
     ready.current = false
+    failed.current = false
+    advanceSourceContext()
     failAll('El intérprete del reproductor se renovó')
     setGeneration((value) => value + 1)
   }, [
@@ -127,7 +131,10 @@ export function PlayerScriptEvaluator() {
             timer,
             dispatched: false,
           })
-          dispatch()
+          if (failed.current) {
+            failed.current = false
+            setGeneration((value) => value + 1)
+          } else dispatch()
         }),
       reset,
     )
@@ -206,6 +213,7 @@ export function PlayerScriptEvaluator() {
         domStorageEnabled={false}
         incognito
         onLoadEnd={() => {
+          if (failed.current) return
           ready.current = true
           dispatch()
         }}
@@ -214,6 +222,8 @@ export function PlayerScriptEvaluator() {
         }}
         onError={() => {
           ready.current = false
+          failed.current = true
+          advanceSourceContext()
           failAll('No se pudo iniciar el intérprete JavaScript')
         }}
         onContentProcessDidTerminate={reset}

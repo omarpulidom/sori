@@ -10,6 +10,7 @@ import {
   type RegisteredAudioFile,
 } from './nativeAudioRegistry'
 import { resolveNativeAudioFile } from './nativeProgressiveSabr'
+import type { SabrMint, SourcePurpose } from './sourceResolution'
 
 const directory = new Directory(Paths.cache, 'sori-playback')
 let nextFile = 0
@@ -27,12 +28,13 @@ export function initializePlaybackCache() {
 export async function resolveSabrAudio(
   trackId: string,
   signal: AbortSignal,
-  mintToken: (providerId: string) => Promise<Uint8Array>,
+  mintToken: SabrMint,
   catalogItem?: CatalogItem,
   onProgress?: (received: number, total?: number) => void,
+  purpose?: SourcePurpose,
 ): Promise<RegisteredAudioFile> {
   if (nativeAudioRegistry)
-    return resolveNativeAudioFile(trackId, signal, mintToken, catalogItem, onProgress)
+    return resolveNativeAudioFile(trackId, signal, mintToken, catalogItem, onProgress, purpose)
   diagnostic('sabr', 'file_transfer_started', {
     trackId,
   })

@@ -167,7 +167,7 @@ export function startDownloads(mintToken: MintToken) {
         owned = await resolveSabrAudio(
           item.id,
           signal,
-          (id) => mintToken(id, signal, () => undefined),
+          (id, workSignal = signal) => mintToken(id, workSignal, () => undefined),
           item,
           (received, total) => {
             if (Date.now() - lastProgress < 200) return
@@ -184,6 +184,7 @@ export function startDownloads(mintToken: MintToken) {
               .getState()
               .setProgress(record.trackId, total ? Math.min(0.98, received / total) : undefined)
           },
+          'download',
         )
         source = owned
       }

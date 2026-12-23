@@ -1290,7 +1290,8 @@ test('native playback projects autonomous transitions, preserves duplicate occur
   }))
   const { usePlayerStore } = await import('../src/store/player')
   const { catalogTrack } = await import('../src/lib/musicData')
-  const { startNativePlayback, upcomingNativeOccurrences } = await import(
+  const { AppState } = await import('react-native')
+  const { startNativePlayback, upcomingNativeOccurrences, nextSourceReserve } = await import(
     '../src/lib/audio/nativePlayback'
   )
   const commands = []
@@ -1299,6 +1300,9 @@ test('native playback projects autonomous transitions, preserves duplicate occur
   const transferred = []
   let runningTransfers = 0
   let maxTransfers = 0
+  let rejectCurrent = false
+  let transportResets = 0
+  let sourceFailures = 0
   let listener
   let nativeState = {
     revision: 0,
@@ -1396,6 +1400,9 @@ test('native playback projects autonomous transitions, preserves duplicate occur
       publish()
       return 'accepted'
     },
+    soriSourceFailed: async () => {
+      sourceFailures++
+    },
     soriQueueCommand: async (json) => {
       const command = JSON.parse(json)
       commands.push(command)
@@ -1433,6 +1440,7 @@ test('native playback projects autonomous transitions, preserves duplicate occur
     repeatMode: 'off',
   })
   const stop = startNativePlayback({
+    extendedReserve: true,
     resolve: async (track, signal, _position, prefetch) => {
       runningTransfers++
       maxTransfers = Math.max(maxTransfers, runningTransfers)
@@ -1443,6 +1451,7 @@ test('native playback projects autonomous transitions, preserves duplicate occur
       try {
         await new Promise((resolve) => setTimeout(resolve, 30))
         signal.throwIfAborted()
+        if (!prefetch && rejectCurrent) throw new Error('Contexto WebPO suspendido')
         return {
           file: {
             uri: 'file:///prefetched.m4a',
@@ -1468,7 +1477,9 @@ test('native playback projects autonomous transitions, preserves duplicate occur
         : undefined,
     clearCached() {},
     setActiveProgressive() {},
-    resetTransport() {},
+    resetTransport() {
+      transportResets++
+    },
   })
   expect(typeof stop).toBe('function')
   const waitFor = async (condition) => {
@@ -1558,12 +1569,13 @@ test('native playback projects autonomous transitions, preserves duplicate occur
     expect(nativeState.occurrenceId).toBe(audible)
     expect(configurations.at(-1).select).toBe(false)
 
-    // Only two future remote sources are prepared, with one transfer at a time.
-    const future = [
-      'future-one',
-      'future-two',
-      'future-three',
-    ].map((id) =>
+    // N06 extends the short-track reserve to six, with one transfer at a time.
+    const future = Array.from(
+      {
+        length: 7,
+      },
+      (_, index) => `future-${index}`,
+    ).map((id) =>
       catalogTrack({
         ...remoteTrack,
         id,
@@ -1573,19 +1585,45 @@ test('native playback projects autonomous transitions, preserves duplicate occur
       track,
       ...future,
     ])
-    await waitFor(() => transferred.length === 2 && sources.size === 3)
+    await waitFor(() => transferred.length === 6 && sources.size === 7)
     expect(transferred.map((item) => item.trackId)).toEqual(
-      future.slice(0, 2).map((item) => item.id),
+      future.slice(0, 6).map((item) => item.id),
     )
     expect(transferred.every((item) => item.prefetch)).toBe(true)
     expect(maxTransfers).toBe(1)
     const remoteIds = usePlayerStore.getState().queueOccurrenceIds
     select(remoteIds[1], 1000)
     publish()
-    await waitFor(() => transferred.length === 3 && sources.size === 4)
-    expect(transferred.at(-1).trackId).toBe(future[2].id)
+    await waitFor(() => transferred.length === 7 && sources.size === 8)
+    expect(transferred.at(-1).trackId).toBe(future[6].id)
+    expect(nextSourceReserve(remoteIds, () => 10 * 60_000, true)).toEqual(remoteIds.slice(0, 2))
+    expect(nextSourceReserve(remoteIds, () => 100_000, false)).toEqual(remoteIds.slice(0, 2))
     expect(maxTransfers).toBe(1)
+    // A depleted reserve in the background retains its current occurrence and
+    // intent until foreground resolution can succeed.
+    const deferred = catalogTrack({
+      ...remoteTrack,
+      id: 'deferred-source',
+    })
+    rejectCurrent = true
+    AppState.currentState = 'background'
+    usePlayerStore.getState().playQueue([
+      deferred,
+    ])
+    await waitFor(() => transferred.length === 8 && runningTransfers === 0)
+    await new Promise((resolve) => setTimeout(resolve, 75))
+    expect(nativeState.state).toBe('waitingSource')
+    expect(nativeState.intent).toBe(true)
+    expect(sourceFailures).toBe(0)
+    expect(transferred.length).toBe(8)
+    rejectCurrent = false
+    AppState.currentState = 'active'
+    publish()
+    await waitFor(() => usePlayerStore.getState().isPlaying && transferred.length === 9)
+    expect(transportResets).toBeGreaterThan(0)
+    expect(sourceFailures).toBe(0)
   } finally {
+    AppState.currentState = 'active'
     stop?.()
     makeNativeQueue = undefined
     globalThis.__DEV__ = previousDev

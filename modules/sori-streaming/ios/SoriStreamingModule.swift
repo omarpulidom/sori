@@ -21,6 +21,9 @@ public final class SoriStreamingModule: Module {
   private var networkMonitor: NWPathMonitor?
   private var memoryObserver: NSObjectProtocol?
   private let diagnostics = SoriDiagnostics.shared
+  #if os(iOS)
+  private let webPoProbe = SoriWebPoProbe()
+  #endif
 
   public func definition() -> ModuleDefinition {
     Name("SoriStreaming")
@@ -209,6 +212,20 @@ public final class SoriStreamingModule: Module {
       return try self.json(file)
     }
 
+    #if os(iOS)
+    AsyncFunction("startWebPoProbe") { (bundle: String, requests: String) in
+      try self.webPoProbe.start(bundle: bundle, requestsJSON: requests)
+    }.runOnQueue(.main)
+
+    AsyncFunction("webPoProbeSnapshot") { (id: String) in
+      try self.webPoProbe.snapshot(id)
+    }.runOnQueue(.main)
+
+    AsyncFunction("stopWebPoProbe") {
+      self.webPoProbe.stop()
+    }.runOnQueue(.main)
+    #endif
+
     AsyncFunction("startSabrTransfer") { (sessionId: String, descriptorJSON: String, mode: String) -> String in
       let descriptor = try JSONDecoder().decode(SoriSabrDescriptor.self, from: Data(descriptorJSON.utf8))
       guard let mode = SoriSabrJob.Mode(rawValue: mode) else { throw SoriSabrFault.invalidDescriptor }
@@ -273,6 +290,9 @@ public final class SoriStreamingModule: Module {
     }
 
     OnDestroy {
+      #if os(iOS)
+      DispatchQueue.main.async { self.webPoProbe.stop() }
+      #endif
       if let observer = self.memoryObserver { NotificationCenter.default.removeObserver(observer) }
       self.sabrJobs.cancelAll()
       self.queue.async {

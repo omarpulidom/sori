@@ -1,11 +1,18 @@
 import { useCallback, useRef, useState } from 'react'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import {
+  advanceSourceContext,
+  attestationExpiresAt,
+  rememberAttestation,
+  SourceResolution,
+  sourceContextGeneration,
+} from './sourceResolution'
 
 export type WebPoJob = {
   id: number
   trackId: string
   onStage: (line: string) => void
-  onToken: (token: Uint8Array) => void
+  onToken: (token: Uint8Array, estimatedTtlSecs?: number) => void
   onError: (error: Error) => void
 }
 
@@ -17,6 +24,7 @@ export function useWebPo() {
   const [webPoJob, setWebPoJob] = useState<WebPoJob | null>(null)
   const [webPoVersion, setWebPoVersion] = useState(0)
   const nextWebPoJob = useRef(0)
+  const credentials = useRef(new SourceResolution<Uint8Array>())
   const pending = useRef<PendingJob[]>([])
   const active = useRef<PendingJob | undefined>(undefined)
 
@@ -33,13 +41,15 @@ export function useWebPo() {
       pendingCount: pending.current.length,
       active: !!active.current,
     })
+    advanceSourceContext()
     const jobs = pending.current.splice(0)
     if (active.current) jobs.push(active.current)
+    credentials.current.invalidate()
     for (const job of jobs) job.onError(new Error('Contexto WebPO renovado'))
     setWebPoVersion((version) => version + 1)
   }, [])
 
-  const mintWebPo = useCallback(
+  const issueWebPo = useCallback(
     (trackId: string, signal: AbortSignal, onStage: (line: string) => void) => {
       return new Promise<Uint8Array>((resolve, reject) => {
         signal.throwIfAborted()
@@ -105,18 +115,19 @@ export function useWebPo() {
               providerId: trackId,
               queueWaitMs: startedAt - queuedAt,
             })
-            timer = setTimeout(
-              () => fail(new Error('Tiempo de espera de la acreditación WebPO')),
-              45000,
-            )
+            timer = setTimeout(() => {
+              advanceSourceContext()
+              fail(new Error('Tiempo de espera de la acreditación WebPO'))
+            }, 45000)
           },
-          onToken: (token) => {
+          onToken: (token, estimatedTtlSecs) => {
             if (finish()) {
               diagnostic('webpo', 'job_completed', {
                 jobId: id,
                 providerId: trackId,
                 elapsedMs: Date.now() - startedAt,
               })
+              rememberAttestation(token, estimatedTtlSecs)
               onStage('Acreditación WebPO recibida')
               resolve(token)
             }
@@ -132,9 +143,39 @@ export function useWebPo() {
     ],
   )
 
+  const mintWebPo = useCallback(
+    (trackId: string, signal: AbortSignal, onStage: (line: string) => void) =>
+      credentials.current.get(
+        `${sourceContextGeneration()}:${trackId}`,
+        signal,
+        async (workSignal) => {
+          const value = await issueWebPo(trackId, workSignal, onStage)
+          return {
+            value,
+            expiresAt: attestationExpiresAt(value) ?? 0,
+          }
+        },
+        (pending) =>
+          diagnostic('webpo', 'job_reused', {
+            providerId: trackId,
+            pending,
+          }),
+      ),
+    [
+      issueWebPo,
+    ],
+  )
+
+  const contextLost = useCallback(() => {
+    advanceSourceContext()
+    credentials.current.invalidate()
+  }, [])
+
   return {
+    contextLost,
     webPoJob,
     mintWebPo,
+    mintFreshWebPo: issueWebPo,
     webPoVersion,
     resetWebPo,
   }

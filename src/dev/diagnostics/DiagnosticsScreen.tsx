@@ -24,7 +24,9 @@ import {
   verifyPlayback,
   verifySabrPlayback,
 } from './media'
+import { verifyResolutionQueue } from './nativeResolutionQueue'
 import { verifyNativeSabr } from './nativeSabr'
+import { verifyNativeWebPo } from './nativeWebPo'
 import { verifyNativeQueue, verifyPlayer } from './player'
 import { verifyNativeRegistry, verifyProgressiveSabr, verifyProgressiveSeek } from './progressive'
 
@@ -155,7 +157,7 @@ function DiagnosticsContent() {
   const [downloaded, setDownloaded] = useState<string | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const [source, setSource] = useState('Sin fuente seleccionada')
-  const { webPoJob, mintWebPo } = useWebPo()
+  const { webPoJob, mintWebPo, mintFreshWebPo, contextLost } = useWebPo()
   const operation = useRef<AbortController | null>(null)
   const autoStarted = useRef(false)
   const backgroundStarted = useRef(false)
@@ -427,6 +429,29 @@ function DiagnosticsContent() {
         if (verify === 'cache') await verifyArtworkCache(report)
         await verifyPlayer(signal, report, verify === 'player-background', verify === 'n01')
       })
+    } else if (verify === 'n06' || verify === 'n06-webpo') {
+      autoStarted.current = true
+      void execute(async (signal) => {
+        setResults([])
+        setSource('Preparación de fuentes · N06')
+        const report = (line: string) => {
+          console.log('[Diagnostics]', line)
+          setNotice((previous) => (previous ? `${previous}\n${line}` : line))
+          setResults((previous) => [
+            ...previous,
+            line,
+          ])
+        }
+        if (verify === 'n06-webpo') {
+          await verifyNativeWebPo(
+            shortYouTubeSample.id,
+            youtubeSample.id,
+            signal,
+            (id) => mintFreshWebPo(id, signal, report),
+            report,
+          )
+        } else await verifyResolutionQueue(signal, report)
+      })
     } else if (verify === 'n04') {
       autoStarted.current = true
       void execute(async (signal) => {
@@ -474,6 +499,7 @@ function DiagnosticsContent() {
     verify,
     player,
     mintWebPo,
+    mintFreshWebPo,
     runVerification,
     verifyYouTubeAudio,
     verifySabr,
@@ -826,7 +852,7 @@ function DiagnosticsContent() {
           ))}
         </Section>
       </ScrollView>
-      {webPoJob && <WebPoView key={webPoJob.id} job={webPoJob} />}
+      {webPoJob && <WebPoView key={webPoJob.id} job={webPoJob} onContextLost={contextLost} />}
     </SafeAreaView>
   )
 }

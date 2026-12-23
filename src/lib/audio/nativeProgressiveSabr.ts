@@ -18,6 +18,7 @@ import {
   requireNativeAudioRegistry,
 } from './nativeAudioRegistry'
 import type { ProgressiveSource } from './progressiveSabr'
+import type { SabrMint, SourcePurpose } from './sourceResolution'
 
 type Options = {
   catalogItem?: CatalogItem
@@ -27,9 +28,10 @@ type Options = {
   onProgress?: (received: number, total?: number) => void
   verifyBytes?: boolean
   transport?: 'native' | 'javascript'
+  purpose?: SourcePurpose
 }
 
-type Mint = (providerId: string) => Promise<Uint8Array>
+type Mint = SabrMint
 
 type ResolvedSabr = Awaited<ReturnType<typeof CatalogService.resolveSabrDescriptor>>
 
@@ -421,13 +423,22 @@ function createProducer(
     let renewed = false
     while (true) {
       signal.throwIfAborted()
-      const resolution = await CatalogService.resolveSabrDescriptor(
-        trackId,
-        signal,
-        options.report ?? (() => undefined),
-        mintToken,
-        options.catalogItem,
-      )
+      const resolution = options.purpose
+        ? await CatalogService.resolvePreparedSabrDescriptor(
+            trackId,
+            signal,
+            options.purpose,
+            mintToken,
+            options.catalogItem,
+            options.report,
+          )
+        : await CatalogService.resolveSabrDescriptor(
+            trackId,
+            signal,
+            options.report ?? (() => undefined),
+            mintToken,
+            options.catalogItem,
+          )
       rememberResolution(resolution)
       if (!useNative) return referenceTransfer(sessionId, resolution)
       try {
@@ -563,6 +574,7 @@ export async function resolveNativeAudioFile(
   mintToken: Mint,
   catalogItem?: CatalogItem,
   onProgress?: Options['onProgress'],
+  purpose?: SourcePurpose,
 ) {
   const cached = getRegisteredAudioFile(trackId)
   if (cached) {
@@ -582,6 +594,7 @@ export async function resolveNativeAudioFile(
     {
       catalogItem,
       onProgress,
+      purpose,
     },
     false,
   )

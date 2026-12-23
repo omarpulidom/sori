@@ -16,7 +16,13 @@ const messageSchema = z.object({
   mintRefreshThreshold: z.number().optional(),
 })
 
-export function WebPoView({ job }: { job: WebPoJob | null }) {
+export function WebPoView({
+  job,
+  onContextLost,
+}: {
+  job: WebPoJob | null
+  onContextLost?: () => void
+}) {
   const view = useRef<WebView<object>>(null)
   const running = useRef<number | null>(null)
   const injected = useRef(false)
@@ -74,12 +80,13 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
         mintRefreshThreshold: parsed.data.mintRefreshThreshold,
       })
       running.current = null
-      job.onToken(Uint8Array.from(parsed.data.token))
+      job.onToken(Uint8Array.from(parsed.data.token), parsed.data.estimatedTtlSecs)
     } else if (parsed.data.error) {
       running.current = null
       setFailed(true)
       setLoaded(false)
       job.onError(new Error(parsed.data.error))
+      onContextLost?.()
     } else if (parsed.data.stage) job.onStage(parsed.data.stage)
   }
 
@@ -98,6 +105,7 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
     setLoaded(false)
     setFailed(true)
     job?.onError(new Error('No se pudo cargar el contexto WebPO'))
+    onContextLost?.()
   }
 
   return (

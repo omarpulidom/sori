@@ -14,6 +14,7 @@ import {
 import { openNativeProgressiveAudio } from './nativeProgressiveSabr'
 import { coversCompleteAudio } from './playbackRecovery'
 import { initializePlaybackCache } from './sabrAudio'
+import type { SabrMint, SourcePurpose } from './sourceResolution'
 
 type StreamingModule = {
   start: (root: string) => Promise<string>
@@ -271,7 +272,7 @@ export async function openProgressiveSabrAudio(
   trackId: string,
   positionMs: number,
   signal: AbortSignal,
-  mintToken: (providerId: string) => Promise<Uint8Array>,
+  mintToken: SabrMint,
   options: {
     catalogItem?: CatalogItem
     prefetch?: boolean
@@ -279,6 +280,7 @@ export async function openProgressiveSabrAudio(
     report?: (line: string) => void
     verifyBytes?: boolean
     transport?: 'native' | 'javascript'
+    purpose?: SourcePurpose
   } = {},
 ): Promise<ProgressiveSource> {
   if (nativeAudioRegistry) {

@@ -100,6 +100,7 @@ type Job = {
   controller: AbortController
   current: boolean
   request: number
+  background: boolean
 }
 
 type Options = {
@@ -113,6 +114,7 @@ type Options = {
   clearCached: (trackId: string, source: FileSource) => void
   setActiveProgressive: (trackId?: string, source?: ProgressiveSource) => void
   resetTransport: (track: PlayerTrack) => void
+  extendedReserve?: boolean
 }
 
 function streaming(source: Source): source is ProgressiveSource {
@@ -164,6 +166,24 @@ export function upcomingNativeOccurrences(
         ...order.slice(0, index),
       ]
     : upcoming
+}
+
+// Keep at least two future items, with up to fifteen minutes of prepared
+// audio and a six-item ceiling to bound storage and network work.
+export function nextSourceReserve(
+  upcoming: readonly string[],
+  duration: (id: string) => number,
+  extended: boolean,
+) {
+  if (!extended) return upcoming.slice(0, 2)
+  const ids: string[] = []
+  let durationMs = 0
+  for (const id of upcoming.slice(0, 6)) {
+    ids.push(id)
+    durationMs += Math.max(0, duration(id) || 0)
+    if (ids.length >= 2 && durationMs >= 15 * 60 * 1000) break
+  }
+  return ids
 }
 
 let diagnosticProjectionPausedUntil = 0
@@ -223,6 +243,14 @@ export function startNativePlayback(options: Options) {
   const knownTracks = new Map<string, PlayerTrack>()
   let lastLookupGeneration = -1
   let lastFailureRequest = -1
+  let deferredSource:
+    | {
+        occurrenceId: string
+        request: number
+        retryAt: number
+      }
+    | undefined
+  let reserveLog = ''
   let recentController: AbortController | undefined
 
   function enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -245,6 +273,14 @@ export function startNativePlayback(options: Options) {
   function orderedOccurrences() {
     const state = usePlayerStore.getState()
     return queueOrder(state).map((index) => state.queueOccurrenceIds[index])
+  }
+
+  function reserve(upcoming: readonly string[]) {
+    return nextSourceReserve(
+      upcoming,
+      (id) => trackFor(id)?.durationMs ?? 0,
+      !!options.extendedReserve,
+    )
   }
 
   function createLease(
@@ -508,6 +544,7 @@ export function startNativePlayback(options: Options) {
     sequence = -1
     scanNeeded = true
     failedPrefetch.clear()
+    deferredSource = undefined
     const occurrence = ids[state.trackIndex]
     if (select) {
       selected = occurrence
@@ -633,6 +670,7 @@ export function startNativePlayback(options: Options) {
       controller,
       current,
       request,
+      background: AppState.currentState !== 'active',
     }
     job = work
     let source: Source | undefined
@@ -645,13 +683,16 @@ export function startNativePlayback(options: Options) {
     try {
       if (
         current &&
-        snapshot?.reason !== 'selection' &&
-        snapshot?.reason !== 'natural_end' &&
-        snapshot?.reason !== 'seek' &&
-        snapshot?.reason !== 'next' &&
-        snapshot?.reason !== 'previous'
+        AppState.currentState === 'active' &&
+        (deferredSource?.request === request ||
+          (snapshot?.reason !== 'selection' &&
+            snapshot?.reason !== 'natural_end' &&
+            snapshot?.reason !== 'seek' &&
+            snapshot?.reason !== 'next' &&
+            snapshot?.reason !== 'previous'))
       )
         options.resetTransport(track)
+      if (current && AppState.currentState === 'active') deferredSource = undefined
       source = await options.resolve(track, controller.signal, current ? positionMs : 0, !current)
       if (!current && streaming(source)) {
         const complete = await source.completed
@@ -666,13 +707,13 @@ export function startNativePlayback(options: Options) {
         !latest ||
         (current && (latest.occurrenceId !== occurrenceId || latest.request !== request)) ||
         (!current &&
-          !upcomingNativeOccurrences(
-            orderedOccurrences(),
-            latest.occurrenceId,
-            usePlayerStore.getState().repeatMode,
-          )
-            .slice(0, 2)
-            .includes(occurrenceId))
+          !reserve(
+            upcomingNativeOccurrences(
+              orderedOccurrences(),
+              latest.occurrenceId,
+              usePlayerStore.getState().repeatMode,
+            ),
+          ).includes(occurrenceId))
       )
         return
       const lease = createLease(
@@ -682,6 +723,7 @@ export function startNativePlayback(options: Options) {
         streaming(source) ? controller : undefined,
       )
       handedOff = true
+      if (current && deferredSource?.request === request) deferredSource = undefined
       await supply(lease, current, request)
     } catch (error) {
       if (!controller.signal.aborted || timedOut) {
@@ -696,11 +738,30 @@ export function startNativePlayback(options: Options) {
           },
           'warn',
         )
-        if (current && snapshot?.occurrenceId === occurrenceId && snapshot.request === request)
-          void enqueue(() => native.soriSourceFailed(occurrenceId, request, '')).catch(
-            () => undefined,
-          )
-        else failedPrefetch.set(occurrenceId, Date.now() + 15000)
+        if (current && snapshot?.occurrenceId === occurrenceId && snapshot.request === request) {
+          if (options.extendedReserve && AppState.currentState !== 'active') {
+            deferredSource = {
+              occurrenceId,
+              request,
+              retryAt: Date.now() + 30_000,
+            }
+            diagnostic(
+              'queue',
+              'source_resolution_deferred',
+              {
+                occurrenceId,
+                request,
+                revision,
+                appState: AppState.currentState,
+              },
+              'warn',
+            )
+          } else {
+            void enqueue(() => native.soriSourceFailed(occurrenceId, request, '')).catch(
+              () => undefined,
+            )
+          }
+        } else failedPrefetch.set(occurrenceId, Date.now() + 15000)
       }
     } finally {
       clearTimeout(timeout)
@@ -757,6 +818,7 @@ export function startNativePlayback(options: Options) {
       next.occurrenceId,
       state.repeatMode,
     )
+    const reserved = reserve(upcoming)
     const waiting =
       next.state === 'waitingSource' && !next.interrupted && (next.intent || next.reason === 'seek')
     if (
@@ -764,7 +826,7 @@ export function startNativePlayback(options: Options) {
       (job.controller.signal.aborted ||
         (job.current
           ? next.occurrenceId !== job.occurrenceId || next.request !== job.request || !waiting
-          : waiting || !upcoming.slice(0, 2).includes(job.occurrenceId)))
+          : waiting || !reserved.includes(job.occurrenceId)))
     )
       cancelJob()
 
@@ -776,10 +838,16 @@ export function startNativePlayback(options: Options) {
       if (!track) return
       const source = acquireDownloadedAudio(track) ?? options.cached(track.id)
       if (source) await supply(createLease(next.occurrenceId, track, source), true, next.request)
-      else void prepareRemote(next.occurrenceId, track, true, next.request, next.positionMs)
+      else if (
+        deferredSource?.occurrenceId !== next.occurrenceId ||
+        deferredSource.request !== next.request ||
+        AppState.currentState === 'active' ||
+        deferredSource.retryAt <= Date.now()
+      )
+        void prepareRemote(next.occurrenceId, track, true, next.request, next.positionMs)
       return
     }
-    // Files already present can be queued without the network, including beyond the two-track reserve.
+    // Files already present can be queued without the network, including beyond the remote reserve.
     if (scanNeeded) {
       scanNeeded = false
       for (const id of upcoming) {
@@ -801,9 +869,25 @@ export function startNativePlayback(options: Options) {
     if (job || !next.intent || next.interrupted || waiting) return
     const active = leases.get(next.sourceId)
     if (active && streaming(active.source) && !active.source.complete) return
-    const id = upcoming
-      .slice(0, 2)
-      .find((id) => !prepared.has(id) && (failedPrefetch.get(id) ?? 0) <= Date.now())
+    const readyCount = reserved.filter((id) => prepared.has(id)).length
+    const coverageMs = reserved.reduce(
+      (total, id) => total + (prepared.has(id) ? (trackFor(id)?.durationMs ?? 0) : 0),
+      0,
+    )
+    const coverage = `${revision}:${next.generation}:${readyCount}:${coverageMs}:${reserved.length}`
+    if (coverage !== reserveLog) {
+      reserveLog = coverage
+      diagnostic('queue', 'reserve_coverage', {
+        revision,
+        generation: next.generation,
+        preparedCount: readyCount,
+        coverageMs,
+        targetCount: reserved.length,
+      })
+    }
+    const id = reserved.find(
+      (id) => !prepared.has(id) && (failedPrefetch.get(id) ?? 0) <= Date.now(),
+    )
     const track = id ? trackFor(id) : undefined
     if (id && track) void prepareRemote(id, track, false, -1, 0)
   }
@@ -833,13 +917,37 @@ export function startNativePlayback(options: Options) {
   const subscription = native.addListener('soriQueueUpdate', ({ snapshot }) => consume(snapshot))
   const poll = setInterval(() => {
     if (!stopped && !(__DEV__ && Date.now() < diagnosticProjectionPausedUntil))
-      void enqueue(async () => consume(await native.soriSnapshot())).catch(() => undefined)
+      void enqueue(async () => {
+        consume(await native.soriSnapshot())
+        schedulePump()
+      }).catch(() => undefined)
   }, 1000)
   const appState = AppState.addEventListener('change', (state) => {
     if (state !== 'active' || stopped) return
+    failedPrefetch.clear()
+    if (deferredSource)
+      diagnostic('queue', 'source_resolution_resumed', {
+        occurrenceId: deferredSource.occurrenceId,
+        request: deferredSource.request,
+      })
     void enqueue(async () => consume(await native.soriSnapshot()))
       .then(async () => {
         const before = snapshot
+        if (
+          job?.current &&
+          job.background &&
+          before?.state === 'waitingSource' &&
+          before.occurrenceId === job.occurrenceId &&
+          before.request === job.request
+        ) {
+          deferredSource = {
+            occurrenceId: job.occurrenceId,
+            request: job.request,
+            retryAt: 0,
+          }
+          cancelJob()
+        }
+        schedulePump()
         const active = before && leases.get(before.sourceId)
         if (
           before &&

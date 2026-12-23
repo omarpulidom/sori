@@ -7,6 +7,14 @@ import Innertube, {
   Parser,
   YTNodes,
 } from 'youtubei.js/react-native'
+import {
+  advanceSourceContext,
+  attestationExpiresAt,
+  type SabrMint,
+  type SourcePurpose,
+  SourceResolution,
+  sourceContextGeneration,
+} from '@/lib/audio/sourceResolution'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import {
   artistCreditNames,
@@ -724,11 +732,17 @@ async function verifyAudioAccess(uri: string, signal?: AbortSignal) {
   signal?.throwIfAborted()
 }
 
+const preparedSabr = new SourceResolution<
+  Awaited<ReturnType<typeof CatalogService.resolveSabrDescriptor>>
+>()
+
 export class CatalogService {
   static resetPlaybackSession(trackId?: string) {
     diagnostic('catalog', 'session_reset', {
       providerId: trackId,
     })
+    advanceSourceContext()
+    preparedSabr.invalidate()
     playbackMetadataSession = undefined
     session = undefined
     if (trackId) selectedAudioIds.delete(trackId)
@@ -1651,7 +1665,7 @@ export class CatalogService {
     trackId: string,
     signal: AbortSignal,
     onResult: (line: string) => void,
-    mintPoToken?: (providerId: string) => Promise<Uint8Array>,
+    mintPoToken?: SabrMint,
     metadata?: CatalogItem,
   ) {
     signal.throwIfAborted()
@@ -1710,7 +1724,7 @@ export class CatalogService {
     })
     if (!selectedFormat) throw new Error('No se pudo seleccionar el formato SABR')
     const uri = CatalogMediaUriSchema.parse(await catalog.session.player.decipher(streamingUrl))
-    const mintedToken = await mintPoToken?.(providerId)
+    const mintedToken = await mintPoToken?.(providerId, signal)
     const poToken = mintedToken
       ? btoa(String.fromCharCode(...mintedToken))
       : catalog.session.po_token
@@ -1740,12 +1754,71 @@ export class CatalogService {
         numChannels: capability?.numChannels,
       },
     }
+    const expiry = Number(new URL(uri).searchParams.get('expire'))
     return {
       descriptor,
+      urlExpiresAt: expiry > 0 ? expiry * 1000 : undefined,
+      attestationExpiresAt: attestationExpiresAt(mintedToken),
       selectedFormat,
       recentAlbum,
       equivalentSongIds: confirmedAudioIds.get(trackId),
     }
+  }
+
+  /** Shared short-lived work for playback, reservation and downloads. */
+  static resolvePreparedSabrDescriptor(
+    trackId: string,
+    signal: AbortSignal,
+    purpose: SourcePurpose,
+    mintPoToken: SabrMint,
+    metadata?: CatalogItem,
+    onResult: (line: string) => void = () => undefined,
+  ) {
+    const generation = sourceContextGeneration()
+    const key = `${generation}:${metadata ? 'catalog' : 'exact'}:${trackId}`
+    return preparedSabr.get(
+      key,
+      signal,
+      async (workSignal) => {
+        const value = await CatalogService.resolveSabrDescriptor(
+          trackId,
+          workSignal,
+          onResult,
+          mintPoToken,
+          metadata,
+        )
+        workSignal.throwIfAborted()
+        const expiresAt =
+          generation === sourceContextGeneration()
+            ? Math.min(
+                value.urlExpiresAt ? value.urlExpiresAt - 30_000 : 0,
+                value.attestationExpiresAt ?? 0,
+                Date.now() + 120_000,
+              )
+            : 0
+        diagnostic('catalog', 'descriptor_prepared', {
+          providerId: value.descriptor.providerId,
+          purpose,
+          generation,
+          urlValidityMs: value.urlExpiresAt ? value.urlExpiresAt - Date.now() : undefined,
+          attestationValidityMs: value.attestationExpiresAt
+            ? value.attestationExpiresAt - Date.now()
+            : undefined,
+          reuseValidityMs: Math.max(0, expiresAt - Date.now()),
+        })
+        return {
+          value,
+          expiresAt,
+        }
+      },
+      (pending) =>
+        diagnostic('catalog', 'descriptor_reused', {
+          trackId,
+          purpose,
+          generation,
+          pending,
+        }),
+    )
   }
 
   /** Reference audio-only SABR transport (googlevideo). */
@@ -1754,7 +1827,7 @@ export class CatalogService {
     signal: AbortSignal,
     onResult: (line: string) => void,
     paced = false,
-    mintPoToken?: (providerId: string) => Promise<Uint8Array>,
+    mintPoToken?: SabrMint,
     startTimeMs = 0,
     metadata?: CatalogItem,
   ) {

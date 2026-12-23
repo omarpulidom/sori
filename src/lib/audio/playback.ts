@@ -158,10 +158,12 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       subtitle: track.artist,
       durationMs: track.durationMs,
     }
-    const mint = (sourceId: string) => mintToken(sourceId, signal, () => undefined)
+    const mint = (sourceId: string, workSignal = signal) =>
+      mintToken(sourceId, workSignal, () => undefined)
     if (supportsProgressiveAudio) {
       const source = await openProgressiveSabrAudio(providerId, positionMs, signal, mint, {
         catalogItem,
+        purpose: prefetch ? 'prefetch' : 'playback',
         report: __DEV__ ? (line) => console.log('[Playback]', line) : undefined,
       })
       if (source.uri.startsWith('file:')) {
@@ -173,7 +175,14 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       }
       return source
     }
-    const source = await resolveSabrAudio(providerId, signal, mint, catalogItem)
+    const source = await resolveSabrAudio(
+      providerId,
+      signal,
+      mint,
+      catalogItem,
+      undefined,
+      prefetch ? 'prefetch' : 'playback',
+    )
     const alreadyCached = getCachedPlaybackAudio(track.id)
     if (alreadyCached) {
       if (source.release) source.release()
@@ -185,6 +194,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
   }
 
   const native = startNativePlayback({
+    extendedReserve: supportsProgressiveAudio,
     resolve,
     cached: getCachedPlaybackAudio,
     clearCached: discardSource,
