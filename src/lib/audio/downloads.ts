@@ -1,6 +1,7 @@
 import { createAudioPlayer } from 'expo-audio'
 import { File, Paths } from 'expo-file-system'
 import { AppState } from 'react-native'
+import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { DownloadRecord } from '@/lib/musicDb/models'
@@ -144,6 +145,10 @@ export function startDownloads(mintToken: MintToken) {
     const destination = new File(downloadDirectory, fileName)
     let owned: Awaited<ReturnType<typeof resolveSabrAudio>> | undefined
     let committed = false
+    diagnostic('downloads', 'transfer_started', {
+      trackId: record.trackId,
+      appState: AppState.currentState,
+    })
     try {
       const item = readTrackItem(record.trackId)
       if (!item) throw new Error('Canción no disponible')
@@ -157,6 +162,7 @@ export function startDownloads(mintToken: MintToken) {
       signal.throwIfAborted()
       if (!source) {
         let lastProgress = 0
+        let lastDiagnosticProgress = 0
         owned = await resolveSabrAudio(
           item.id,
           signal,
@@ -165,6 +171,14 @@ export function startDownloads(mintToken: MintToken) {
           (received, total) => {
             if (Date.now() - lastProgress < 200) return
             lastProgress = Date.now()
+            if (lastProgress - lastDiagnosticProgress >= 5000) {
+              diagnostic('downloads', 'progress', {
+                trackId: record.trackId,
+                receivedBytes: received,
+                totalBytes: total,
+              })
+              lastDiagnosticProgress = lastProgress
+            }
             store
               .getState()
               .setProgress(record.trackId, total ? Math.min(0.98, received / total) : undefined)
@@ -198,8 +212,23 @@ export function startDownloads(mintToken: MintToken) {
         recentAlbum: source.recentAlbum,
       })
       committed = true
+      diagnostic('downloads', 'transfer_completed', {
+        trackId: record.trackId,
+        providerId: source.providerId,
+        byteSize,
+        durationMs,
+      })
       retryAt.delete(record.trackId)
     } catch (error) {
+      diagnosticFailure(
+        'downloads',
+        signal.aborted ? 'transfer_cancelled' : 'transfer_failed',
+        error,
+        {
+          trackId: record.trackId,
+        },
+        signal.aborted ? 'info' : 'warn',
+      )
       if (!store.getState().records.some((entry) => entry.trackId === record.trackId)) return
       const message = error instanceof Error ? error.message : 'No se pudo descargar'
       if (signal.aborted) repository.updateDownloadStatus(record.trackId, 'queued')
@@ -209,6 +238,10 @@ export function startDownloads(mintToken: MintToken) {
         )
       ) {
         retryAt.set(record.trackId, Date.now() + 15000)
+        diagnostic('downloads', 'retry_scheduled', {
+          trackId: record.trackId,
+          delayMs: 15000,
+        })
         repository.updateDownloadStatus(record.trackId, 'waiting', 'Esperando conexión')
       } else
         repository.updateDownloadStatus(

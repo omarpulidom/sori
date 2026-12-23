@@ -30,6 +30,7 @@ import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { VideoSearchToggle } from '@/components/Elements/Catalog/VideoSearchToggle'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { catalogTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { usePlaylistStore } from '@/store/playlists'
@@ -358,12 +359,33 @@ export default function PlaylistImportScreen() {
     controller.current = request
     setBusy(true)
     setError('')
+    diagnostic('import', 'started', {
+      source,
+      retry,
+    })
     try {
       const value = await load(request.signal)
       request.signal.throwIfAborted()
       persist(value)
+      diagnostic('import', 'draft_loaded', {
+        source: value.source,
+        trackCount: value.tracks.length,
+      })
       await resolveDraft(value, request.signal, retry)
+      diagnostic('import', 'resolution_completed', {
+        source: value.source,
+        trackCount: value.tracks.length,
+      })
     } catch (cause) {
+      diagnosticFailure(
+        'import',
+        request.signal.aborted ? 'cancelled' : 'failed',
+        cause,
+        {
+          source,
+        },
+        request.signal.aborted ? 'info' : 'warn',
+      )
       if (!request.signal.aborted)
         setError(
           cause instanceof Error ? cause.message : 'No se pudo importar. Inténtalo de nuevo.',
@@ -392,6 +414,7 @@ export default function PlaylistImportScreen() {
         PlaylistImportService.fromFile(await result.result.text(), result.result.name),
       )
     } catch (cause) {
+      diagnosticFailure('import', 'file_read_failed', cause)
       setError(cause instanceof Error ? cause.message : 'No se pudo leer el archivo.')
     }
   }
@@ -466,6 +489,10 @@ export default function PlaylistImportScreen() {
           },
           songs,
         )
+        diagnostic('import', 'saved', {
+          source: value.source,
+          trackCount: songs.length,
+        })
         router.replace({
           pathname: '/collection',
           params: {
@@ -474,6 +501,7 @@ export default function PlaylistImportScreen() {
           },
         })
       } catch (cause) {
+        diagnosticFailure('import', 'save_failed', cause)
         setError(cause instanceof Error ? cause.message : 'No se pudo guardar la playlist.')
       }
     }

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 
 export type WebPoJob = {
   id: number
@@ -28,6 +29,10 @@ export function useWebPo() {
   }, [])
 
   const resetWebPo = useCallback(() => {
+    diagnostic('webpo', 'context_reset', {
+      pendingCount: pending.current.length,
+      active: !!active.current,
+    })
     const jobs = pending.current.splice(0)
     if (active.current) jobs.push(active.current)
     for (const job of jobs) job.onError(new Error('Contexto WebPO renovado'))
@@ -39,6 +44,13 @@ export function useWebPo() {
       return new Promise<Uint8Array>((resolve, reject) => {
         signal.throwIfAborted()
         const id = ++nextWebPoJob.current
+        const queuedAt = Date.now()
+        let startedAt = queuedAt
+        diagnostic('webpo', 'job_queued', {
+          jobId: id,
+          providerId: trackId,
+          pendingCount: pending.current.length,
+        })
         let settled = false
         let timer: ReturnType<typeof setTimeout> | undefined
         const finish = () => {
@@ -54,7 +66,21 @@ export function useWebPo() {
           return true
         }
         const fail = (error: Error) => {
-          if (finish()) reject(error)
+          if (finish()) {
+            diagnosticFailure(
+              'webpo',
+              'job_failed',
+              error,
+              {
+                jobId: id,
+                providerId: trackId,
+                elapsedMs: Date.now() - startedAt,
+                cancelled: signal.aborted,
+              },
+              signal.aborted ? 'info' : 'error',
+            )
+            reject(error)
+          }
         }
         const abort = () => fail(new Error('Acreditación cancelada'))
         signal.addEventListener('abort', abort, {
@@ -63,8 +89,22 @@ export function useWebPo() {
         pending.current.push({
           id,
           trackId,
-          onStage,
+          onStage: (stage) => {
+            // The browser emits fixed stage strings. Store a stage code only.
+            if (stage === 'Solicitando acreditación WebPO')
+              diagnostic('webpo', 'challenge_requested', {
+                jobId: id,
+                providerId: trackId,
+              })
+            onStage(stage)
+          },
           start: () => {
+            startedAt = Date.now()
+            diagnostic('webpo', 'job_started', {
+              jobId: id,
+              providerId: trackId,
+              queueWaitMs: startedAt - queuedAt,
+            })
             timer = setTimeout(
               () => fail(new Error('Tiempo de espera de la acreditación WebPO')),
               45000,
@@ -72,6 +112,11 @@ export function useWebPo() {
           },
           onToken: (token) => {
             if (finish()) {
+              diagnostic('webpo', 'job_completed', {
+                jobId: id,
+                providerId: trackId,
+                elapsedMs: Date.now() - startedAt,
+              })
               onStage('Acreditación WebPO recibida')
               resolve(token)
             }

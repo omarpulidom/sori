@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from 'expo'
 import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { hasInitialHlsBuffer } from './hlsBuffer'
 import { normalizeSabrMp4Duration } from './mp4'
@@ -22,6 +23,7 @@ let serverReset: Promise<void> | undefined
 
 export function resetProgressiveTransport() {
   serverAddress = undefined
+  diagnostic('hls', 'transport_reset')
   if (!serverReset && server?.reset) {
     const operation = server
       .reset()
@@ -70,6 +72,9 @@ export type ProgressiveSource = {
   readonly durationMs: number
   readonly startMs: number
   readonly bufferedUntilMs: number
+  readonly publishedUntilMs: number
+  readonly sourceId: string | undefined
+  readonly manifestId: string | undefined
   readonly complete: boolean
   readonly error: Error | undefined
   activate: () => void
@@ -229,6 +234,15 @@ export async function openProgressiveSabrAudio(
   let startMs = positionMs
   let anchor: number | undefined
   let bufferedUntilMs = positionMs
+  let publishedUntilMs = positionMs
+  const transferId = nextName('transfer')
+  diagnostic('sabr', 'transfer_started', {
+    transferId,
+    trackId,
+    positionMs,
+    prefetch: !!options.prefetch,
+    cacheHit: !!cache,
+  })
   let finished = false
   let error: Error | undefined
   let manifest: File | undefined
@@ -266,6 +280,15 @@ export async function openProgressiveSabrAudio(
     get bufferedUntilMs() {
       return bufferedUntilMs
     },
+    get publishedUntilMs() {
+      return publishedUntilMs
+    },
+    get sourceId() {
+      return cache?.directory.name
+    },
+    get manifestId() {
+      return manifest?.name
+    },
     get complete() {
       return finished
     },
@@ -273,10 +296,24 @@ export async function openProgressiveSabrAudio(
       return error
     },
     activate() {
+      diagnostic('sabr', 'transfer_activated', {
+        transferId,
+        trackId,
+        sourceId: cache?.directory.name,
+        bufferedUntilMs,
+      })
       activated = true
       activateTransfer?.()
     },
     dispose() {
+      diagnostic('sabr', 'transfer_disposed', {
+        transferId,
+        trackId,
+        sourceId: cache?.directory.name,
+        bufferedUntilMs,
+        publishedUntilMs,
+        complete: finished,
+      })
       disposed = true
       releaseCache()
       if (manifest?.exists) manifest.delete()
@@ -327,6 +364,21 @@ export async function openProgressiveSabrAudio(
       manifestPath = `${cache.directory.name}/${manifest.name}`
     }
     await transport.publishPlaylist(manifestPath, playlistText(cache, range, ended))
+    publishedUntilMs = bufferedUntilMs
+    diagnostic('hls', 'manifest_published', {
+      transferId,
+      trackId,
+      sourceId: cache.directory.name,
+      manifest: manifest.name,
+      firstSegment: range[0].number,
+      lastSegment: range.at(-1)?.number,
+      segmentCount: range.length,
+      startMs,
+      bufferedUntilMs,
+      publishedUntilMs,
+      targetDurationSec: cache.targetDuration,
+      ended,
+    })
     signal.throwIfAborted()
     if (disposed) {
       if (manifest.exists) manifest.delete()
@@ -342,6 +394,12 @@ export async function openProgressiveSabrAudio(
 
   async function waitForActivation() {
     if (activated || disposed || signal.aborted) return
+    diagnostic('sabr', 'prefetch_waiting', {
+      transferId,
+      trackId,
+      bufferedUntilMs,
+      publishedUntilMs,
+    })
     await new Promise<void>((resolve) => {
       const resume = () => {
         signal.removeEventListener('abort', resume)
@@ -371,16 +429,28 @@ export async function openProgressiveSabrAudio(
       const resumeAt = range.length
         ? Math.max(positionMs, range[range.length - 1].endTimeMs - 1)
         : positionMs
-      const { stream, audioStream, format, providerId, recentAlbum, equivalentSongIds } =
-        await CatalogService.openSabrAudio(
-          trackId,
-          signal,
-          options.report ?? (() => undefined),
-          true,
-          mintToken,
-          resumeAt,
-          options.catalogItem,
-        )
+      diagnostic('sabr', 'open_requested', {
+        transferId,
+        trackId,
+        resumeAtMs: resumeAt,
+      })
+      const {
+        stream,
+        audioStream,
+        format,
+        providerId,
+        recentAlbum,
+        equivalentSongIds,
+        diagnosticStreamId,
+      } = await CatalogService.openSabrAudio(
+        trackId,
+        signal,
+        options.report ?? (() => undefined),
+        true,
+        mintToken,
+        resumeAt,
+        options.catalogItem,
+      )
       abortStream = () => {
         void stream.abort().catch(() => undefined)
       }
@@ -424,6 +494,16 @@ export async function openProgressiveSabrAudio(
         caches.set(trackId, cache)
       }
       const trackCache = cache
+      diagnostic('sabr', 'format_selected', {
+        transferId,
+        trackId,
+        providerId,
+        diagnosticStreamId,
+        sourceId: trackCache.directory.name,
+        itag: format.itag,
+        durationMs: trackCache.durationMs,
+        targetDurationSec: trackCache.targetDuration,
+      })
       trackCache.recentAlbum ??= recentAlbum
       const metadata: SegmentMetadata[] = []
       const seen = new Set<number>()
@@ -479,6 +559,17 @@ export async function openProgressiveSabrAudio(
               throw error
             }
           }
+          diagnostic('sabr', 'segment_received', {
+            transferId,
+            trackId,
+            sourceId: trackCache.directory.name,
+            segmentNumber: segment.number,
+            segmentFile: trackCache.segments.get(segment.number)?.file.name,
+            startMs: segment.startTimeMs,
+            endMs: segment.endTimeMs,
+            durationMs: segment.durationMs,
+            bytes: bytes.byteLength,
+          })
           await publish(false)
           if (ready) await waitForActivation()
           await options.onSegment?.()
@@ -491,11 +582,27 @@ export async function openProgressiveSabrAudio(
         throw new Error('Transferencia de audio incompleta')
       await publish(true)
       const file = await assembleCompleteFile(trackCache)
+      diagnostic('sabr', 'transfer_completed', {
+        transferId,
+        trackId,
+        sourceId: trackCache.directory.name,
+        bufferedUntilMs,
+        publishedUntilMs,
+        assembled: !!file,
+      })
       options.report?.('Transferencia SABR completada')
       resolveCompleted(file)
     } catch (cause) {
       if (!signal.aborted && !disposed) {
         error = cause instanceof Error ? cause : new Error(String(cause))
+        diagnosticFailure('sabr', 'transfer_failed', cause, {
+          transferId,
+          trackId,
+          sourceId: cache?.directory.name,
+          bufferedUntilMs,
+          publishedUntilMs,
+          ready,
+        })
         options.report?.(`Streaming · ${error.message}`)
       }
       if (!ready) {
@@ -507,6 +614,13 @@ export async function openProgressiveSabrAudio(
       resolveCompleted(undefined)
     } finally {
       transferSettled = true
+      if (signal.aborted || disposed)
+        diagnostic('sabr', 'transfer_cancelled', {
+          transferId,
+          trackId,
+          bufferedUntilMs,
+          publishedUntilMs,
+        })
       if (disposed || !ready) releaseCache()
       if (abortStream) signal.removeEventListener('abort', abortStream)
     }

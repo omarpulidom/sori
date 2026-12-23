@@ -1,6 +1,7 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { normalizeSabrMp4Duration } from './mp4'
 
@@ -13,6 +14,7 @@ export function initializePlaybackCache() {
   if (initialized) return
   if (directory.exists) directory.delete()
   initialized = true
+  diagnostic('cache', 'playback_cache_initialized')
 }
 
 export async function resolveSabrAudio(
@@ -22,6 +24,9 @@ export async function resolveSabrAudio(
   catalogItem?: CatalogItem,
   onProgress?: (received: number, total?: number) => void,
 ) {
+  diagnostic('sabr', 'file_transfer_started', {
+    trackId,
+  })
   const { stream, audioStream, format, providerId, recentAlbum, equivalentSongIds } =
     await CatalogService.openSabrAudio(
       trackId,
@@ -38,7 +43,18 @@ export async function resolveSabrAudio(
   signal.addEventListener('abort', abort, {
     once: true,
   })
-  const timeout = setTimeout(abort, 90000)
+  const timeout = setTimeout(() => {
+    diagnostic(
+      'sabr',
+      'file_transfer_timeout',
+      {
+        trackId,
+        providerId,
+      },
+      'warn',
+    )
+    abort()
+  }, 90000)
   const file = new File(directory, `${Date.now()}-${++nextFile}.m4a`)
   let complete = false
   try {
@@ -81,12 +97,25 @@ export async function resolveSabrAudio(
     await normalizeSabrMp4Duration(file)
     signal.throwIfAborted()
     complete = true
+    diagnostic('sabr', 'file_transfer_completed', {
+      trackId,
+      providerId,
+      receivedBytes: file.size,
+      durationMs: format.approxDurationMs,
+    })
     return {
       file,
       durationMs: format.approxDurationMs,
       providerId,
       recentAlbum,
     }
+  } catch (error) {
+    if (!signal.aborted)
+      diagnosticFailure('sabr', 'file_transfer_failed', error, {
+        trackId,
+        providerId,
+      })
+    throw error
   } finally {
     clearTimeout(timeout)
     signal.removeEventListener('abort', abort)

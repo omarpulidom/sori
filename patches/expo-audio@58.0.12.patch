@@ -1,8 +1,48 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index cd195cb..67c22a1 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -23,6 +23,7 @@ repositories {
+ }
+ 
+ dependencies {
++  implementation project(':sori-streaming')
+   implementation 'androidx.appcompat:appcompat:1.7.1'
+   implementation 'androidx.core:core-ktx:1.15.0'
+ 
+diff --git a/android/src/main/java/expo/modules/audio/AudioModule.kt b/android/src/main/java/expo/modules/audio/AudioModule.kt
+index 6c81fce..20881ed 100644
+--- a/android/src/main/java/expo/modules/audio/AudioModule.kt
++++ b/android/src/main/java/expo/modules/audio/AudioModule.kt
+@@ -1,6 +1,7 @@
+ package expo.modules.audio
+ 
+ import android.Manifest
++import expo.modules.soristreaming.SoriDiagnostics
+ import android.content.ContentResolver
+ import android.content.Context
+ import android.content.IntentFilter
+@@ -91,6 +92,7 @@ class AudioModule : Module() {
+   private var shouldRefreshFocusOnGain = false
+   private val audioSessionActivityKeepers = mutableSetOf<String>()
+   private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
++    SoriDiagnostics.record("audio_native", "audio_focus_changed", fields = mapOf("focus" to focusChange))
+     appContext.mainQueue.launch {
+       if (!focusRequestRegistered) {
+         return@launch
 diff --git a/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-index fb2d0b57fb8718df04e5c073b70837b2658f2c16..b7bf9682c36beb245139e51a41d24ac2638136a5 100644
+index fb2d0b5..e46da45 100644
 --- a/android/src/main/java/expo/modules/audio/AudioPlayer.kt
 +++ b/android/src/main/java/expo/modules/audio/AudioPlayer.kt
-@@ -66,6 +66,22 @@ class AudioPlayer(
+@@ -1,6 +1,7 @@
+ package expo.modules.audio
+ 
+ import android.Manifest
++import expo.modules.soristreaming.SoriDiagnostics
+ import android.content.Context
+ import android.content.pm.PackageManager
+ import android.media.audiofx.Visualizer
+@@ -66,6 +67,24 @@ class AudioPlayer(
    override var isActiveForLockScreen = false
    override var metadata: Metadata? = null
    override var lockScreenOptions: AudioLockScreenOptions? = null
@@ -13,31 +53,155 @@ index fb2d0b57fb8718df04e5c073b70837b2658f2c16..b7bf9682c36beb245139e51a41d24ac2
 +
 +  override fun nextTrack() {
 +    if (isActiveForLockScreen && supportsNextTrack) {
++      SoriDiagnostics.record("audio_native", "remote_next", fields = mapOf("playerId" to id))
 +      emit("remoteTrackCommand", mapOf("direction" to "next"))
 +    }
 +  }
 +
 +  override fun previousTrack() {
 +    if (isActiveForLockScreen && supportsPreviousTrack) {
++      SoriDiagnostics.record("audio_native", "remote_previous", fields = mapOf("playerId" to id))
 +      emit("remoteTrackCommand", mapOf("direction" to "previous"))
 +    }
 +  }
    override var mediaSession: MediaSession = buildBasicMediaSession(context, ref) { requestPlay() }
    override val serviceConnection = AudioPlaybackServiceConnection(WeakReference(this), appContext)
  
+diff --git a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt b/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt
+index 53571c6..6a0ee74 100644
+--- a/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt
++++ b/android/src/main/java/expo/modules/audio/BaseAudioPlayer.kt
+@@ -1,5 +1,7 @@
+ package expo.modules.audio
+ 
++import android.os.SystemClock
++import expo.modules.soristreaming.SoriDiagnostics
+ import androidx.media3.common.MediaItem
+ import androidx.media3.common.PlaybackException
+ import androidx.media3.common.Player
+@@ -50,6 +52,17 @@ abstract class BaseAudioPlayer(
+   protected var intendedPlayingState = false
+   private var playing = false
+   private var updateJob: Job? = null
++  private var lastDiagnosticSample = 0L
++
++  private fun diagnosticSnapshot(event: String, level: String = "info", extra: Map<String, Any?> = emptyMap()) {
++    if (!SoriDiagnostics.isEnabled) return
++    SoriDiagnostics.record("audio_native", event, level, mapOf(
++      "playerId" to id, "positionMs" to ref.currentPosition, "durationMs" to ref.duration,
++      "bufferedPositionMs" to ref.bufferedPosition, "totalBufferedDurationMs" to ref.totalBufferedDuration,
++      "playbackState" to ref.playbackState, "playing" to ref.isPlaying, "playWhenReady" to ref.playWhenReady,
++      "loading" to ref.isLoading, "suppressionReason" to ref.playbackSuppressionReason
++    ) + extra)
++  }
+ 
+   protected fun startUpdating() {
+     updateJob?.cancel()
+@@ -63,6 +76,11 @@ abstract class BaseAudioPlayer(
+         sendStatusUpdate()
+       }
+       .onEach {
++        if (SoriDiagnostics.isEnabled && (ref.playWhenReady || ref.isPlaying) &&
++          SystemClock.elapsedRealtime() - lastDiagnosticSample >= 5000) {
++          lastDiagnosticSample = SystemClock.elapsedRealtime()
++          diagnosticSnapshot("sample")
++        }
+         if (playing) {
+           sendStatusUpdate()
+         }
+@@ -78,8 +96,13 @@ abstract class BaseAudioPlayer(
+ 
+   protected fun installPlayerListeners() {
+     val listener = object : Player.Listener {
++      override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
++        diagnosticSnapshot("play_when_ready_changed", extra = mapOf("reason" to reason))
++      }
++
+       override fun onIsPlayingChanged(isPlaying: Boolean) {
+         playing = isPlaying
++        diagnosticSnapshot("playing_changed")
+         onPlaybackStateChange?.invoke(isPlaying)
+ 
+         val isTransient = !isPlaying &&
+@@ -95,6 +118,7 @@ abstract class BaseAudioPlayer(
+       }
+ 
+       override fun onIsLoadingChanged(isLoading: Boolean) {
++        diagnosticSnapshot("loading_changed")
+         this@BaseAudioPlayer.onLoadingChanged(isLoading)
+       }
+ 
+@@ -102,6 +126,7 @@ abstract class BaseAudioPlayer(
+         val justFinished = playbackState == Player.STATE_ENDED &&
+           previousPlaybackState != Player.STATE_ENDED
+         previousPlaybackState = playbackState
++        diagnosticSnapshot(if (justFinished) "item_finished" else "playback_state_changed")
+ 
+         if (justFinished) {
+           intendedPlayingState = false
+@@ -110,6 +135,7 @@ abstract class BaseAudioPlayer(
+       }
+ 
+       override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
++        diagnosticSnapshot("media_item_changed", extra = mapOf("reason" to reason))
+         this@BaseAudioPlayer.onMediaItemChanged(mediaItem, reason)
+       }
+ 
+@@ -118,17 +144,20 @@ abstract class BaseAudioPlayer(
+         newPosition: Player.PositionInfo,
+         reason: Int
+       ) {
++        diagnosticSnapshot("position_discontinuity", extra = mapOf("reason" to reason, "oldPositionMs" to oldPosition.positionMs, "newPositionMs" to newPosition.positionMs))
+         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+           sendStatusUpdate(mapOf("currentTime" to (newPosition.positionMs / 1000.0)))
+         }
+       }
+ 
+       override fun onPlayerError(error: PlaybackException) {
++        diagnosticSnapshot("player_error", "error", mapOf("errorCode" to error.errorCode))
+         this@BaseAudioPlayer.onPlayerError(error)
+       }
+     }
+     playerListener = listener
+     ref.addListener(listener)
++    diagnosticSnapshot("player_created")
+   }
+ 
+   protected open fun onLoadingChanged(isLoading: Boolean) {
+@@ -164,6 +193,7 @@ abstract class BaseAudioPlayer(
+   }
+ 
+   protected open fun releasePlayer() {
++    diagnosticSnapshot("player_released")
+     playerListener?.let { ref.removeListener(it) }
+     playerScope.cancel()
+     ref.release()
 diff --git a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..58f3d684ad50e720544019d742e90dc56b787ef7 100644
+index 53c36f7..a69f5a8 100644
 --- a/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
 +++ b/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
-@@ -23,6 +23,7 @@ import androidx.media3.session.MediaSession
+@@ -23,6 +23,8 @@ import androidx.media3.session.MediaSession
  import androidx.media3.session.MediaSessionService
  import androidx.media3.session.MediaStyleNotificationHelper
  import androidx.media3.session.SessionCommand
++import expo.modules.soristreaming.SoriDiagnostics
 +import expo.modules.audio.AudioPlayer
  import expo.modules.audio.AudioLockScreenOptions
  import expo.modules.audio.LockScreenPlayable
  import expo.modules.audio.Metadata
-@@ -419,8 +420,38 @@ class AudioControlsService : MediaSessionService() {
+@@ -411,6 +413,11 @@ class AudioControlsService : MediaSessionService() {
+ 
+       override fun getSeekBackIncrement(): Long = backwardMs
+ 
++      override fun seekTo(positionMs: Long) {
++        SoriDiagnostics.record("audio_native", "remote_seek", fields = mapOf("playerId" to playable.id, "targetMs" to positionMs))
++        super.seekTo(positionMs)
++      }
++
+       override fun seekForward() {
+         seekTo(currentPosition + forwardMs)
+       }
+@@ -419,8 +426,38 @@ class AudioControlsService : MediaSessionService() {
          seekTo((currentPosition - backwardMs).coerceAtLeast(0))
        }
  
@@ -76,8 +240,24 @@ index 53c36f7e3c0a0bcb8b4de1f5e6d2d3e214d3fbf2..58f3d684ad50e720544019d742e90dc5
          if (isLive) {
            commands.remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
          }
+@@ -564,6 +601,7 @@ class AudioControlsService : MediaSessionService() {
+   fun seekForward() {
+     currentPlayable?.player?.let { player ->
+       val intervalMs = seekIntervalMs(currentOptions?.seekForwardIntervalSeconds)
++      SoriDiagnostics.record("audio_native", "remote_skip_forward", fields = mapOf("intervalMs" to intervalMs))
+       player.seekTo(player.currentPosition + intervalMs)
+     }
+   }
+@@ -571,6 +609,7 @@ class AudioControlsService : MediaSessionService() {
+   fun seekBackward() {
+     currentPlayable?.player?.let { player ->
+       val intervalMs = seekIntervalMs(currentOptions?.seekBackwardIntervalSeconds)
++      SoriDiagnostics.record("audio_native", "remote_skip_backward", fields = mapOf("intervalMs" to intervalMs))
+       player.seekTo((player.currentPosition - intervalMs).coerceAtLeast(0))
+     }
+   }
 diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
-index 0d63c9b949cfae7a101902fc3bb70fcf46094f68..04ad2416a6403270ebb2595231592726025f2d32 100644
+index 0d63c9b..04ad241 100644
 --- a/build/AudioModule.types.d.ts
 +++ b/build/AudioModule.types.d.ts
 @@ -220,6 +220,8 @@ export type AudioSampleChannel = {
@@ -89,11 +269,49 @@ index 0d63c9b949cfae7a101902fc3bb70fcf46094f68..04ad2416a6403270ebb2595231592726
      /** Fired when audio sampling is enabled and new sample data is available. */
      audioSampleUpdate(data: AudioSample): void;
  };
+diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
+index 6d26c72..12e75da 100644
+--- a/ios/AudioModule.swift
++++ b/ios/AudioModule.swift
+@@ -1,3 +1,4 @@
++import SoriStreaming
+ import ExpoModulesCore
+ import os
+ 
+@@ -651,6 +652,7 @@ public class AudioModule: Module {
+       return
+     }
+ 
++    SoriDiagnostics.shared.record("audio_native", "audio_interruption", fields: ["type": interruptionTypeRaw])
+     switch interruptionType {
+     case .began:
+       handleInterruptionBegan()
+@@ -712,6 +714,7 @@ public class AudioModule: Module {
+       return
+     }
+ 
++    SoriDiagnostics.shared.record("audio_native", "audio_route_changed", fields: ["reason": reasonRaw, "outputs": AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portType.rawValue }])
+     switch reason {
+     case .oldDeviceUnavailable:
+       pauseAllPlayers()
+@@ -722,6 +725,7 @@ public class AudioModule: Module {
+ 
+   #if os(iOS)
+   @objc private func handleMediaServicesReset(_ notification: Notification) {
++    SoriDiagnostics.shared.record("audio_native", "media_services_reset", level: "warn")
+     reconfigureAudioSession()
+ 
+     registry.allRecorders.values.forEach { recorder in
 diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
-index 0f68a52003416eb0e7be03d44dba1be76cd38116..a16a6f2d718ab8d2dc01675934023bb65bb52dde 100644
+index 0f68a52..48b179d 100644
 --- a/ios/AudioPlayer.swift
 +++ b/ios/AudioPlayer.swift
-@@ -13,6 +13,18 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -1,3 +1,4 @@
++import SoriStreaming
+ import ExpoModulesCore
+ import Combine
+ 
+@@ -13,6 +14,20 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
    var isActiveForLockScreen = false
    var metadata: Metadata?
    var lockScreenOptions: LockScreenOptions?
@@ -101,19 +319,195 @@ index 0f68a52003416eb0e7be03d44dba1be76cd38116..a16a6f2d718ab8d2dc01675934023bb6
 +  var supportsPreviousTrack: Bool { lockScreenOptions?.showPreviousTrack == true }
 +
 +  func nextTrack() {
++    SoriDiagnostics.shared.record("audio_native", "remote_next", fields: ["playerId": id])
 +    guard isActiveForLockScreen, supportsNextTrack else { return }
 +    emit(event: "remoteTrackCommand", payload: ["direction": "next"])
 +  }
 +
 +  func previousTrack() {
++    SoriDiagnostics.shared.record("audio_native", "remote_previous", fields: ["playerId": id])
 +    guard isActiveForLockScreen, supportsPreviousTrack else { return }
 +    emit(event: "remoteTrackCommand", payload: ["direction": "previous"])
 +  }
    var currentRate: Float = 1.0 {
      didSet {
        currentRate = max(0, currentRate)
+@@ -57,6 +72,8 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+   private var timeToken: Any?
+   private var cancellables = Set<AnyCancellable>()
+   private var endObserver: NSObjectProtocol?
++  private var diagnosticStallObserver: NSObjectProtocol?
++  private var diagnosticTimer: DispatchSourceTimer?
+ 
+   private var audioProcessor: AudioTapProcessor?
+   private var tapInstalled = false
+@@ -98,6 +115,47 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+     super.init(ref)
+ 
+     setupPublisher()
++    diagnosticStallObserver = NotificationCenter.default.addObserver(
++      forName: .AVPlayerItemPlaybackStalled, object: nil, queue: nil
++    ) { [weak self] notification in
++      guard let self, let item = notification.object as? AVPlayerItem,
++            item === self.ref.currentItem else { return }
++      self.diagnosticSnapshot("playback_stalled", level: "warn")
++    }
++    let timer = DispatchSource.makeTimerSource(queue: .main)
++    timer.schedule(deadline: .now() + 5, repeating: 5)
++    timer.setEventHandler { [weak self] in
++      guard let self, SoriDiagnostics.shared.isEnabled,
++            self.isActiveForLockScreen || self.isPlaying || self.ref.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
++      self.diagnosticSnapshot("sample")
++    }
++    diagnosticTimer = timer
++    timer.resume()
++    SoriDiagnostics.shared.record("audio_native", "player_created", fields: ["playerId": id])
++  }
++
++  private func diagnosticSnapshot(_ event: String, level: String = "info") {
++    guard SoriDiagnostics.shared.isEnabled else { return }
++    func ms(_ time: CMTime) -> Double {
++      let seconds = time.seconds
++      return seconds.isFinite ? seconds * 1000 : -1
++    }
++    func ranges(_ values: [NSValue]) -> [[String: Double]] {
++      values.prefix(8).map {
++        let range = $0.timeRangeValue
++        return ["startMs": ms(range.start), "durationMs": ms(range.duration)]
++      }
++    }
++    let item = ref.currentItem
++    SoriDiagnostics.shared.record("audio_native", event, level: level, fields: [
++      "playerId": id, "positionMs": ms(ref.currentTime()), "durationMs": item.map { ms($0.duration) } ?? -1,
++      "rate": ref.rate, "timeControl": ref.timeControlStatus.rawValue,
++      "waitingReason": ref.reasonForWaitingToPlay?.rawValue ?? "",
++      "itemStatus": item?.status.rawValue ?? -1, "bufferEmpty": item?.isPlaybackBufferEmpty ?? false,
++      "likelyToKeepUp": item?.isPlaybackLikelyToKeepUp ?? false,
++      "loadedRanges": ranges(item?.loadedTimeRanges ?? []), "seekableRanges": ranges(item?.seekableTimeRanges ?? []),
++      "errorCode": (item?.error as NSError?)?.code ?? 0
++    ])
+   }
+ 
+   var isLoaded: Bool {
+@@ -117,6 +175,7 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+   }
+ 
+   func play(at rate: Float) {
++    diagnosticSnapshot("play_command")
+     ref.actionAtItemEnd = isLooping ? .advance : .pause
+     if isLooping {
+       enqueueNextLoopItem()
+@@ -196,6 +255,7 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+   }
+ 
+   func seekTo(seconds: Double, toleranceMillisBefore: Double? = nil, toleranceMillisAfter: Double? = nil) async {
++    SoriDiagnostics.shared.record("audio_native", "seek_command", fields: ["playerId": id, "targetMs": seconds * 1000])
+     let time = CMTime(seconds: seconds, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
+     let toleranceBefore = toleranceMillisBefore.map {
+       CMTime(seconds: $0 / 1000.0, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
+@@ -205,8 +265,9 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+     } ?? CMTime.positiveInfinity
+ 
+     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+-      ref.seek(to: time, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter) { [weak self] _ in
++      ref.seek(to: time, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter) { [weak self] completed in
+         if let self {
++          SoriDiagnostics.shared.record("audio_native", "seek_completed", fields: ["playerId": self.id, "completed": completed, "positionMs": self.currentTime * 1000])
+           self.updateStatus(with: [
+             "currentTime": self.currentTime
+           ])
+@@ -224,11 +285,16 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+   }
+ 
+   private func setupPublisher() {
++    ref.publisher(for: \.timeControlStatus)
++      .sink { [weak self] _ in self?.diagnosticSnapshot("time_control_changed") }
++      .store(in: &cancellables)
++
+     ref.publisher(for: \.currentItem?.status)
+       .sink { [weak self] status in
+         guard let self, let status else {
+           return
+         }
++        self.diagnosticSnapshot("item_status_changed", level: status == .failed ? "error" : "info")
+         if status == .readyToPlay {
+           self.updateStatus(with: [
+             "isLoaded": true
+@@ -488,6 +554,7 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+       }
+ 
+       if !self.isLooping {
++        self.diagnosticSnapshot("item_finished")
+         let currentTime = finishedItem.duration.seconds
+         self.updateStatus(with: [
+           "playing": false,
+@@ -524,6 +591,7 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+   }
+ 
+   func pause() {
++    diagnosticSnapshot("pause_command")
+     ref.pause()
+   }
+ 
+@@ -532,6 +600,11 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+   }
+ 
+   public override func sharedObjectWillRelease() {
++    diagnosticSnapshot("player_released")
++    diagnosticTimer?.cancel()
++    diagnosticTimer = nil
++    if let diagnosticStallObserver { NotificationCenter.default.removeObserver(diagnosticStallObserver) }
++    diagnosticStallObserver = nil
+     onRelease?()
+     onRelease = nil
+     ref.currentItem?.cancelPendingSeeks()
+diff --git a/ios/ExpoAudio.podspec b/ios/ExpoAudio.podspec
+index 9a3b8e6..7678319 100644
+--- a/ios/ExpoAudio.podspec
++++ b/ios/ExpoAudio.podspec
+@@ -19,6 +19,7 @@ Pod::Spec.new do |s|
+   s.static_framework = true
+ 
+   s.dependency 'ExpoModulesCore'
++  s.dependency 'SoriStreaming'
+ 
+   s.pod_target_xcconfig = {
+     'DEFINES_MODULE' => 'YES',
+diff --git a/ios/MediaController.swift b/ios/MediaController.swift
+index 9b66e45..883504f 100644
+--- a/ios/MediaController.swift
++++ b/ios/MediaController.swift
+@@ -1,3 +1,4 @@
++import SoriStreaming
+ import MediaPlayer
+ import AVFoundation
+ import ExpoModulesCore
+@@ -336,6 +337,7 @@ class MediaController {
+         return .commandFailed
+       }
+ 
++      SoriDiagnostics.shared.record("audio_native", "remote_seek", fields: ["playerId": playable.id, "targetMs": event.positionTime * 1000])
+       let seekTime = MediaController.cmTime(seconds: event.positionTime)
+       playable.lockScreenPlayer.seek(to: seekTime)
+ 
+@@ -352,6 +354,7 @@ class MediaController {
+       }
+ 
+       let currentTime = playable.lockScreenPlayer.currentTime()
++      SoriDiagnostics.shared.record("audio_native", "remote_skip_forward", fields: ["playerId": playable.id, "intervalMs": event.interval * 1000])
+       let seekTime = currentTime + MediaController.cmTime(seconds: event.interval)
+       playable.lockScreenPlayer.seek(to: seekTime, toleranceBefore: .zero, toleranceAfter: .zero)
+ 
+@@ -368,6 +371,7 @@ class MediaController {
+       }
+ 
+       let currentTime = playable.lockScreenPlayer.currentTime()
++      SoriDiagnostics.shared.record("audio_native", "remote_skip_backward", fields: ["playerId": playable.id, "intervalMs": event.interval * 1000])
+       let seekTime = currentTime - MediaController.cmTime(seconds: event.interval)
+       playable.lockScreenPlayer.seek(to: seekTime, toleranceBefore: .zero, toleranceAfter: .zero)
+ 
 diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
-index 3194a8ebd1b91793d03a1692c563b5d2e83c2738..f75d66221d31d8e1cd2b612e0ea152cf38fc26da 100644
+index 3194a8e..f75d662 100644
 --- a/src/AudioModule.types.ts
 +++ b/src/AudioModule.types.ts
 @@ -279,6 +279,8 @@ export type AudioSampleChannel = {

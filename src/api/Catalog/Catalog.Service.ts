@@ -7,6 +7,7 @@ import Innertube, {
   Parser,
   YTNodes,
 } from 'youtubei.js/react-native'
+import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import {
   artistCreditNames,
   artistNameKey,
@@ -150,11 +151,34 @@ const catalogFetch: typeof fetch = async (input, init) => {
     once: true,
   })
   const timeout = setTimeout(abort, 15000)
+  const started = Date.now()
   try {
-    return await fetch(input, {
+    const response = await fetch(input, {
       ...init,
       signal: controller.signal,
     })
+    diagnostic(
+      'catalog',
+      'http_response',
+      {
+        status: response.status,
+        elapsedMs: Date.now() - started,
+      },
+      response.ok ? 'info' : 'warn',
+    )
+    return response
+  } catch (error) {
+    if (!upstream?.aborted)
+      diagnosticFailure(
+        'catalog',
+        'http_error',
+        error,
+        {
+          elapsedMs: Date.now() - started,
+        },
+        'warn',
+      )
+    throw error
   } finally {
     clearTimeout(timeout)
     upstream?.removeEventListener('abort', abort)
@@ -162,6 +186,9 @@ const catalogFetch: typeof fetch = async (input, init) => {
 }
 
 function createSession(retrievePlayer: boolean) {
+  diagnostic('catalog', 'session_created', {
+    playback: retrievePlayer,
+  })
   registerCatalogParsers()
   return Innertube.create({
     lang: 'es',
@@ -682,6 +709,9 @@ async function verifyAudioAccess(uri: string, signal?: AbortSignal) {
 
 export class CatalogService {
   static resetPlaybackSession(trackId?: string) {
+    diagnostic('catalog', 'session_reset', {
+      providerId: trackId,
+    })
     playbackMetadataSession = undefined
     session = undefined
     if (trackId) selectedAudioIds.delete(trackId)
@@ -1665,6 +1695,8 @@ export class CatalogService {
     signal.throwIfAborted()
     const client = Constants.CLIENTS.YTMUSIC
     let previousResponse: string | undefined
+    const diagnosticStreamId = `sabr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    let nextRequestId = 0
     const stream = new SabrStream({
       videoId: providerId,
       serverAbrStreamingUrl: uri,
@@ -1680,7 +1712,41 @@ export class CatalogService {
         signal.throwIfAborted()
         const requestUri = input instanceof Request ? input.url : String(input)
         CatalogMediaUriSchema.parse(requestUri)
-        const response = await fetch(input, init)
+        const requestId = ++nextRequestId
+        const started = Date.now()
+        diagnostic('sabr', 'http_request', {
+          providerId,
+          diagnosticStreamId,
+          requestId,
+          startTimeMs,
+          paced,
+        })
+        let response: Response
+        try {
+          response = await fetch(input, init)
+        } catch (error) {
+          if (!signal.aborted)
+            diagnosticFailure('sabr', 'http_error', error, {
+              providerId,
+              diagnosticStreamId,
+              requestId,
+              elapsedMs: Date.now() - started,
+            })
+          throw error
+        }
+        diagnostic(
+          'sabr',
+          'http_response',
+          {
+            providerId,
+            diagnosticStreamId,
+            requestId,
+            status: response.status,
+            elapsedMs: Date.now() - started,
+            contentLength: Number(response.headers.get('content-length') ?? 0),
+          },
+          response.ok ? 'info' : 'warn',
+        )
         signal.throwIfAborted()
         const line = `SABR HTTP ${response.status} · ${response.headers.get('content-type') ?? 'Sin MIME'}`
         if (line !== previousResponse) {
@@ -1694,10 +1760,33 @@ export class CatalogService {
     stream.on('streamProtectionStatusUpdate', ({ status }) => {
       if (status !== protectionStatus) {
         protectionStatus = status
+        diagnostic(
+          'sabr',
+          'protection_status',
+          {
+            providerId,
+            diagnosticStreamId,
+            status,
+          },
+          status === 3 ? 'error' : 'info',
+        )
         onResult(`Protección de streaming · estado ${status}`)
       }
       if (status === 3) void stream.abort().catch(() => undefined)
     })
+    stream.on('error', (error) => {
+      if (!signal.aborted)
+        diagnosticFailure('sabr', 'stream_error', error, {
+          providerId,
+          diagnosticStreamId,
+        })
+    })
+    stream.on('finish', () =>
+      diagnostic('sabr', 'stream_finished', {
+        providerId,
+        diagnosticStreamId,
+      }),
+    )
     const { audioStream, selectedFormats } = stream.start({
       enabledTrackTypes: EnabledTrackTypes.AUDIO_ONLY,
       audioPreferences: {
@@ -1719,6 +1808,7 @@ export class CatalogService {
       providerId,
       recentAlbum,
       equivalentSongIds: confirmedAudioIds.get(trackId),
+      diagnosticStreamId,
     }
   }
 }

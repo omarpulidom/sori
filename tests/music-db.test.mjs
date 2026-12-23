@@ -904,6 +904,21 @@ test('playback retries recover at the last position and stop after a bounded num
   }))
   const alerts = []
   const resolutions = []
+  const diagnosticEvents = []
+  mock.module('../src/lib/diagnostics', () => ({
+    diagnostic: (component, event, fields) =>
+      diagnosticEvents.push({
+        component,
+        event,
+        fields,
+      }),
+    diagnosticFailure: (component, event, _error, fields) =>
+      diagnosticEvents.push({
+        component,
+        event,
+        fields,
+      }),
+  }))
   let failedResolutions = 1
   let nativePlayer
   let resets = 0
@@ -1031,6 +1046,9 @@ test('playback retries recover at the last position and stop after a bounded num
         startMs: 0,
         durationMs: 105000,
         bufferedUntilMs: 105000,
+        publishedUntilMs: 105000,
+        sourceId: 'segments-test',
+        manifestId: 'playlist-test.m3u8',
         complete: true,
         activate() {},
         dispose() {},
@@ -1083,6 +1101,25 @@ test('playback retries recover at the last position and stop after a bounded num
     await waitFor(() => usePlayerStore.getState().isPlaying)
     expect(resolutions.at(-1).position).toBe(32000)
     expect(alerts).toHaveLength(0)
+    expect(diagnosticEvents).toContainEqual(
+      expect.objectContaining({
+        component: 'playback',
+        event: 'retry_scheduled',
+        fields: expect.objectContaining({
+          positionMs: 32000,
+        }),
+      }),
+    )
+    expect(diagnosticEvents).toContainEqual(
+      expect.objectContaining({
+        component: 'playback',
+        event: 'status_changed',
+        fields: expect.objectContaining({
+          bufferedUntilMs: 105000,
+          publishedUntilMs: 105000,
+        }),
+      }),
+    )
 
     nativePlayer.emit({
       currentTime: 43,

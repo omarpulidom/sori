@@ -4,6 +4,7 @@ import WebView, { type WebViewMessageEvent } from 'react-native-webview'
 import z from 'zod'
 import type { WebPoJob } from '@/lib/audio/useWebPo'
 import browserBundle from '@/lib/audio/webPoBrowser.bundle.json'
+import { diagnostic } from '@/lib/diagnostics'
 
 const origin = 'https://www.youtube.com'
 const messageSchema = z.object({
@@ -11,6 +12,8 @@ const messageSchema = z.object({
   stage: z.string().optional(),
   token: z.array(z.number().int().min(0).max(255)).min(1).max(4096).optional(),
   error: z.string().optional(),
+  estimatedTtlSecs: z.number().optional(),
+  mintRefreshThreshold: z.number().optional(),
 })
 
 export function WebPoView({ job }: { job: WebPoJob | null }) {
@@ -64,6 +67,12 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
     if (!parsed.success || !job || parsed.data.requestId !== job.id || running.current !== job.id)
       return
     if (parsed.data.token) {
+      diagnostic('webpo', 'attestation_validity', {
+        jobId: job.id,
+        providerId: job.trackId,
+        estimatedTtlSecs: parsed.data.estimatedTtlSecs,
+        mintRefreshThreshold: parsed.data.mintRefreshThreshold,
+      })
       running.current = null
       job.onToken(Uint8Array.from(parsed.data.token))
     } else if (parsed.data.error) {
@@ -75,6 +84,15 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
   }
 
   function handleContextLoss() {
+    diagnostic(
+      'webpo',
+      'webview_context_lost',
+      {
+        jobId: job?.id,
+        generation,
+      },
+      'warn',
+    )
     running.current = null
     injected.current = false
     setLoaded(false)
@@ -109,7 +127,12 @@ export function WebPoView({ job }: { job: WebPoJob | null }) {
           setLoaded(false)
         }}
         onLoadEnd={(event) => {
-          if (new URL(event.nativeEvent.url).origin === origin) setLoaded(true)
+          if (new URL(event.nativeEvent.url).origin === origin) {
+            diagnostic('webpo', 'webview_loaded', {
+              generation,
+            })
+            setLoaded(true)
+          }
         }}
         onError={handleContextLoss}
         onContentProcessDidTerminate={handleContextLoss}

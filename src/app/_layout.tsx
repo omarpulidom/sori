@@ -1,6 +1,6 @@
 import '../global.css'
 import { useFonts } from '@expo-google-fonts/inter'
-import { Stack } from 'expo-router'
+import { Stack, usePathname } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useState } from 'react'
@@ -10,6 +10,7 @@ import { CollectionTransitionProvider } from '@/components/Elements/CollectionTr
 import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
 import { initializeArtworkCache, refreshLibraryArtwork } from '@/lib/artworkCache'
+import { diagnostic, diagnosticFailure, initializeDiagnostics } from '@/lib/diagnostics'
 import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -22,6 +23,37 @@ void SplashScreen.preventAutoHideAsync()
 
 export default function RootLayout() {
   const [loaded, error] = useFonts(AppFonts)
+  const pathname = usePathname()
+  useEffect(() => {
+    void initializeDiagnostics().catch(() => undefined)
+    const errorUtils = (
+      globalThis as typeof globalThis & {
+        ErrorUtils?: {
+          getGlobalHandler: () => (error: unknown, fatal?: boolean) => void
+          setGlobalHandler: (handler: (error: unknown, fatal?: boolean) => void) => void
+        }
+      }
+    ).ErrorUtils
+    if (!errorUtils) return
+    const previous = errorUtils.getGlobalHandler()
+    const handler = (error: unknown, fatal?: boolean) => {
+      diagnosticFailure('app', 'uncaught_js_error', error, {
+        fatal: !!fatal,
+      })
+      previous(error, fatal)
+    }
+    errorUtils.setGlobalHandler(handler)
+    return () => {
+      if (errorUtils.getGlobalHandler() === handler) errorUtils.setGlobalHandler(previous)
+    }
+  }, [])
+  useEffect(() => {
+    diagnostic('app', 'route_changed', {
+      route: pathname,
+    })
+  }, [
+    pathname,
+  ])
 
   const [cacheReady, setCacheReady] = useState(false)
   useEffect(() => {
@@ -33,6 +65,7 @@ export default function RootLayout() {
         setCacheReady(true)
       })
       .catch((error) => {
+        diagnosticFailure('artwork', 'cache_initialization_error', error)
         if (__DEV__) console.log('[Artwork] Error al inicializar caché', error)
         if (mounted) setCacheReady(true)
       })
@@ -50,6 +83,9 @@ export default function RootLayout() {
       }),
     ]
     const appState = AppState.addEventListener('change', (state) => {
+      diagnostic('app', 'state_changed', {
+        state,
+      })
       if (state === 'active') refresh()
     })
     return () => {
@@ -87,6 +123,7 @@ export default function RootLayout() {
         >
           <Stack.Screen name='(tabs)' />
           <Stack.Screen name='playlist-import' />
+          <Stack.Screen name='observability' />
           <Stack.Screen
             name='collection'
             dangerouslySingular={(_, params) =>

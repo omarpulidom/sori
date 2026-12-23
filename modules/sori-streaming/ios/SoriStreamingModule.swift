@@ -1,6 +1,9 @@
 import ExpoModulesCore
 import Foundation
 import Network
+#if os(iOS)
+import UIKit
+#endif
 
 public final class SoriStreamingModule: Module {
   private let queue = DispatchQueue(label: "sori.streaming")
@@ -8,9 +11,76 @@ public final class SoriStreamingModule: Module {
   private var root: URL?
   private var prefix = ""
   private var address: String?
+  private var networkMonitor: NWPathMonitor?
+  private var memoryObserver: NSObjectProtocol?
+  private let diagnostics = SoriDiagnostics.shared
 
   public func definition() -> ModuleDefinition {
     Name("SoriStreaming")
+
+    AsyncFunction("configureDiagnostics") { (directory: String, sessionId: String, enabled: Bool) in
+      guard let url = URL(string: directory), url.isFileURL else { throw StreamingError.invalidPath }
+      try self.diagnostics.configure(directory: url, sessionId: sessionId, enabled: enabled)
+      #if os(iOS)
+      var systemInfo = utsname()
+      uname(&systemInfo)
+      let model = withUnsafeBytes(of: &systemInfo.machine) { bytes in
+        String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+      }
+      #if targetEnvironment(simulator)
+      let simulator = true
+      #else
+      let simulator = false
+      #endif
+      self.diagnostics.record("system", "device_context", fields: [
+        "model": model, "osVersion": ProcessInfo.processInfo.operatingSystemVersionString,
+        "simulator": simulator, "lowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled,
+        "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+        "buildVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+      ])
+      #endif
+      self.queue.async {
+        self.networkMonitor?.cancel()
+        self.networkMonitor = nil
+        if enabled {
+          let monitor = NWPathMonitor()
+          monitor.pathUpdateHandler = { path in
+            self.diagnostics.record("system", "network_changed", fields: [
+              "connected": path.status == .satisfied,
+              "wifi": path.usesInterfaceType(.wifi), "cellular": path.usesInterfaceType(.cellular),
+              "expensive": path.isExpensive, "constrained": path.isConstrained
+            ])
+          }
+          monitor.start(queue: self.queue)
+          self.networkMonitor = monitor
+        }
+      }
+    }
+
+    Function("recordDiagnostics") { (component: String, event: String, level: String, json: String) in
+      guard let fields = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return }
+      self.diagnostics.record(component, event, level: level, fields: fields)
+    }
+
+    AsyncFunction("diagnosticsSummary") { self.diagnostics.summary() }
+
+    AsyncFunction("exportDiagnostics") { (uri: String) in
+      guard let file = URL(string: uri), file.isFileURL else { throw StreamingError.invalidPath }
+      try self.diagnostics.export(to: file)
+    }
+
+    AsyncFunction("clearDiagnostics") { try self.diagnostics.clear() }
+
+    OnCreate {
+      #if os(iOS)
+      self.memoryObserver = NotificationCenter.default.addObserver(
+        forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
+      ) { [weak self] _ in self?.diagnostics.record("system", "memory_warning", level: "warn") }
+      #endif
+    }
+
+    OnAppEntersBackground { self.diagnostics.record("system", "native_background") }
+    OnAppEntersForeground { self.diagnostics.record("system", "native_foreground") }
 
     AsyncFunction("start") { (directory: String, promise: Promise) in
       self.queue.async {
@@ -55,11 +125,13 @@ public final class SoriStreamingModule: Module {
               }
               let address = "http://127.0.0.1:\(port.rawValue)/\(self.prefix)"
               self.address = address
+              self.diagnostics.record("hls", "server_ready")
               if !settled {
                 settled = true
                 promise.resolve(address)
               }
             case .failed(let error):
+              self.diagnostics.record("hls", "server_failed", level: "error")
               self.address = nil
               self.listener = nil
               listener.cancel()
@@ -68,6 +140,7 @@ public final class SoriStreamingModule: Module {
                 promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
               }
             case .cancelled:
+              self.diagnostics.record("hls", "server_cancelled")
               self.address = nil
               self.listener = nil
               if !settled {
@@ -80,6 +153,7 @@ public final class SoriStreamingModule: Module {
           }
           listener.start(queue: self.queue)
         } catch {
+          self.diagnostics.record("hls", "server_start_error", level: "error")
           promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
         }
       }
@@ -87,6 +161,7 @@ public final class SoriStreamingModule: Module {
 
     AsyncFunction("reset") { (promise: Promise) in
       self.queue.async {
+        self.diagnostics.record("hls", "server_reset")
         let listener = self.listener
         self.listener = nil
         self.address = nil
@@ -101,8 +176,13 @@ public final class SoriStreamingModule: Module {
           do {
             let file = try self.fileURL(relativePath)
             try Data(text.utf8).write(to: file, options: .atomic)
+            self.diagnostics.record("hls", "manifest_written", fields: [
+              "source": file.deletingLastPathComponent().lastPathComponent,
+              "manifest": file.lastPathComponent, "bytes": text.utf8.count
+            ])
             continuation.resume()
           } catch {
+            self.diagnostics.record("hls", "manifest_write_error", level: "error")
             continuation.resume(throwing: error)
           }
         }
@@ -110,7 +190,10 @@ public final class SoriStreamingModule: Module {
     }
 
     OnDestroy {
+      if let observer = self.memoryObserver { NotificationCenter.default.removeObserver(observer) }
       self.queue.async {
+        self.networkMonitor?.cancel()
+        self.networkMonitor = nil
         self.listener?.cancel()
         self.listener = nil
         self.address = nil
@@ -161,8 +244,15 @@ public final class SoriStreamingModule: Module {
     let prefix = "/" + self.prefix + "/"
     let path = String(fields[1]).components(separatedBy: "?")[0]
     guard path.hasPrefix(prefix),
-          let file = try? fileURL(String(path.dropFirst(prefix.count))),
-          let bytes = try? Data(contentsOf: file) else {
+          let file = try? fileURL(String(path.dropFirst(prefix.count))) else {
+      respond(connection, code: 404, reason: "Not Found"); return
+    }
+    diagnostics.record("hls", "request", fields: [
+      "requestId": String(ObjectIdentifier(connection).hashValue),
+      "source": file.deletingLastPathComponent().lastPathComponent, "file": file.lastPathComponent,
+      "head": head, "range": text.components(separatedBy: "\r\n").contains { $0.lowercased().hasPrefix("range: bytes=") }
+    ])
+    guard let bytes = try? Data(contentsOf: file) else {
       respond(connection, code: 404, reason: "Not Found"); return
     }
     let type: String
@@ -208,6 +298,15 @@ public final class SoriStreamingModule: Module {
     let header = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: \(type)\r\nContent-Length: \(data.count)\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n\(extra)\r\n"
     var response = Data(header.utf8)
     if !head { response.append(data) }
-    connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+    let requestId = String(ObjectIdentifier(connection).hashValue)
+    diagnostics.record("hls", "response", level: code >= 400 ? "warn" : "info", fields: [
+      "requestId": requestId, "status": code, "bytes": data.count, "head": head
+    ])
+    connection.send(content: response, completion: .contentProcessed { error in
+      if error != nil {
+        self.diagnostics.record("hls", "response_send_error", level: "warn", fields: ["requestId": requestId])
+      }
+      connection.cancel()
+    })
   }
 }

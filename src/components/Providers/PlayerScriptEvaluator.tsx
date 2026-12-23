@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import WebView, { type WebViewMessageEvent } from 'react-native-webview'
 import z from 'zod'
 import { registerPlayerScriptEvaluator } from '@/lib/audio/playerScript'
+import { diagnostic } from '@/lib/diagnostics'
 
 const origin = 'https://sori-evaluator.invalid/'
 
@@ -72,6 +73,14 @@ export function PlayerScriptEvaluator() {
   }, [])
 
   const reset = useCallback(() => {
+    diagnostic(
+      'evaluator',
+      'context_reset',
+      {
+        pendingCount: jobs.current.size,
+      },
+      'warn',
+    )
     ready.current = false
     failAll('El intérprete del reproductor se renovó')
     setGeneration((value) => value + 1)
@@ -95,8 +104,19 @@ export function PlayerScriptEvaluator() {
       (script) =>
         new Promise((resolve, reject) => {
           const id = ++nextId.current
+          diagnostic('evaluator', 'job_queued', {
+            jobId: id,
+          })
           const timer = setTimeout(() => {
             jobs.current.delete(id)
+            diagnostic(
+              'evaluator',
+              'job_timeout',
+              {
+                jobId: id,
+              },
+              'error',
+            )
             reject(new Error('Tiempo de espera al resolver la fuente de audio'))
             reset()
           }, 15000)
@@ -135,6 +155,14 @@ export function PlayerScriptEvaluator() {
     clearTimeout(job.timer)
     jobs.current.delete(message.data.id)
     if (!message.data.result) {
+      diagnostic(
+        'evaluator',
+        'job_failed',
+        {
+          jobId: message.data.id,
+        },
+        'error',
+      )
       job.reject(
         new Error(
           `Error del intérprete: ${(message.data.error ?? 'Respuesta inválida').replace(/https?:\/\/\S+/g, '[recurso]').slice(0, 150)}`,
@@ -142,6 +170,9 @@ export function PlayerScriptEvaluator() {
       )
       return
     }
+    diagnostic('evaluator', 'job_completed', {
+      jobId: message.data.id,
+    })
     job.resolve(message.data.result)
   }
 

@@ -8,6 +8,7 @@ import { Alert, AppState } from 'react-native'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { musicalTitle } from '@/api/Catalog/Catalog.Versions'
 import { getCachedArtwork } from '@/lib/artworkCache'
+import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { albumFromSong } from '@/lib/recentMusic'
@@ -97,6 +98,8 @@ type Active = {
   lastProgressAt: number
   progressStartMs?: number
   lastPositionMs?: number
+  lastDiagnosticAt?: number
+  lastDiagnosticState?: string
 }
 
 export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
@@ -163,6 +166,10 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
   function cancelUpcoming() {
     const previous = upcoming
     upcoming = undefined
+    if (previous)
+      diagnostic('playback', 'prefetch_cancelled', {
+        trackId: previous.trackId,
+      })
     previous?.controller.abort()
     if (previous)
       void previous.result.then((source) => {
@@ -209,9 +216,32 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       result: Promise.resolve<Source | undefined>(undefined),
     }
     upcoming = request
+    diagnostic('playback', 'prefetch_started', {
+      trackId: track.id,
+      playbackId: state.playbackId,
+    })
     request.result = Promise.resolve()
       .then(() => resolve(track, controller.signal, 0, true))
-      .catch(() => undefined)
+      .then((source) => {
+        diagnostic('playback', 'prefetch_ready', {
+          trackId: track.id,
+          providerId: source.providerId,
+        })
+        return source
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          diagnosticFailure(
+            'playback',
+            'prefetch_failed',
+            error,
+            {
+              trackId: track.id,
+            },
+            'warn',
+          )
+        return undefined
+      })
   }
 
   function cleanup(action: () => void) {
@@ -230,6 +260,10 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     const previous = active
     active = undefined
     if (!previous) return
+    diagnostic('playback', 'session_released', {
+      playbackId: previous.id,
+      playerId: previous.player?.id,
+    })
     clearTimeout(previous.timeout)
     clearInterval(previous.statusPoll)
     previous.controller.abort()
@@ -260,6 +294,17 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       console.log('[Playback]', message.replace(/https?:\/\/\S+/g, '[proveedor]').slice(0, 220))
     const state = usePlayerStore.getState()
     const track = state.queue[state.trackIndex]
+    diagnosticFailure('playback', 'session_failed', error, {
+      playbackId: session.id,
+      playerId: session.player?.id,
+      trackId: track?.id,
+      positionMs: state.positionMs,
+      playRequested: state.playRequested,
+      retryAttempts,
+      bufferedUntilMs: progressive(session.source) ? session.source.bufferedUntilMs : undefined,
+      publishedUntilMs: progressive(session.source) ? session.source.publishedUntilMs : undefined,
+      sourceComplete: progressive(session.source) ? session.source.complete : undefined,
+    })
     release()
     cancelUpcoming()
     if (local(session.source)) {
@@ -298,6 +343,11 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     }
     if (retryAttempts < 2) {
       retryAttempts++
+      diagnostic('playback', 'retry_scheduled', {
+        playbackId: session.id,
+        attempt: retryAttempts,
+        positionMs: state.positionMs,
+      })
       usePlayerStore.setState({
         isPlaying: false,
       })
@@ -331,6 +381,11 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       (session.commanded === undefined && session.player.playing === playRequested)
     )
       return
+    diagnostic('playback', 'intent_applied', {
+      playbackId: session.id,
+      playerId: session.player.id,
+      playRequested,
+    })
     session.commanded = playRequested
     session.commandTime = Date.now()
     session.lastProgressAt = Date.now()
@@ -358,12 +413,28 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         session.seekRevision = seekRevision
         const source = session.source
         const targetMs = Math.min(positionMs, Math.max(0, durationMs - 20))
+        diagnostic('playback', 'seek_requested', {
+          playbackId: session.id,
+          playerId: player.id,
+          seekRevision,
+          targetMs,
+          initialSeek,
+          bufferedUntilMs: progressive(source) ? source.bufferedUntilMs : undefined,
+          publishedUntilMs: progressive(source) ? source.publishedUntilMs : undefined,
+          startMs: progressive(source) ? source.startMs : undefined,
+        })
         if (progressive(source)) {
           const trackId = queue[trackIndex]?.id
           const outsideRange =
             targetMs < source.startMs - (initialSeek ? 2000 : 100) ||
             (targetMs >= source.bufferedUntilMs - 100 && !source.complete)
           if (outsideRange || (!initialSeek && trackId && getCachedPlaybackAudio(trackId))) {
+            diagnostic('playback', 'seek_rebuild_source', {
+              playbackId: session.id,
+              playerId: player.id,
+              targetMs,
+              outsideRange,
+            })
             release()
             cancelUpcoming()
             usePlayerStore.setState({
@@ -379,6 +450,13 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         // AVPlayer wait for a seekable range before starting audio.
         if (!initialSeek || relativeMs > 50) {
           await player.seekTo(relativeMs / 1000, 0, 0)
+          diagnostic('playback', 'seek_completed', {
+            playbackId: session.id,
+            playerId: player.id,
+            targetMs,
+            nativePositionMs: player.currentStatus.currentTime * 1000,
+            relativeMs,
+          })
           if (
             current(session) &&
             progressive(source) &&
@@ -410,6 +488,61 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     if (!current(session) || !session.player) return
     const source = session.source
     const streaming = progressive(source) ? source : undefined
+    const stateForDiagnostics = usePlayerStore.getState()
+    const diagnosticState = [
+      status.playing,
+      status.isLoaded,
+      status.isBuffering,
+      status.playbackState,
+      status.timeControlStatus,
+      status.reasonForWaitingToPlay,
+      !!status.error,
+      status.didJustFinish,
+      streaming?.complete,
+      !!streaming?.error,
+      stateForDiagnostics.playRequested,
+    ].join(':')
+    const now = Date.now()
+    if (
+      diagnosticState !== session.lastDiagnosticState ||
+      now - (session.lastDiagnosticAt ?? 0) >= 5000
+    ) {
+      diagnostic(
+        'playback',
+        diagnosticState !== session.lastDiagnosticState ? 'status_changed' : 'sample',
+        {
+          playbackId: session.id,
+          playerId: session.player.id,
+          trackId: stateForDiagnostics.queue[stateForDiagnostics.trackIndex]?.id,
+          providerId: source?.providerId,
+          sourceId: streaming?.sourceId,
+          manifestId: streaming?.manifestId,
+          playing: status.playing,
+          playRequested: stateForDiagnostics.playRequested,
+          loaded: status.isLoaded,
+          buffering: status.isBuffering,
+          playbackState: status.playbackState,
+          timeControlStatus: status.timeControlStatus,
+          waitingReason: status.reasonForWaitingToPlay,
+          nativePositionMs: status.currentTime * 1000,
+          nativeDurationMs: status.duration * 1000,
+          positionMs: stateForDiagnostics.positionMs,
+          durationMs: stateForDiagnostics.durationMs,
+          bufferedUntilMs: streaming?.bufferedUntilMs,
+          publishedUntilMs: streaming?.publishedUntilMs,
+          sourceComplete: streaming?.complete,
+          sourceError: !!streaming?.error,
+          didJustFinish: status.didJustFinish,
+          appState: AppState.currentState,
+          timeSinceProgressMs: now - session.lastProgressAt,
+          timeSinceSampleMs:
+            session.lastDiagnosticAt === undefined ? undefined : now - session.lastDiagnosticAt,
+        },
+        status.error || status.playbackState === 'failed' ? 'error' : 'info',
+      )
+      session.lastDiagnosticAt = now
+      session.lastDiagnosticState = diagnosticState
+    }
     if (status.error || status.playbackState === 'failed') {
       fail(session, new Error('Error del motor de audio'))
       return
@@ -473,6 +606,14 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
           state.playRequested &&
           positionMs >= durationMs - 30))
     ) {
+      diagnostic('playback', 'track_finished', {
+        playbackId: session.id,
+        playerId: session.player.id,
+        positionMs,
+        durationMs,
+        playRequested: state.playRequested,
+        didJustFinish: status.didJustFinish,
+      })
       release()
       if (state.playRequested) state.finishTrack()
       else state.reportPlayback(false, durationMs, durationMs)
@@ -569,6 +710,12 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     const state = usePlayerStore.getState()
     const track = state.queue[state.trackIndex]
     if (!track) return
+    diagnostic('playback', 'session_loading', {
+      playbackId: session.id,
+      trackId: track.id,
+      positionMs: state.positionMs,
+      appState: AppState.currentState,
+    })
     try {
       await setAudioModeAsync({
         playsInSilentMode: true,
@@ -586,6 +733,10 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
           const request = upcoming
           upcoming = undefined
           session.adoptedController = request.controller
+          diagnostic('playback', 'prefetch_adopted', {
+            playbackId: session.id,
+            trackId: track.id,
+          })
           source = await request.result
         } else {
           cancelUpcoming()
@@ -605,6 +756,15 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         return
       }
       session.source = source
+      diagnostic('playback', 'source_selected', {
+        playbackId: session.id,
+        trackId: track.id,
+        providerId: source.providerId,
+        sourceType: local(source) ? 'download' : progressive(source) ? 'hls' : 'session_file',
+        sourceId: progressive(source) ? source.sourceId : undefined,
+        manifestId: progressive(source) ? source.manifestId : undefined,
+        sourceDurationMs: source.durationMs,
+      })
       if (progressive(source)) {
         currentProgressive = {
           trackId: track.id,
@@ -622,11 +782,24 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         },
       )
       session.player = player
+      diagnostic('playback', 'player_bound', {
+        playbackId: session.id,
+        playerId: player.id,
+        trackId: track.id,
+        providerId: source.providerId,
+        sourceId: progressive(source) ? source.sourceId : undefined,
+        manifestId: progressive(source) ? source.manifestId : undefined,
+      })
       session.subscription = player.addListener('playbackStatusUpdate', (status) =>
         onStatus(session, status),
       )
       session.remoteSubscription = player.addListener('remoteTrackCommand', ({ direction }) => {
         if (!current(session)) return
+        diagnostic('playback', 'remote_command', {
+          playbackId: session.id,
+          playerId: player.id,
+          direction,
+        })
         const state = usePlayerStore.getState()
         if (direction === 'next') state.next()
         else state.previousOrRestart()
@@ -702,6 +875,12 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       state.playbackId !== previous.playbackId ||
       state.playRequested !== previous.playRequested
     ) {
+      diagnostic('playback', 'intent_changed', {
+        playbackId: state.playbackId,
+        trackId: state.queue[state.trackIndex]?.id,
+        playRequested: state.playRequested,
+        positionMs: state.positionMs,
+      })
       cancelRetry()
       if (!state.playRequested && retryAttempts > 0 && active && !state.isPlaying) release()
       retryAttempts = 0
@@ -718,11 +897,24 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       state.repeatMode !== previous.repeatMode ||
       state.trackIndex !== previous.trackIndex
     ) {
+      diagnostic('queue', 'changed', {
+        playbackId: state.playbackId,
+        trackIndex: state.trackIndex,
+        trackCount: state.queue.length,
+        shuffle: !!state.shuffleOrder,
+        repeatMode: state.repeatMode,
+      })
       if (active) active.prefetchPrepared = false
       prepareUpcoming()
     }
   })
   const appStateSubscription = AppState.addEventListener('change', (state) => {
+    diagnostic('playback', 'app_state_changed', {
+      state,
+      playbackId: active?.id,
+      playerId: active?.player?.id,
+      positionMs: usePlayerStore.getState().positionMs,
+    })
     if (state === 'active' && active) {
       // Suspended JavaScript time does not count as an active playback stall.
       active.lastProgressAt = Date.now()

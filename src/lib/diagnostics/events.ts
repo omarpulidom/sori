@@ -1,0 +1,104 @@
+export type DiagnosticLevel = 'info' | 'warn' | 'error'
+type DiagnosticValue = string | number | boolean | null
+export type DiagnosticFields = Record<string, DiagnosticValue | undefined>
+
+export type DiagnosticEvent = {
+  timestampMs: number
+  sessionId: string
+  sequence: number
+  component: string
+  event: string
+  level: DiagnosticLevel
+  fields: DiagnosticFields
+}
+
+// Only deliberately selected fields are accepted. Provider credentials, search
+// text, file URLs and arbitrary error messages must never reach the journal.
+export function sanitizeDiagnosticFields(fields: DiagnosticFields) {
+  const result: Record<string, DiagnosticValue> = {}
+  for (const [key, value] of Object.entries(fields)) {
+    if (
+      /token|cookie|password|authorization|header|\burl\b|\buri\b|query|title|artist|script|signature/i.test(
+        key,
+      )
+    )
+      continue
+    if (typeof value === 'string') {
+      if (/https?:\/\/|file:\/\/|content:\/\/|\/Users\/|\/var\/|bearer\s/i.test(value)) continue
+      result[key] = value.slice(0, 160)
+    } else if (typeof value === 'number') {
+      if (Number.isFinite(value)) result[key] = value
+    } else if (typeof value === 'boolean' || value === null) {
+      result[key] = value
+    }
+  }
+  return result
+}
+
+export function diagnosticError(error: unknown): DiagnosticFields {
+  const message = error instanceof Error ? error.message : ''
+  const name = error instanceof Error ? error.name : 'UnknownError'
+  const status = /(?:HTTP|status)\s*[:=]?\s*(\d{3})/i.exec(message)?.[1]
+  const categories: [
+    RegExp,
+    string,
+  ][] = [
+    [
+      /abort|cancelad/i,
+      'cancelled',
+    ],
+    [
+      /timeout|tiempo de espera|tiempo de carga|tiempo de resolución/i,
+      'timeout',
+    ],
+    [
+      /duración.*incompleta|audio incompleto/i,
+      'incomplete_audio',
+    ],
+    [
+      /dejó de avanzar|stall/i,
+      'stall',
+    ],
+    [
+      /dejó de cargar/i,
+      'load_stall',
+    ],
+    [
+      /webpo|acreditación|botguard/i,
+      'webpo',
+    ],
+    [
+      /intérprete|evaluator/i,
+      'evaluator',
+    ],
+    [
+      /segmento|transferencia.*incompleta/i,
+      'segment',
+    ],
+    [
+      /formato.*cambió/i,
+      'format_changed',
+    ],
+    [
+      /network|fetch|conexión|internet/i,
+      'network',
+    ],
+    [
+      /espacio|disk|storage/i,
+      'storage',
+    ],
+    [
+      /motor de audio/i,
+      'audio_engine',
+    ],
+    [
+      /sqlite|database|constraint/i,
+      'database',
+    ],
+  ]
+  return {
+    errorName: /^[A-Za-z0-9_.-]{1,80}$/.test(name) ? name : 'Error',
+    errorCategory: categories.find(([pattern]) => pattern.test(message))?.[1] ?? 'other',
+    httpStatus: status ? Number(status) : undefined,
+  }
+}

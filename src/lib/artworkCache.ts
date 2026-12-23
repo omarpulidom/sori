@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import { Image as ExpoImage } from 'expo-image'
 import { createMMKV } from 'react-native-mmkv'
+import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { ARTWORK_MAX_PIXELS, fullArtworkUri } from './artworkUrl'
 import { getMusicRepository } from './musicDb/database'
 
@@ -154,9 +155,11 @@ async function downloadArtwork(
   key: string,
   useLegacy = true,
 ): Promise<string | undefined> {
+  const started = Date.now()
   const existing = cachedFile(key)
   if (existing) {
     await persistArtwork(key, existing)
+    diagnostic('artwork', 'cache_hit')
     return files.get(key)?.uri ?? existing.uri
   }
   sessionDirectory.create({
@@ -193,8 +196,22 @@ async function downloadArtwork(
     const stored = files.get(key) ?? optimized
     if (!stored.exists) throw new Error('Portada no disponible')
     files.set(key, stored)
+    diagnostic('artwork', 'cached', {
+      bytes: stored.size,
+      elapsedMs: Date.now() - started,
+      legacy: !!legacy,
+    })
     return stored.uri
-  } catch {
+  } catch (error) {
+    diagnosticFailure(
+      'artwork',
+      'cache_failed',
+      error,
+      {
+        elapsedMs: Date.now() - started,
+      },
+      'warn',
+    )
     if (download.exists) download.delete()
     if (optimized?.exists && optimized.uri !== download.uri) optimized.delete()
     if (legacy) return downloadArtwork(uri, key, false)

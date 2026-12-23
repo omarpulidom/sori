@@ -88,6 +88,8 @@ async function mint(requestId: number, trackId: string) {
     const token = await minter.mint(trackId)
     post({
       token: Array.from(token),
+      estimatedTtlSecs,
+      mintRefreshThreshold,
     })
   } catch (error) {
     post({
