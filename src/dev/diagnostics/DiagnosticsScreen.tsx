@@ -401,11 +401,16 @@ function DiagnosticsContent() {
           report,
         )
       })
-    } else if (verify === 'player' || verify === 'player-background' || verify === 'cache') {
+    } else if (
+      verify === 'player' ||
+      verify === 'player-background' ||
+      verify === 'cache' ||
+      verify === 'n01'
+    ) {
       autoStarted.current = true
       void execute(async (signal) => {
         setResults([])
-        setSource('Reproductor global · F03')
+        setSource(verify === 'n01' ? 'Reproductor global · N01' : 'Reproductor global · F03')
         const report = (line: string) => {
           console.log('[Diagnostics]', line)
           setNotice((previous) => (previous ? `${previous}\n${line}` : line))
@@ -415,7 +420,7 @@ function DiagnosticsContent() {
           ])
         }
         if (verify === 'cache') await verifyArtworkCache(report)
-        await verifyPlayer(signal, report, verify === 'player-background')
+        await verifyPlayer(signal, report, verify === 'player-background', verify === 'n01')
       })
     } else if (verify === 'resolve' || verify === 'ranges') {
       autoStarted.current = true

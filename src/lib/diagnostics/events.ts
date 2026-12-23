@@ -48,7 +48,7 @@ export function diagnosticError(error: unknown): DiagnosticFields {
       'cancelled',
     ],
     [
-      /timeout|tiempo de espera|tiempo de carga|tiempo de resolución/i,
+      /timeout|timed out|tiempo de espera|tiempo de carga|tiempo de resolución/i,
       'timeout',
     ],
     [

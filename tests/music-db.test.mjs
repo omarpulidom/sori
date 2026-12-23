@@ -926,6 +926,18 @@ test('playback retries recover at the last position and stop after a bounded num
   let localTrackId
   let localReleases = 0
   let metadataRequests = 0
+  let completeAvailable = false
+  let nextPlayerId = 0
+  let disposals = 0
+  let detachConfirmation
+  const completeAudio = {
+    file: {
+      uri: 'file:///complete.m4a',
+      exists: true,
+    },
+    durationMs: 105000,
+    providerId: remoteTrack.id,
+  }
   const playerUris = []
   mock.module('../src/lib/artworkCache', () => ({
     getCachedArtwork: () => undefined,
@@ -952,6 +964,9 @@ test('playback retries recover at the last position and stop after a bounded num
         : undefined,
   }))
   mock.module('react-native', () => ({
+    Platform: {
+      OS: 'ios',
+    },
     Alert: {
       alert: (...args) => alerts.push(args),
     },
@@ -970,7 +985,9 @@ test('playback retries recover at the last position and stop after a bounded num
     createAudioPlayer: (source) => {
       playerUris.push(source.uri)
       const listeners = new Map()
+      const id = String(++nextPlayerId)
       const status = {
+        id,
         isLoaded: true,
         playing: false,
         currentTime: 0,
@@ -978,6 +995,7 @@ test('playback retries recover at the last position and stop after a bounded num
         isBuffering: false,
       }
       nativePlayer = {
+        id,
         currentStatus: status,
         get playing() {
           return status.playing
@@ -1000,6 +1018,7 @@ test('playback retries recover at the last position and stop after a bounded num
         setActiveForLockScreen() {},
         clearLockScreenControls() {},
         remove() {},
+        detachSource: () => detachConfirmation ?? Promise.resolve(),
         emit: (next) => {
           Object.assign(status, next)
           listeners.get('playbackStatusUpdate')?.(status)
@@ -1030,7 +1049,11 @@ test('playback retries recover at the last position and stop after a bounded num
   }))
   mock.module('../src/lib/audio/progressiveSabr', () => ({
     supportsProgressiveAudio: true,
-    getCompleteProgressiveAudio: () => undefined,
+    getCompleteProgressiveAudio: () => (completeAvailable ? completeAudio : undefined),
+    invalidateCompleteProgressiveAudio: () => {
+      completeAvailable = false
+    },
+    verifyProgressiveTransport: async () => true,
     resetProgressiveTransport: async () => {},
     openProgressiveSabrAudio: async (id, position) => {
       resolutions.push({
@@ -1051,7 +1074,10 @@ test('playback retries recover at the last position and stop after a bounded num
         manifestId: 'playlist-test.m3u8',
         complete: true,
         activate() {},
-        dispose() {},
+        dispose() {
+          disposals++
+        },
+        completed: Promise.resolve(undefined),
       }
     },
   }))
@@ -1158,6 +1184,7 @@ test('playback retries recover at the last position and stop after a bounded num
       album: undefined,
     })
     localTrackId = localTrack.id
+    failedResolutions = 0
     const beforeLocal = resolutions.length
     const beforeReset = resets
     usePlayerStore.getState().playQueue([
@@ -1169,15 +1196,83 @@ test('playback retries recover at the last position and stop after a bounded num
     usePlayerStore.getState().seek(localTrack.id, 40000)
     await waitFor(() => nativePlayer.currentStatus.currentTime === 40)
     await new Promise((resolve) => setTimeout(resolve, 150))
-    expect(resolutions).toHaveLength(beforeLocal)
+    expect(resolutions).toHaveLength(beforeLocal + 1)
     expect(metadataRequests).toBe(0)
     expect(resets).toBe(beforeReset)
     expect(localReleases).toBe(0)
+
+    // False end notifications from the actual status handler must never advance the queue.
+    usePlayerStore.getState().playQueue([
+      catalogTrack(remoteTrack),
+    ])
+    await waitFor(() => usePlayerStore.getState().isPlaying)
+    const playbackId = usePlayerStore.getState().playbackId
+    nativePlayer.emit({
+      currentTime: 22.773,
+      playing: false,
+      interrupted: true,
+      didJustFinish: true,
+    })
+    expect(usePlayerStore.getState().playbackId).toBe(playbackId)
+    expect(usePlayerStore.getState().positionMs).toBe(22773)
+    expect(usePlayerStore.getState().playRequested).toBe(true)
+    nativePlayer.emit({
+      currentTime: 22.773,
+      interrupted: false,
+      playing: true,
+      didJustFinish: false,
+    })
+    nativePlayer.emit({
+      currentTime: 43,
+      playing: false,
+      didJustFinish: true,
+    })
+    await waitFor(() => usePlayerStore.getState().isPlaying)
+    expect(usePlayerStore.getState().playbackId).toBe(playbackId)
+    expect(resolutions.at(-1).position).toBe(43000)
+
+    // Stall with a completed file, promotion and native detachment are independent.
+    const old = nativePlayer
+    const beforeDispose = disposals
+    let confirmDetach
+    detachConfirmation = new Promise((resolve) => {
+      confirmDetach = resolve
+    })
+    old.emit({
+      currentTime: 69.767,
+      playing: false,
+      isBuffering: true,
+    })
+    completeAvailable = true
+    await waitFor(
+      () => playerUris.at(-1) === 'file:///complete.m4a' && usePlayerStore.getState().isPlaying,
+    )
+    expect(usePlayerStore.getState().playbackId).toBe(playbackId)
+    expect(usePlayerStore.getState().positionMs).toBe(69767)
+    expect(disposals).toBe(beforeDispose)
+    old.emit({
+      currentTime: 105,
+      didJustFinish: true,
+      playing: false,
+    })
+    expect(usePlayerStore.getState().playbackId).toBe(playbackId)
+    confirmDetach()
+    detachConfirmation = undefined
+    await waitFor(() => disposals > beforeDispose)
+    expect(diagnosticEvents).toContainEqual(
+      expect.objectContaining({
+        event: 'source_promoted',
+        fields: expect.objectContaining({
+          reason: 'stall',
+          positionMs: 69767,
+        }),
+      }),
+    )
   } finally {
     stop()
     globalThis.__DEV__ = previousDev
   }
-}, 12000)
+}, 20000)
 
 test('downloads migrate from version 5 and share an asset between collections', () => {
   const { db, repository, adapter } = connect()

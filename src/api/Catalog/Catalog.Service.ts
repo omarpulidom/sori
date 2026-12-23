@@ -150,7 +150,21 @@ const catalogFetch: typeof fetch = async (input, init) => {
   upstream?.addEventListener('abort', abort, {
     once: true,
   })
-  const timeout = setTimeout(abort, 15000)
+  const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+  const operation =
+    [
+      'search',
+      'browse',
+      'player',
+      'next',
+      'get_transcript',
+      'visitor_id',
+    ].find((name) => path.endsWith(`/${name}`)) ?? 'other'
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    abort()
+  }, 15000)
   const started = Date.now()
   try {
     const response = await fetch(input, {
@@ -162,6 +176,7 @@ const catalogFetch: typeof fetch = async (input, init) => {
       'http_response',
       {
         status: response.status,
+        operation,
         elapsedMs: Date.now() - started,
       },
       response.ok ? 'info' : 'warn',
@@ -174,6 +189,8 @@ const catalogFetch: typeof fetch = async (input, init) => {
         'http_error',
         error,
         {
+          operation,
+          timedOut,
           elapsedMs: Date.now() - started,
         },
         'warn',

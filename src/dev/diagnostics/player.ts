@@ -37,6 +37,7 @@ export async function verifyPlayer(
   signal: AbortSignal,
   report: (message: string) => void,
   background = false,
+  verifyLongPlayback = false,
 ) {
   const previous = usePlayerStore.getState()
   const track = catalogTrack({
@@ -58,6 +59,15 @@ export async function verifyPlayer(
     ])
     await waitFor((state) => state.isPlaying && state.positionMs > 500, signal, 150000)
     report('F03 · audio real y progreso')
+    if (verifyLongPlayback) {
+      const playbackId = usePlayerStore.getState().playbackId
+      await waitFor(
+        (state) => state.playbackId === playbackId && state.isPlaying && state.positionMs > 75000,
+        signal,
+        100000,
+      )
+      report('N01 · reproducción continua más allá de 1:10')
+    }
     if (background) {
       report('F03 · esperando segundo plano')
       await waitFor(

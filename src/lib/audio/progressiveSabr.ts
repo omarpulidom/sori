@@ -6,11 +6,16 @@ import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { hasInitialHlsBuffer } from './hlsBuffer'
 import { normalizeSabrMp4Duration } from './mp4'
+import { coversCompleteAudio } from './playbackRecovery'
 import { initializePlaybackCache } from './sabrAudio'
 
 type StreamingModule = {
   start: (root: string) => Promise<string>
   reset?: () => Promise<void>
+  listenerState?: () => Promise<{
+    generation: number
+    ready: boolean
+  }>
   publishPlaylist: (path: string, text: string) => Promise<void>
 }
 
@@ -18,22 +23,72 @@ const server = requireOptionalNativeModule<StreamingModule>('SoriStreaming')
 export const supportsProgressiveAudio = server !== null
 
 const directory = new Directory(Paths.cache, 'sori-playback')
-let serverAddress: Promise<string> | undefined
-let serverReset: Promise<void> | undefined
+let serverAddress: string | undefined
+let serverOperation: Promise<unknown> = Promise.resolve()
 
-export function resetProgressiveTransport() {
-  serverAddress = undefined
-  diagnostic('hls', 'transport_reset')
-  if (!serverReset && server?.reset) {
-    const operation = server
-      .reset()
-      .catch(() => undefined)
-      .finally(() => {
-        if (serverReset === operation) serverReset = undefined
-      })
-    serverReset = operation
+function serializeServer<T>(action: () => Promise<T>): Promise<T> {
+  const operation = serverOperation.then(action)
+  serverOperation = operation.catch(() => undefined)
+  return operation
+}
+
+export function resetProgressiveTransport(after?: Promise<void>) {
+  return serializeServer(async () => {
+    await after
+    serverAddress = undefined
+    diagnostic('hls', 'transport_reset')
+    await server?.reset?.()
+  }).catch(() => undefined)
+}
+
+async function getServerAddress(transport: StreamingModule) {
+  return serializeServer(async () => {
+    let address = await transport.start(directory.uri)
+    if (serverAddress === address && transport.listenerState) {
+      const state = await transport.listenerState()
+      if (!state.ready || !(await probeServer(`${address}/health`))) {
+        diagnostic(
+          'hls',
+          'listener_unavailable',
+          {
+            generation: state.generation,
+          },
+          'warn',
+        )
+        await transport.reset?.()
+        address = await transport.start(directory.uri)
+      }
+    }
+    if (serverAddress && serverAddress !== address) diagnostic('hls', 'listener_changed')
+    serverAddress = address
+    return address
+  })
+}
+
+export async function verifyProgressiveTransport(source: ProgressiveSource) {
+  if (!server) return false
+  try {
+    const address = await getServerAddress(server)
+    if (!source.uri.startsWith(`${address}/`)) return false
+    return await probeServer(source.uri)
+  } catch {
+    return false
   }
-  return serverReset
+}
+async function probeServer(uri: string) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 2500)
+  try {
+    const response = await fetch(uri, {
+      method: 'HEAD',
+      signal: controller.signal,
+    })
+    return response.ok
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
 }
 let sequence = 0
 const continuityToleranceMs = 150
@@ -113,12 +168,20 @@ function reachesEnd(cache: TrackCache, range: Segment[]) {
 
 export function getCompleteProgressiveAudio(trackId: string) {
   const cache = caches.get(trackId)
-  if (!cache?.completeFile?.exists) return undefined
+  if (!cache?.completeFile?.exists || !cache.completeFile.size) return undefined
   return {
     file: cache.completeFile,
     durationMs: cache.durationMs,
     providerId: cache.providerId,
     recentAlbum: cache.recentAlbum,
+  }
+}
+
+export function invalidateCompleteProgressiveAudio(trackId: string, file: File) {
+  const cache = caches.get(trackId)
+  if (cache?.completeFile?.uri === file.uri) {
+    cache.completeFile = undefined
+    caches.delete(trackId)
   }
 }
 
@@ -138,7 +201,12 @@ async function assembleCompleteFile(cache: TrackCache) {
   if (cache.completeFile?.exists) return cache.completeFile
   if (cache.assembling) return cache.assembling
   const range = contiguousRange(cache, 0)
-  if (!cache.init?.exists || !reachesEnd(cache, range)) return undefined
+  if (
+    !cache.init?.exists ||
+    !reachesEnd(cache, range) ||
+    !coversCompleteAudio(range[0].startTimeMs, range[range.length - 1].endTimeMs, cache.durationMs)
+  )
+    return undefined
   const init = cache.init
   const file = new File(directory, `${nextName('audio')}.m4a`)
   cache.assembling = (async () => {
@@ -147,6 +215,7 @@ async function assembleCompleteFile(cache: TrackCache) {
     try {
       await handle.writeBytes(await init.bytes())
       for (const segment of range) await handle.writeBytes(await segment.file.bytes())
+      if (!file.exists || !file.size) throw new Error('Audio incompleto')
       cache.completeFile = file
       return file
     } catch (error) {
@@ -203,16 +272,8 @@ export async function openProgressiveSabrAudio(
     idempotent: true,
     intermediates: true,
   })
-  await serverReset
   signal.throwIfAborted()
-  if (!serverAddress) {
-    const request = transport.start(directory.uri).catch((error) => {
-      if (serverAddress === request) serverAddress = undefined
-      throw error
-    })
-    serverAddress = request
-  }
-  const address = await serverAddress
+  const address = await getServerAddress(transport)
   signal.throwIfAborted()
 
   let cache = caches.get(trackId)
@@ -249,8 +310,6 @@ export async function openProgressiveSabrAudio(
   let manifestPath = ''
   let ready = false
   let disposed = false
-  let activated = !options.prefetch
-  let activateTransfer: (() => void) | undefined
   let resolveReady!: (source: ProgressiveSource) => void
   let rejectReady!: (error: unknown) => void
   let resolveCompleted!: (file: File | undefined) => void
@@ -302,10 +361,9 @@ export async function openProgressiveSabrAudio(
         sourceId: cache?.directory.name,
         bufferedUntilMs,
       })
-      activated = true
-      activateTransfer?.()
     },
     dispose() {
+      if (disposed) return
       diagnostic('sabr', 'transfer_disposed', {
         transferId,
         trackId,
@@ -317,7 +375,6 @@ export async function openProgressiveSabrAudio(
       disposed = true
       releaseCache()
       if (manifest?.exists) manifest.delete()
-      activateTransfer?.()
     },
     completed,
   }
@@ -392,29 +449,6 @@ export async function openProgressiveSabrAudio(
     }
   }
 
-  async function waitForActivation() {
-    if (activated || disposed || signal.aborted) return
-    diagnostic('sabr', 'prefetch_waiting', {
-      transferId,
-      trackId,
-      bufferedUntilMs,
-      publishedUntilMs,
-    })
-    await new Promise<void>((resolve) => {
-      const resume = () => {
-        signal.removeEventListener('abort', resume)
-        resolve()
-      }
-      activateTransfer = resume
-      signal.addEventListener('abort', resume, {
-        once: true,
-      })
-      if (signal.aborted) resume()
-    })
-    activateTransfer = undefined
-    signal.throwIfAborted()
-  }
-
   async function transfer() {
     let abortStream: (() => void) | undefined
     try {
@@ -424,7 +458,10 @@ export async function openProgressiveSabrAudio(
         return
       }
       if (cache?.init?.exists && range.length) await publish(false)
-      if (ready) await waitForActivation()
+      if (ready && options.prefetch) {
+        resolveCompleted(undefined)
+        return
+      }
       signal.throwIfAborted()
       const resumeAt = range.length
         ? Math.max(positionMs, range[range.length - 1].endTimeMs - 1)
@@ -571,7 +608,11 @@ export async function openProgressiveSabrAudio(
             bytes: bytes.byteLength,
           })
           await publish(false)
-          if (ready) await waitForActivation()
+          if (ready && options.prefetch) {
+            abortStream()
+            resolveCompleted(undefined)
+            return
+          }
           await options.onSegment?.()
         }
       } finally {
@@ -621,6 +662,7 @@ export async function openProgressiveSabrAudio(
           bufferedUntilMs,
           publishedUntilMs,
         })
+      if (disposed && manifest?.exists) manifest.delete()
       if (disposed || !ready) releaseCache()
       if (abortStream) signal.removeEventListener('abort', abortStream)
     }

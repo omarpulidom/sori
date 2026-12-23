@@ -11,6 +11,7 @@ public final class SoriStreamingModule: Module {
   private var root: URL?
   private var prefix = ""
   private var address: String?
+  private var generation = 0
   private var networkMonitor: NWPathMonitor?
   private var memoryObserver: NSObjectProtocol?
   private let diagnostics = SoriDiagnostics.shared
@@ -85,7 +86,7 @@ public final class SoriStreamingModule: Module {
     AsyncFunction("start") { (directory: String, promise: Promise) in
       self.queue.async {
         do {
-          if let address = self.address {
+          if let address = self.address, let listener = self.listener, case .ready = listener.state {
             promise.resolve(address)
             return
           }
@@ -93,6 +94,10 @@ public final class SoriStreamingModule: Module {
             throw StreamingError.invalidPath
           }
           self.root = url.resolvingSymlinksInPath().standardizedFileURL
+          self.listener?.cancel()
+          self.listener = nil
+          self.address = nil
+          self.generation += 1
           self.prefix = UUID().uuidString
           let parameters = NWParameters.tcp
           parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -125,13 +130,13 @@ public final class SoriStreamingModule: Module {
               }
               let address = "http://127.0.0.1:\(port.rawValue)/\(self.prefix)"
               self.address = address
-              self.diagnostics.record("hls", "server_ready")
+              self.diagnostics.record("hls", "server_ready", fields: ["generation": self.generation])
               if !settled {
                 settled = true
                 promise.resolve(address)
               }
             case .failed(let error):
-              self.diagnostics.record("hls", "server_failed", level: "error")
+              self.diagnostics.record("hls", "server_failed", level: "error", fields: ["generation": self.generation])
               self.address = nil
               self.listener = nil
               listener.cancel()
@@ -140,7 +145,7 @@ public final class SoriStreamingModule: Module {
                 promise.reject("ERR_STREAM_SERVER", error.localizedDescription)
               }
             case .cancelled:
-              self.diagnostics.record("hls", "server_cancelled")
+              self.diagnostics.record("hls", "server_cancelled", fields: ["generation": self.generation])
               self.address = nil
               self.listener = nil
               if !settled {
@@ -159,9 +164,17 @@ public final class SoriStreamingModule: Module {
       }
     }
 
+    AsyncFunction("listenerState") { (promise: Promise) in
+      self.queue.async {
+        var ready = false
+        if let listener = self.listener, case .ready = listener.state { ready = true }
+        promise.resolve(["generation": self.generation, "ready": ready])
+      }
+    }
+
     AsyncFunction("reset") { (promise: Promise) in
       self.queue.async {
-        self.diagnostics.record("hls", "server_reset")
+        self.diagnostics.record("hls", "server_reset", fields: ["generation": self.generation])
         let listener = self.listener
         self.listener = nil
         self.address = nil
@@ -243,12 +256,16 @@ public final class SoriStreamingModule: Module {
     let head = fields[0] == "HEAD"
     let prefix = "/" + self.prefix + "/"
     let path = String(fields[1]).components(separatedBy: "?")[0]
+    if path == prefix + "health" {
+      respond(connection, code: 200, reason: "OK", head: head)
+      return
+    }
     guard path.hasPrefix(prefix),
           let file = try? fileURL(String(path.dropFirst(prefix.count))) else {
       respond(connection, code: 404, reason: "Not Found"); return
     }
     diagnostics.record("hls", "request", fields: [
-      "requestId": String(ObjectIdentifier(connection).hashValue),
+      "requestId": String(ObjectIdentifier(connection).hashValue), "generation": generation,
       "source": file.deletingLastPathComponent().lastPathComponent, "file": file.lastPathComponent,
       "head": head, "range": text.components(separatedBy: "\r\n").contains { $0.lowercased().hasPrefix("range: bytes=") }
     ])
@@ -300,7 +317,7 @@ public final class SoriStreamingModule: Module {
     if !head { response.append(data) }
     let requestId = String(ObjectIdentifier(connection).hashValue)
     diagnostics.record("hls", "response", level: code >= 400 ? "warn" : "info", fields: [
-      "requestId": requestId, "status": code, "bytes": data.count, "head": head
+      "requestId": requestId, "generation": generation, "status": code, "bytes": data.count, "head": head
     ])
     connection.send(content: response, completion: .contentProcessed { error in
       if error != nil {

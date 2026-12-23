@@ -4,7 +4,7 @@ import {
   createAudioPlayer,
   setAudioModeAsync,
 } from 'expo-audio'
-import { Alert, AppState } from 'react-native'
+import { Alert, AppState, Platform } from 'react-native'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { musicalTitle } from '@/api/Catalog/Catalog.Versions'
 import { getCachedArtwork } from '@/lib/artworkCache'
@@ -14,13 +14,16 @@ import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { albumFromSong } from '@/lib/recentMusic'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 import { acquireDownloadedAudio, getDownloadedRecord } from '@/store/trackDownloads'
+import { completedSourceReason, isExpectedPlaybackEnd } from './playbackRecovery'
 import { resetPlayerScriptEvaluator } from './playerScript'
 import {
   getCompleteProgressiveAudio,
+  invalidateCompleteProgressiveAudio,
   openProgressiveSabrAudio,
   type ProgressiveSource,
   resetProgressiveTransport,
   supportsProgressiveAudio,
+  verifyProgressiveTransport,
 } from './progressiveSabr'
 import { initializePlaybackCache, resolveSabrAudio } from './sabrAudio'
 
@@ -32,6 +35,14 @@ type MintToken = (
 type FileSource = Awaited<ReturnType<typeof resolveSabrAudio>>
 type LocalSource = NonNullable<ReturnType<typeof acquireDownloadedAudio>>
 type Source = FileSource | ProgressiveSource | LocalSource
+type SoriPlayer = AudioPlayer & {
+  detachSource?: () => Promise<void>
+  configureSoriSource?: (offsetMs: number, durationMs: number) => void
+}
+type NativeStatus = AudioStatus & {
+  interrupted?: boolean
+  resumeRecommended?: boolean
+}
 
 function local(source?: Source): source is LocalSource {
   return !!source && 'local' in source
@@ -72,14 +83,13 @@ export function getCachedPlaybackAudio(trackId: string) {
 
 function discardSource(trackId: string, source: FileSource) {
   if (cachedSources.get(trackId) === source) cachedSources.delete(trackId)
-  if (source.file.exists) source.file.delete()
+  invalidateCompleteProgressiveAudio(trackId.slice(MUSIC_TRACK_PREFIX.length), source.file)
 }
 type Active = {
   id: number
   controller: AbortController
-  player?: AudioPlayer
+  player?: SoriPlayer
   source?: Source
-  adoptedController?: AbortController
   subscription?: {
     remove(): void
   }
@@ -95,6 +105,8 @@ type Active = {
   timeout?: ReturnType<typeof setTimeout>
   statusPoll?: ReturnType<typeof setInterval>
   prefetchPrepared?: boolean
+  promotionAttempted?: boolean
+  promotion?: SoriPlayer
   lastProgressAt: number
   progressStartMs?: number
   lastPositionMs?: number
@@ -149,7 +161,6 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     if (supportsProgressiveAudio) {
       return openProgressiveSabrAudio(providerId, positionMs, signal, mint, {
         catalogItem,
-        prefetch,
         report: __DEV__ ? (line) => console.log('[Playback]', line) : undefined,
       })
     }
@@ -180,17 +191,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
   function prepareUpcoming() {
     const state = usePlayerStore.getState()
     if (!active?.ready) return
-    if (local(active.source)) {
-      cancelUpcoming()
-      active.prefetchPrepared = true
-      return
-    }
-    if (
-      progressive(active.source) &&
-      !active.source.complete &&
-      active.source.bufferedUntilMs - state.positionMs < 12000
-    )
-      return
+    if (progressive(active.source) && !active.source.complete) return
     active.prefetchPrepared = true
     const nextIndex =
       getUpcomingQueueIndices(state)[0] ??
@@ -222,7 +223,15 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     })
     request.result = Promise.resolve()
       .then(() => resolve(track, controller.signal, 0, true))
-      .then((source) => {
+      .then(async (source) => {
+        if (progressive(source)) {
+          const file = await source.completed
+          source.dispose()
+          if (!file?.exists || controller.signal.aborted) return undefined
+          const complete = getCompleteProgressiveAudio(providerTrackId(track) ?? '')
+          if (!complete) return undefined
+          source = complete
+        }
         diagnostic('playback', 'prefetch_ready', {
           trackId: track.id,
           providerId: source.providerId,
@@ -267,20 +276,43 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     clearTimeout(previous.timeout)
     clearInterval(previous.statusPoll)
     previous.controller.abort()
-    previous.adoptedController?.abort()
     cleanup(() => previous.subscription?.remove())
     cleanup(() => previous.remoteSubscription?.remove())
-    const player = previous.player
-    if (player) {
-      cleanup(() => player.pause())
-      cleanup(() => player.clearLockScreenControls())
+    if (previous.promotion) retirePlayer(previous.promotion)
+    return retirePlayer(previous.player, previous.source)
+  }
+
+  function retirePlayer(player?: SoriPlayer, source?: Source) {
+    if (progressive(source) && currentProgressive?.source === source) currentProgressive = undefined
+    const releaseSource = () => {
+      if (progressive(source)) cleanup(source.dispose)
+      if (local(source)) cleanup(source.release)
+    }
+    if (!player) {
+      releaseSource()
+      return
+    }
+    cleanup(() => player.pause())
+    cleanup(() => player.clearLockScreenControls())
+    if (player.detachSource) {
+      return player.detachSource().then(
+        () => {
+          cleanup(() => player.remove())
+          releaseSource()
+        },
+        (error) => {
+          diagnosticFailure('playback', 'detach_failed', error, {
+            playerId: player.id,
+          })
+          cleanup(() => player.remove())
+          // Retain the source for this process if native detachment could not be confirmed.
+        },
+      )
+    } else {
+      cleanup(() => player.replace(null))
       cleanup(() => player.remove())
+      releaseSource()
     }
-    if (progressive(previous.source)) {
-      if (currentProgressive?.source === previous.source) currentProgressive = undefined
-      cleanup(previous.source.dispose)
-    }
-    if (local(previous.source)) cleanup(previous.source.release)
   }
 
   function current(session: Active) {
@@ -305,7 +337,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       publishedUntilMs: progressive(session.source) ? session.source.publishedUntilMs : undefined,
       sourceComplete: progressive(session.source) ? session.source.complete : undefined,
     })
-    release()
+    const detached = release()
     cancelUpcoming()
     if (local(session.source)) {
       usePlayerStore.setState({
@@ -333,7 +365,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     CatalogService.resetPlaybackSession(track && providerTrackId(track))
     resetWebPo()
     resetPlayerScriptEvaluator()
-    void resetProgressiveTransport()
+    void resetProgressiveTransport(detached)
 
     if (!state.playRequested) {
       usePlayerStore.setState({
@@ -376,11 +408,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
   function applyIntent(session: Active) {
     if (!current(session) || !session.ready || session.seeking || !session.player) return
     const { playRequested } = usePlayerStore.getState()
-    if (
-      session.commanded === playRequested ||
-      (session.commanded === undefined && session.player.playing === playRequested)
-    )
-      return
+    if (session.commanded === playRequested) return
     diagnostic('playback', 'intent_applied', {
       playbackId: session.id,
       playerId: session.player.id,
@@ -484,8 +512,141 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     }
   }
 
-  function onStatus(session: Active, status: AudioStatus) {
-    if (!current(session) || !session.player) return
+  function promoteCompleted(session: Active, reason: 'complete' | 'stall' | 'resume') {
+    if (
+      !current(session) ||
+      !session.ready ||
+      session.seeking ||
+      session.promotionAttempted ||
+      !progressive(session.source) ||
+      !session.player
+    )
+      return
+    const source = getCompleteProgressiveAudio(
+      providerTrackId(usePlayerStore.getState().queue[usePlayerStore.getState().trackIndex]) ?? '',
+    )
+    if (!source || Math.abs(source.durationMs - session.source.durationMs) > 2000) return
+    session.promotionAttempted = true
+    const oldPlayer = session.player
+    const oldSource = session.source
+    let candidate: SoriPlayer
+    try {
+      candidate = createAudioPlayer(
+        {
+          uri: source.file.uri,
+        },
+        {
+          updateInterval: 250,
+          keepAudioSessionActive: true,
+        },
+      ) as SoriPlayer
+    } catch (error) {
+      diagnosticFailure(
+        'playback',
+        'promotion_failed',
+        error,
+        {
+          playbackId: session.id,
+          reason,
+        },
+        'warn',
+      )
+      return
+    }
+    session.promotion = candidate
+    const started = Date.now()
+    const check = () => {
+      if (!current(session) || session.promotion !== candidate) return
+      const status = candidate.currentStatus
+      if (status.error || status.playbackState === 'failed' || Date.now() - started > 10000) {
+        session.promotion = undefined
+        retirePlayer(candidate)
+        if (status.error || status.playbackState === 'failed')
+          invalidateCompleteProgressiveAudio(
+            providerTrackId(
+              usePlayerStore.getState().queue[usePlayerStore.getState().trackIndex],
+            ) ?? '',
+            source.file,
+          )
+        diagnostic(
+          'playback',
+          'promotion_failed',
+          {
+            playbackId: session.id,
+            playerId: candidate.id,
+            reason,
+          },
+          'warn',
+        )
+        return
+      }
+      if (!status.isLoaded) {
+        setTimeout(check, 200)
+        return
+      }
+      if (Math.abs(status.duration * 1000 - source.durationMs) > 2000) {
+        session.promotion = undefined
+        retirePlayer(candidate)
+        invalidateCompleteProgressiveAudio(
+          providerTrackId(usePlayerStore.getState().queue[usePlayerStore.getState().trackIndex]) ??
+            '',
+          source.file,
+        )
+        diagnostic(
+          'playback',
+          'promotion_failed',
+          {
+            playbackId: session.id,
+            playerId: candidate.id,
+            reason: 'duration_mismatch',
+          },
+          'warn',
+        )
+        return
+      }
+      if (session.seeking || (oldPlayer.currentStatus as NativeStatus).interrupted) {
+        setTimeout(check, 200)
+        return
+      }
+      const state = usePlayerStore.getState()
+      const nativePositionMs =
+        Math.round(oldPlayer.currentStatus.currentTime * 1000) + oldSource.startMs
+      const positionMs = Math.min(
+        state.durationMs,
+        Number.isFinite(nativePositionMs) && nativePositionMs >= state.positionMs - 1500
+          ? Math.max(0, nativePositionMs)
+          : state.positionMs,
+      )
+      session.promotion = undefined
+      session.subscription?.remove()
+      session.remoteSubscription?.remove()
+      oldPlayer.pause()
+      retirePlayer(oldPlayer, oldSource)
+      session.source = source
+      session.ready = false
+      session.commanded = undefined
+      session.seekRevision = -1
+      session.lastPositionMs = undefined
+      session.lastProgressAt = Date.now()
+      usePlayerStore.setState({
+        positionMs,
+        isPlaying: false,
+      })
+      diagnostic('playback', 'source_promoted', {
+        playbackId: session.id,
+        playerId: candidate.id,
+        previousPlayerId: oldPlayer.id,
+        positionMs,
+        reason,
+        sourceId: oldSource.sourceId,
+      })
+      bindPlayer(session, candidate, state.queue[state.trackIndex], source)
+    }
+    setTimeout(check, 0)
+  }
+
+  function onStatus(session: Active, status: NativeStatus) {
+    if (!current(session) || !session.player || status.id !== session.player.id) return
     const source = session.source
     const streaming = progressive(source) ? source : undefined
     const stateForDiagnostics = usePlayerStore.getState()
@@ -498,6 +659,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       status.reasonForWaitingToPlay,
       !!status.error,
       status.didJustFinish,
+      status.interrupted,
+      status.resumeRecommended,
       streaming?.complete,
       !!streaming?.error,
       stateForDiagnostics.playRequested,
@@ -533,6 +696,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
           sourceComplete: streaming?.complete,
           sourceError: !!streaming?.error,
           didJustFinish: status.didJustFinish,
+          interrupted: status.interrupted,
+          resumeRecommended: status.resumeRecommended,
           appState: AppState.currentState,
           timeSinceProgressMs: now - session.lastProgressAt,
           timeSinceSampleMs:
@@ -544,7 +709,26 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       session.lastDiagnosticState = diagnosticState
     }
     if (status.error || status.playbackState === 'failed') {
+      if (session.promotion) return
       fail(session, new Error('Error del motor de audio'))
+      return
+    }
+    if (status.interrupted) {
+      session.lastProgressAt = now
+      if (
+        session.ready &&
+        !session.seeking &&
+        session.seekRevision === stateForDiagnostics.seekRevision
+      ) {
+        const positionMs = Math.round(status.currentTime * 1000) + (streaming?.startMs ?? 0)
+        if (Number.isFinite(positionMs) && positionMs >= 0) {
+          stateForDiagnostics.reportPlayback(
+            false,
+            Math.min(positionMs, stateForDiagnostics.durationMs),
+            stateForDiagnostics.durationMs,
+          )
+        }
+      }
       return
     }
     if (streaming?.error && (!session.ready || !status.playing)) {
@@ -583,7 +767,18 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       return
     }
     if (session.seeking || session.seekRevision !== usePlayerStore.getState().seekRevision) return
+    if (
+      status.resumeRecommended === false &&
+      !status.playing &&
+      stateForDiagnostics.playRequested &&
+      (session.player.currentStatus as NativeStatus).resumeRecommended === false
+    ) {
+      usePlayerStore.setState({
+        playRequested: false,
+      })
+    }
     const state = usePlayerStore.getState()
+    if (!Number.isFinite(status.currentTime)) return
     const positionMs = Math.max(
       0,
       Math.min(durationMs, Math.round(status.currentTime * 1000) + (streaming?.startMs ?? 0)),
@@ -597,7 +792,36 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       if (positionMs - session.progressStartMs >= 10000) retryAttempts = 0
     }
     session.lastPositionMs = positionMs
-    const canFinish = !streaming || streaming.complete
+    const canFinish = isExpectedPlaybackEnd(
+      positionMs,
+      durationMs,
+      !streaming || streaming.complete,
+    )
+    if (status.didJustFinish && !canFinish) {
+      diagnostic(
+        'playback',
+        'premature_finish',
+        {
+          playbackId: session.id,
+          playerId: session.player.id,
+          positionMs,
+          durationMs,
+        },
+        'warn',
+      )
+      state.reportPlayback(false, positionMs, durationMs)
+      if (state.playRequested) {
+        if (
+          streaming &&
+          getCompleteProgressiveAudio(providerTrackId(state.queue[state.trackIndex]) ?? '')
+        ) {
+          promoteCompleted(session, 'stall')
+        } else {
+          fail(session, new Error('La reproducción dejó de avanzar'))
+        }
+      }
+      return
+    }
     if (
       canFinish &&
       (status.didJustFinish ||
@@ -620,7 +844,12 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       if (!usePlayerStore.getState().playRequested) cancelUpcoming()
       return
     }
-    if (session.commanded === status.playing) session.commanded = undefined
+    const promotionReason = completedSourceReason(
+      status.playing,
+      now - session.lastProgressAt,
+      state.playRequested,
+    )
+    if (streaming && promotionReason) promoteCompleted(session, promotionReason)
     const waitingForStart =
       session.commanded === true &&
       state.playRequested &&
@@ -640,7 +869,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         waitingForSegments ||
         status.playing ||
         pendingCommand ||
-        waitingForStart) &&
+        waitingForStart ||
+        Platform.OS === 'ios') &&
       Date.now() - session.lastProgressAt >= 30000
     ) {
       fail(session, new Error('La reproducción dejó de avanzar'))
@@ -651,7 +881,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       !waitingForStart &&
       !status.isBuffering &&
       !waitingForSegments &&
-      status.playing !== state.playRequested
+      status.playing !== state.playRequested &&
+      (Platform.OS !== 'ios' || status.resumeRecommended === false)
     ) {
       session.commanded = undefined
       usePlayerStore.setState({
@@ -732,7 +963,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         if (upcoming?.trackId === track.id) {
           const request = upcoming
           upcoming = undefined
-          session.adoptedController = request.controller
+          request.controller.abort()
           diagnostic('playback', 'prefetch_adopted', {
             playbackId: session.id,
             trackId: track.id,
@@ -781,56 +1012,72 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
           keepAudioSessionActive: true,
         },
       )
-      session.player = player
-      diagnostic('playback', 'player_bound', {
-        playbackId: session.id,
-        playerId: player.id,
-        trackId: track.id,
-        providerId: source.providerId,
-        sourceId: progressive(source) ? source.sourceId : undefined,
-        manifestId: progressive(source) ? source.manifestId : undefined,
-      })
-      session.subscription = player.addListener('playbackStatusUpdate', (status) =>
-        onStatus(session, status),
-      )
-      session.remoteSubscription = player.addListener('remoteTrackCommand', ({ direction }) => {
-        if (!current(session)) return
-        diagnostic('playback', 'remote_command', {
-          playbackId: session.id,
-          playerId: player.id,
-          direction,
-        })
-        const state = usePlayerStore.getState()
-        if (direction === 'next') state.next()
-        else state.previousOrRestart()
-      })
-      // AVPlayer may stop emitting periodic time updates when paused, including
-      // a pause from the lock screen before the first progress event.
-      session.statusPoll = setInterval(() => pollStatus(session), 500)
-      player.setActiveForLockScreen(
-        true,
-        {
-          title: track.title,
-          artist: track.artist,
-          albumTitle: track.albumTitle,
-          artworkUrl: local(source)
-            ? track.catalogItem?.artworkUri
-              ? getCachedArtwork(track.catalogItem.artworkUri)
-              : undefined
-            : track.catalogItem?.artworkUri,
-        },
-        {
-          showNextTrack: true,
-          showPreviousTrack: true,
-          isLiveStream: false,
-        },
-      )
-      clearTimeout(session.timeout)
-      session.timeout = setTimeout(() => fail(session, new Error('Tiempo de carga agotado')), 30000)
-      onStatus(session, player.currentStatus)
+      bindPlayer(session, player, track, source)
     } catch (error) {
       fail(session, error)
     }
+  }
+
+  function bindPlayer(session: Active, player: SoriPlayer, track: PlayerTrack, source: Source) {
+    session.player = player
+    player.configureSoriSource?.(progressive(source) ? source.startMs : 0, source.durationMs)
+    diagnostic('playback', 'player_bound', {
+      playbackId: session.id,
+      playerId: player.id,
+      trackId: track.id,
+      providerId: source.providerId,
+      sourceId: progressive(source) ? source.sourceId : undefined,
+      manifestId: progressive(source) ? source.manifestId : undefined,
+    })
+    session.subscription = player.addListener('playbackStatusUpdate', (status) => {
+      if (session.player === player) onStatus(session, status)
+    })
+    session.remoteSubscription = player.addListener('remoteTrackCommand', (command) => {
+      const { direction, positionMs } = command as {
+        direction: string
+        positionMs?: number
+      }
+      if (!current(session) || session.player !== player) return
+      diagnostic('playback', 'remote_command', {
+        playbackId: session.id,
+        playerId: player.id,
+        direction,
+      })
+      const state = usePlayerStore.getState()
+      if (direction === 'next') state.next()
+      else if (direction === 'previous') state.previousOrRestart()
+      else if (direction === 'seek' && positionMs !== undefined)
+        state.seek(track.id, positionMs, session.id)
+      else if (direction === 'play' || direction === 'pause')
+        usePlayerStore.setState({
+          playRequested: direction === 'play',
+        })
+    })
+    // AVPlayer may stop emitting periodic time updates when paused, including
+    // a pause from the lock screen before the first progress event.
+    clearInterval(session.statusPoll)
+    session.statusPoll = setInterval(() => pollStatus(session), 500)
+    player.setActiveForLockScreen(
+      true,
+      {
+        title: track.title,
+        artist: track.artist,
+        albumTitle: track.albumTitle,
+        artworkUrl: local(source)
+          ? track.catalogItem?.artworkUri
+            ? getCachedArtwork(track.catalogItem.artworkUri)
+            : undefined
+          : track.catalogItem?.artworkUri,
+      },
+      {
+        showNextTrack: true,
+        showPreviousTrack: true,
+        isLiveStream: false,
+      },
+    )
+    clearTimeout(session.timeout)
+    session.timeout = setTimeout(() => fail(session, new Error('Tiempo de carga agotado')), 30000)
+    onStatus(session, player.currentStatus)
   }
 
   function reconcile() {
@@ -918,7 +1165,14 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     if (state === 'active' && active) {
       // Suspended JavaScript time does not count as an active playback stall.
       active.lastProgressAt = Date.now()
-      pollStatus(active)
+      const session = active
+      pollStatus(session)
+      if (progressive(session.source)) {
+        void verifyProgressiveTransport(session.source).then((valid) => {
+          if (!valid && current(session)) fail(session, new Error('Conexión local no disponible'))
+        })
+        promoteCompleted(session, 'resume')
+      }
     }
   })
   reconcile()

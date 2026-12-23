@@ -270,7 +270,6 @@ index 0d63c9b..04ad241 100644
      audioSampleUpdate(data: AudioSample): void;
  };
 diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
-index 6d26c72..12e75da 100644
 --- a/ios/AudioModule.swift
 +++ b/ios/AudioModule.swift
 @@ -1,3 +1,4 @@
@@ -278,15 +277,94 @@ index 6d26c72..12e75da 100644
  import ExpoModulesCore
  import os
  
-@@ -651,6 +652,7 @@ public class AudioModule: Module {
+@@ -225,6 +226,7 @@
+       }
+ 
+       Function("play") { player in
++        player.soriWantsPlayback = true
+         guard self.canStartPlayback() else {
+           return
+         }
+@@ -260,11 +262,19 @@
+       }
+ 
+       Function("pause") { player in
+-        player.ref.pause()
++        player.pause()
+         if !player.keepAudioSessionActive {
+           self.deactivateSession()
+         }
++      }
++
++      Function("configureSoriSource") { (player: AudioPlayer, offsetMs: Double, durationMs: Double) in
++        player.configureSoriSource(offsetMs: offsetMs, durationMs: durationMs)
+       }
++
++      AsyncFunction("detachSource") { (player: AudioPlayer) in
++        player.detachSoriSource()
++      }.runOnQueue(.main)
+ 
+       Function("remove") { player in
+         self.registry.remove(player)
+@@ -651,6 +661,11 @@
        return
      }
  
-+    SoriDiagnostics.shared.record("audio_native", "audio_interruption", fields: ["type": interruptionTypeRaw])
++    SoriDiagnostics.shared.record("audio_native", "audio_interruption", fields: [
++      "type": interruptionTypeRaw,
++      "reason": userInfo[AVAudioSessionInterruptionReasonKey] as? UInt ?? 0,
++      "options": userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
++    ])
      switch interruptionType {
      case .began:
        handleInterruptionBegan()
-@@ -712,6 +714,7 @@ public class AudioModule: Module {
+@@ -673,6 +688,14 @@
+     playerVolumes.removeAll()
+ 
+     registry.allPlayables.forEach { playable in
++      if let player = playable as? AudioPlayer, player.soriManaged {
++        player.soriInterrupted = true
++        player.soriResumeRecommended = nil
++        player.ref.pause()
++        player.updateStatus(with: [:])
++        if player.soriWantsPlayback { interruptedPlayers.insert(player.id) }
++        return
++      }
+       if playable.isPlaying {
+         interruptedPlayers.insert(playable.id)
+         switch interruptionMode {
+@@ -696,11 +719,25 @@
+ 
+   private func handleInterruptionEnded(with options: AVAudioSession.InterruptionOptions) {
+     sessionQueue.async { [weak self] in
+-      guard let self, self.audioEnabled.withLock({ $0 }), self.applySessionActive(true) else {
+-        return
+-      }
+-      if options.contains(.shouldResume) {
+-        self.resumeInterruptedPlayers()
++      guard let self else { return }
++      let activated = self.audioEnabled.withLock({ $0 }) && self.applySessionActive(true)
++      let recommended = options.contains(.shouldResume) && activated
++      DispatchQueue.main.async {
++        self.registry.allPlayers.values.forEach { player in
++          guard player.soriManaged, player.soriInterrupted else { return }
++          player.soriInterrupted = false
++          player.soriResumeRecommended = recommended
++          if !recommended { player.soriWantsPlayback = false }
++          SoriDiagnostics.shared.record("audio_native", "interruption_ended", fields: [
++            "playerId": player.id, "shouldResume": recommended, "sessionActivated": activated, "positionMs": player.currentTime * 1000
++          ])
++          if recommended && player.soriWantsPlayback {
++            player.play(at: player.currentRate > 0 ? player.currentRate : 1.0)
++          }
++          self.interruptedPlayers.remove(player.id)
++          player.updateStatus(with: [:])
++        }
++        if recommended { self.resumeInterruptedPlayers() }
+       }
+     }
+   }
+@@ -712,6 +749,7 @@
        return
      }
  
@@ -294,7 +372,7 @@ index 6d26c72..12e75da 100644
      switch reason {
      case .oldDeviceUnavailable:
        pauseAllPlayers()
-@@ -722,6 +725,7 @@ public class AudioModule: Module {
+@@ -722,6 +760,7 @@
  
    #if os(iOS)
    @objc private func handleMediaServicesReset(_ notification: Notification) {
@@ -302,8 +380,20 @@ index 6d26c72..12e75da 100644
      reconfigureAudioSession()
  
      registry.allRecorders.values.forEach { recorder in
+@@ -784,7 +823,11 @@
+ 
+   private func pauseAllPlayers() {
+     registry.allPlayables.forEach { playable in
+-      if playable.isPlaying {
++      if let player = playable as? AudioPlayer, player.soriManaged, player.soriWantsPlayback {
++        player.pause()
++        player.soriResumeRecommended = false
++        player.updateStatus(with: [:])
++      } else if playable.isPlaying {
+         playable.wasPlaying = true
+         playable.pause()
+       }
 diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
-index 0f68a52..48b179d 100644
 --- a/ios/AudioPlayer.swift
 +++ b/ios/AudioPlayer.swift
 @@ -1,3 +1,4 @@
@@ -311,7 +401,52 @@ index 0f68a52..48b179d 100644
  import ExpoModulesCore
  import Combine
  
-@@ -13,6 +14,20 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -8,11 +9,65 @@
+ 
+ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+   let id = UUID().uuidString
++  var soriManaged = false
++  var soriOffsetMs: Double = 0
++  var soriDurationMs: Double = 0
++  var soriInterrupted = false
++  var soriResumeRecommended: Bool?
++  var soriWantsPlayback = false
++  private var soriDetached = false
++
++  func configureSoriSource(offsetMs: Double, durationMs: Double) {
++    soriManaged = true
++    soriOffsetMs = offsetMs
++    soriDurationMs = durationMs
++  }
++
++  func soriRemoteCommand(_ direction: String, positionMs: Double? = nil) {
++    guard soriManaged, !soriDetached, isActiveForLockScreen else { return }
++    if direction == "pause" { pause() }
++    if direction == "play" { play(at: effectiveRate) }
++    var payload: [String: Any] = ["direction": direction]
++    if let positionMs { payload["positionMs"] = positionMs }
++    emit(event: "remoteTrackCommand", payload: payload)
++  }
++
++  func detachSoriSource() {
++    guard !soriDetached else { return }
++    soriDetached = true
++    soriWantsPlayback = false
++    let item = ref.currentItem
++    item?.cancelPendingSeeks()
++    teardownPlayer()
++    replacePlayerItem(with: nil)
++    item?.asset.cancelLoading()
++    source = nil
++    diagnosticTimer?.cancel()
++    diagnosticTimer = nil
++    if let diagnosticStallObserver { NotificationCenter.default.removeObserver(diagnosticStallObserver) }
++    diagnosticStallObserver = nil
++    SoriDiagnostics.shared.record("audio_native", "source_detached", fields: ["playerId": id])
++  }
++
+   var shouldCorrectPitch = true
+   var pitchCorrectionQuality: AVAudioTimePitchAlgorithm = .timeDomain
    var isActiveForLockScreen = false
    var metadata: Metadata?
    var lockScreenOptions: LockScreenOptions?
@@ -332,7 +467,7 @@ index 0f68a52..48b179d 100644
    var currentRate: Float = 1.0 {
      didSet {
        currentRate = max(0, currentRate)
-@@ -57,6 +72,8 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -57,6 +112,8 @@
    private var timeToken: Any?
    private var cancellables = Set<AnyCancellable>()
    private var endObserver: NSObjectProtocol?
@@ -341,7 +476,7 @@ index 0f68a52..48b179d 100644
  
    private var audioProcessor: AudioTapProcessor?
    private var tapInstalled = false
-@@ -98,6 +115,47 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -98,8 +155,51 @@
      super.init(ref)
  
      setupPublisher()
@@ -362,8 +497,8 @@ index 0f68a52..48b179d 100644
 +    diagnosticTimer = timer
 +    timer.resume()
 +    SoriDiagnostics.shared.record("audio_native", "player_created", fields: ["playerId": id])
-+  }
-+
+   }
+ 
 +  private func diagnosticSnapshot(_ event: String, level: String = "info") {
 +    guard SoriDiagnostics.shared.isEnabled else { return }
 +    func ms(_ time: CMTime) -> Double {
@@ -384,20 +519,56 @@ index 0f68a52..48b179d 100644
 +      "itemStatus": item?.status.rawValue ?? -1, "bufferEmpty": item?.isPlaybackBufferEmpty ?? false,
 +      "likelyToKeepUp": item?.isPlaybackLikelyToKeepUp ?? false,
 +      "loadedRanges": ranges(item?.loadedTimeRanges ?? []), "seekableRanges": ranges(item?.seekableTimeRanges ?? []),
-+      "errorCode": (item?.error as NSError?)?.code ?? 0
++      "errorCode": (item?.error as NSError?)?.code ?? 0,
++      "errorDomain": (item?.error as NSError?)?.domain ?? "",
++      "interrupted": soriInterrupted
 +    ])
-   }
- 
++  }
++
    var isLoaded: Bool {
-@@ -117,6 +175,7 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+     ref.currentItem?.status == .readyToPlay
+   }
+@@ -117,6 +217,11 @@
    }
  
    func play(at rate: Float) {
++    guard !soriDetached else { return }
++    soriWantsPlayback = true
++    soriResumeRecommended = nil
++    guard !soriInterrupted else { return }
 +    diagnosticSnapshot("play_command")
      ref.actionAtItemEnd = isLooping ? .advance : .pause
      if isLooping {
        enqueueNextLoopItem()
-@@ -196,6 +255,7 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -153,7 +258,7 @@
+     return [
+       "id": id,
+       "currentTime": knownCurrentTime ?? currentTime,
+-      "playbackState": statusToString(status: ref.status),
++      "playbackState": statusToString(status: ref.currentItem?.status == .failed ? .failed : ref.status),
+       "timeControlStatus": timeControlStatusString(status: ref.timeControlStatus),
+       "reasonForWaitingToPlay": reasonForWaitingToPlayString(status: ref.reasonForWaitingToPlay),
+       "mute": ref.isMuted,
+@@ -167,7 +272,9 @@
+       "isBuffering": isBuffering,
+       "isLive": isLive,
+       "currentOffsetFromLive": currentOffsetFromLive,
+-      "error": nil
++      "error": ref.currentItem?.status == .failed ? "Audio item failed" : nil,
++      "interrupted": soriInterrupted,
++      "resumeRecommended": soriResumeRecommended
+     ]
+   }
+ 
+@@ -183,6 +290,7 @@
+   }
+ 
+   func updateStatus(with dict: [String: Any]) {
++    guard !soriDetached else { return }
+     // Reading currentTime waits on the player's lock while a source swap pauses it.
+     var arguments = currentStatus(knownCurrentTime: dict["currentTime"] as? Double)
+     arguments.merge(dict) { _, new in
+@@ -196,6 +304,7 @@
    }
  
    func seekTo(seconds: Double, toleranceMillisBefore: Double? = nil, toleranceMillisAfter: Double? = nil) async {
@@ -405,7 +576,7 @@ index 0f68a52..48b179d 100644
      let time = CMTime(seconds: seconds, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
      let toleranceBefore = toleranceMillisBefore.map {
        CMTime(seconds: $0 / 1000.0, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
-@@ -205,8 +265,9 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -205,8 +314,9 @@
      } ?? CMTime.positiveInfinity
  
      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -416,7 +587,7 @@ index 0f68a52..48b179d 100644
            self.updateStatus(with: [
              "currentTime": self.currentTime
            ])
-@@ -224,11 +285,16 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -224,11 +334,16 @@
    }
  
    private func setupPublisher() {
@@ -433,23 +604,45 @@ index 0f68a52..48b179d 100644
          if status == .readyToPlay {
            self.updateStatus(with: [
              "isLoaded": true
-@@ -488,6 +554,7 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -482,19 +597,24 @@
+         return
+       }
+ 
+-      guard let queuePlayer = self.ref as? AVQueuePlayer,
+-        finishedItem == queuePlayer.currentItem || queuePlayer.items().contains(finishedItem) else {
++      guard !self.soriDetached,
++        let queuePlayer = self.ref as? AVQueuePlayer,
++        finishedItem == queuePlayer.currentItem || (self.isLooping && queuePlayer.items().contains(finishedItem)) else {
+         return
        }
  
        if !self.isLooping {
+-        let currentTime = finishedItem.duration.seconds
 +        self.diagnosticSnapshot("item_finished")
-         let currentTime = finishedItem.duration.seconds
++        let currentTime = finishedItem.currentTime().seconds
          self.updateStatus(with: [
            "playing": false,
-@@ -524,6 +591,7 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+           "currentTime": currentTime.isNaN ? 0.0 : currentTime,
+           "didJustFinish": true
+         ])
+-        self.onPlaybackComplete?()
++        if !self.soriManaged || (currentTime.isFinite && !self.soriInterrupted &&
++          currentTime * 1000 + self.soriOffsetMs >= self.soriDurationMs - 1500) {
++          self.onPlaybackComplete?()
++        }
+       }
+     }
+   }
+@@ -524,6 +644,8 @@
    }
  
    func pause() {
++    soriWantsPlayback = false
 +    diagnosticSnapshot("pause_command")
      ref.pause()
    }
  
-@@ -532,6 +600,11 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -532,9 +654,14 @@
    }
  
    public override func sharedObjectWillRelease() {
@@ -460,7 +653,11 @@ index 0f68a52..48b179d 100644
 +    diagnosticStallObserver = nil
      onRelease?()
      onRelease = nil
-     ref.currentItem?.cancelPendingSeeks()
+-    ref.currentItem?.cancelPendingSeeks()
++    detachSoriSource()
+     owningRegistry?.remove(self)
+ 
+     if isActiveForLockScreen {
 diff --git a/ios/ExpoAudio.podspec b/ios/ExpoAudio.podspec
 index 9a3b8e6..7678319 100644
 --- a/ios/ExpoAudio.podspec
@@ -474,7 +671,6 @@ index 9a3b8e6..7678319 100644
    s.pod_target_xcconfig = {
      'DEFINES_MODULE' => 'YES',
 diff --git a/ios/MediaController.swift b/ios/MediaController.swift
-index 9b66e45..883504f 100644
 --- a/ios/MediaController.swift
 +++ b/ios/MediaController.swift
 @@ -1,3 +1,4 @@
@@ -482,27 +678,92 @@ index 9b66e45..883504f 100644
  import MediaPlayer
  import AVFoundation
  import ExpoModulesCore
-@@ -336,6 +337,7 @@ class MediaController {
+@@ -126,8 +127,13 @@
+       info.removeValue(forKey: MPMediaItemPropertyPlaybackDuration)
+       info.removeValue(forKey: MPNowPlayingInfoPropertyElapsedPlaybackTime)
+     } else {
+-      info[MPMediaItemPropertyPlaybackDuration] = playable.duration
+-      info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = playable.currentTime
++      if let player = playable as? AudioPlayer, player.soriManaged {
++        info[MPMediaItemPropertyPlaybackDuration] = player.soriDurationMs
++        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime + player.soriOffsetMs / 1000
++      } else {
++        info[MPMediaItemPropertyPlaybackDuration] = playable.duration
++        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = playable.currentTime
++      }
+     }
+     info[MPNowPlayingInfoPropertyPlaybackRate] = playable.isPlaying ? playable.lockScreenPlayer.rate : 0.0
+     info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+@@ -301,7 +307,11 @@
+         return .commandFailed
+       }
+ 
+-      playable.play(at: Float(playable.currentRate > 0 ? playable.currentRate : 1.0))
++      if let player = playable as? AudioPlayer, player.soriManaged {
++        player.soriRemoteCommand("play")
++      } else {
++        playable.play(at: Float(playable.currentRate > 0 ? playable.currentRate : 1.0))
++      }
+       return .success
+     }
+     remoteCommandTargets.append((remoteCommandCenter.playCommand, playTarget))
+@@ -311,7 +321,11 @@
+         return .commandFailed
+       }
+ 
+-      playable.pause()
++      if let player = playable as? AudioPlayer, player.soriManaged {
++        player.soriRemoteCommand("pause")
++      } else {
++        playable.pause()
++      }
+       return .success
+     }
+     remoteCommandTargets.append((remoteCommandCenter.pauseCommand, pauseTarget))
+@@ -321,7 +335,9 @@
+         return .commandFailed
+       }
+ 
+-      if playable.isPlaying {
++      if let player = playable as? AudioPlayer, player.soriManaged {
++        player.soriRemoteCommand(player.soriWantsPlayback ? "pause" : "play")
++      } else if playable.isPlaying {
+         playable.pause()
+       } else {
+         playable.play(at: Float(playable.currentRate > 0 ? playable.currentRate : 1.0))
+@@ -336,6 +352,11 @@
          return .commandFailed
        }
  
 +      SoriDiagnostics.shared.record("audio_native", "remote_seek", fields: ["playerId": playable.id, "targetMs": event.positionTime * 1000])
++      if let player = playable as? AudioPlayer, player.soriManaged {
++        player.soriRemoteCommand("seek", positionMs: event.positionTime * 1000)
++        return .success
++      }
        let seekTime = MediaController.cmTime(seconds: event.positionTime)
        playable.lockScreenPlayer.seek(to: seekTime)
  
-@@ -352,6 +354,7 @@ class MediaController {
+@@ -352,6 +373,11 @@
        }
  
        let currentTime = playable.lockScreenPlayer.currentTime()
 +      SoriDiagnostics.shared.record("audio_native", "remote_skip_forward", fields: ["playerId": playable.id, "intervalMs": event.interval * 1000])
++      if let player = playable as? AudioPlayer, player.soriManaged {
++        player.soriRemoteCommand("seek", positionMs: player.currentTime * 1000 + player.soriOffsetMs + event.interval * 1000)
++        return .success
++      }
        let seekTime = currentTime + MediaController.cmTime(seconds: event.interval)
        playable.lockScreenPlayer.seek(to: seekTime, toleranceBefore: .zero, toleranceAfter: .zero)
  
-@@ -368,6 +371,7 @@ class MediaController {
+@@ -368,6 +394,11 @@
        }
  
        let currentTime = playable.lockScreenPlayer.currentTime()
 +      SoriDiagnostics.shared.record("audio_native", "remote_skip_backward", fields: ["playerId": playable.id, "intervalMs": event.interval * 1000])
++      if let player = playable as? AudioPlayer, player.soriManaged {
++        player.soriRemoteCommand("seek", positionMs: player.currentTime * 1000 + player.soriOffsetMs - event.interval * 1000)
++        return .success
++      }
        let seekTime = currentTime - MediaController.cmTime(seconds: event.interval)
        playable.lockScreenPlayer.seek(to: seekTime, toleranceBefore: .zero, toleranceAfter: .zero)
  
