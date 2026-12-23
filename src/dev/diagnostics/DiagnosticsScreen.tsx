@@ -24,6 +24,7 @@ import {
   verifyPlayback,
   verifySabrPlayback,
 } from './media'
+import { verifyNativeSabr } from './nativeSabr'
 import { verifyNativeQueue, verifyPlayer } from './player'
 import { verifyNativeRegistry, verifyProgressiveSabr, verifyProgressiveSeek } from './progressive'
 
@@ -425,6 +426,28 @@ function DiagnosticsContent() {
         }
         if (verify === 'cache') await verifyArtworkCache(report)
         await verifyPlayer(signal, report, verify === 'player-background', verify === 'n01')
+      })
+    } else if (verify === 'n04') {
+      autoStarted.current = true
+      void execute(async (signal) => {
+        setResults([])
+        setSource('Transporte SABR · N04')
+        const report = (line: string) => {
+          console.log('[Diagnostics]', line)
+          setNotice((previous) => (previous ? `${previous}\n${line}` : line))
+          setResults((previous) => [
+            ...previous,
+            line,
+          ])
+        }
+        await verifyNativeSabr(
+          player,
+          shortYouTubeSample.id,
+          youtubeSample.id,
+          signal,
+          (providerId) => mintWebPo(providerId, signal, report),
+          report,
+        )
       })
     } else if (verify === 'n02') {
       autoStarted.current = true

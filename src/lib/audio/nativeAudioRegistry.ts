@@ -12,7 +12,7 @@ export type RegisteredAudioFile = {
   release?: () => void
 }
 
-type NativeFile = {
+export type NativeFile = {
   sourceId: string
   fileUri: string
   providerId: string
@@ -31,6 +31,12 @@ export type AudioSupplySnapshot = {
   sessionId: string
   sourceId?: string
   providerId?: string
+  format?: {
+    providerId: string
+    itag: number
+    version: string
+    xtags?: string
+  }
   durationMs: number
   startMs: number
   bufferedUntilMs: number
@@ -54,10 +60,26 @@ export type AudioSegmentInfo = {
   durationMs: number
 }
 
+export type NativeSabrSnapshot = {
+  jobId: string
+  state: 'running' | 'waitingResume' | 'bufferReady' | 'completed' | 'failed' | 'cancelled'
+  supply?: AudioSupplySnapshot
+  file?: NativeFile
+  errorCategory?: string
+  errorCode?: number
+  renewDescriptor: boolean
+  referenceFallback: boolean
+  requests: number
+  receivedBytes: number
+}
+
+type NativeSabrMode = 'full' | 'initialBuffer' | 'waitAfterBuffer'
+
 type NativeRegistry = {
   configureAudioRegistry(root: string): void
   lookupAudioFile(trackId: string): string | null
   invalidateAudioFile(trackId: string, uri: string): void
+  invalidateAudioTrack?(trackId: string): void
   retainAudioFile(uri: string, token: string): boolean
   releaseAudioFile(token: string): void
   openAudioSupply(
@@ -93,11 +115,24 @@ type NativeRegistry = {
   verifyAudioSupply(sessionId: string): Promise<boolean>
   closeAudioConsumer(sessionId: string): void
   closeAudioTransfer(sessionId: string): Promise<void>
+  startSabrTransfer?(
+    sessionId: string,
+    descriptorJSON: string,
+    mode: NativeSabrMode,
+  ): Promise<string>
+  sabrTransferSnapshot?(jobId: string): Promise<string | null>
+  resumeSabrTransfer?(jobId: string): void
+  releaseSabrTransfer?(jobId: string): Promise<void>
 }
 
 const candidate = requireOptionalNativeModule<NativeRegistry>('SoriStreaming')
 export const nativeAudioRegistry =
   typeof candidate?.configureAudioRegistry === 'function' ? candidate : undefined
+export const nativeSabrAvailable =
+  typeof nativeAudioRegistry?.startSabrTransfer === 'function' &&
+  typeof nativeAudioRegistry?.sabrTransferSnapshot === 'function' &&
+  typeof nativeAudioRegistry?.resumeSabrTransfer === 'function' &&
+  typeof nativeAudioRegistry?.releaseSabrTransfer === 'function'
 export const audioCacheDirectory = new Directory(Paths.cache, 'sori-playback')
 const albums = new Map<string, CatalogItem>()
 let sequence = 0

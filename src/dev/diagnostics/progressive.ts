@@ -85,6 +85,7 @@ export async function verifyProgressiveSeek(
   signal: AbortSignal,
   mintToken: () => Promise<Uint8Array>,
   report: (line: string) => void,
+  transport?: 'native' | 'javascript',
 ) {
   let source: ProgressiveSource | undefined
   let controller = new AbortController()
@@ -103,6 +104,7 @@ export async function verifyProgressiveSeek(
     await configureProbeAudio()
     source = await openProgressiveSabrAudio(trackId, 0, controller.signal, mintToken, {
       prefetch: true,
+      transport,
       report,
     })
     if (source.bufferedUntilMs >= 60000) throw new Error('Se esperaba una caché parcial')
@@ -110,6 +112,7 @@ export async function verifyProgressiveSeek(
     signal.throwIfAborted()
     source = await openProgressiveSabrAudio(trackId, 60000, controller.signal, mintToken, {
       prefetch: true,
+      transport,
       report,
     })
     if (source.startMs < 45000 || source.bufferedUntilMs <= 60000)
@@ -140,6 +143,7 @@ export async function verifyProgressiveSeek(
       },
       {
         prefetch: true,
+        transport,
         report,
       },
     )

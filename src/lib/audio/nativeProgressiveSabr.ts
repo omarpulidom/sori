@@ -9,6 +9,8 @@ import {
   audioCacheDirectory,
   configureNativeAudioRegistry,
   getRegisteredAudioFile,
+  type NativeSabrSnapshot,
+  nativeSabrAvailable,
   type RegisteredAudioFile,
   readSourceAlbum,
   registeredAudioFile,
@@ -24,9 +26,41 @@ type Options = {
   report?: (line: string) => void
   onProgress?: (received: number, total?: number) => void
   verifyBytes?: boolean
+  transport?: 'native' | 'javascript'
 }
 
 type Mint = (providerId: string) => Promise<Uint8Array>
+
+type ResolvedSabr = Awaited<ReturnType<typeof CatalogService.resolveSabrDescriptor>>
+
+// A concrete native protocol incompatibility can use the reference producer
+// for the remainder of this process. Connection failures and attestation
+// renewal stay on the native recovery path.
+const referenceFallbacks = new Set<string>()
+
+class NativeSabrError extends Error {
+  constructor(readonly status: NativeSabrSnapshot) {
+    super(`SABR nativo · ${status.errorCategory ?? status.state}`)
+  }
+}
+
+function waitForPoll(signal: AbortSignal, milliseconds: number) {
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+      reject(new Error('Transferencia de audio cancelada'))
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort)
+      resolve()
+    }, milliseconds)
+    signal.addEventListener('abort', abort, {
+      once: true,
+    })
+    if (signal.aborted) abort()
+  })
+}
 
 function createProducer(
   trackId: string,
@@ -51,6 +85,7 @@ function createProducer(
   let disposed = false
   let failure: Error | undefined
   let boundUri = ''
+  let transportKind: 'native' | 'javascript' | 'cache' = 'cache'
   let resolveReady!: (source: ProgressiveSource) => void
   let rejectReady!: (error: unknown) => void
   let resolveCompleted!: (file: File | undefined) => void
@@ -66,6 +101,9 @@ function createProducer(
   const source: ProgressiveSource = {
     get sessionId() {
       return snapshot?.sessionId
+    },
+    get transport() {
+      return transportKind
     },
     get uri() {
       return boundUri
@@ -117,7 +155,11 @@ function createProducer(
   }
 
   function applySnapshot(raw: string) {
-    snapshot = JSON.parse(raw) as AudioSupplySnapshot
+    applySupply(JSON.parse(raw) as AudioSupplySnapshot)
+  }
+
+  function applySupply(supply: AudioSupplySnapshot) {
+    snapshot = supply
     if (publish && !ready && snapshot.uri && !disposed && !signal.aborted) {
       boundUri = snapshot.uri
       ready = true
@@ -178,8 +220,264 @@ function createProducer(
     return result
   }
 
-  async function transfer(): Promise<RegisteredAudioFile | undefined> {
+  function rememberResolution(resolution: ResolvedSabr) {
+    if (options.catalogItem && resolution.equivalentSongIds?.length) {
+      const repository = getMusicRepository()
+      const item = repository.getCatalogItem('song', trackId) ?? options.catalogItem
+      repository.rememberCatalogItem({
+        ...item,
+        equivalentSongIds: resolution.equivalentSongIds,
+      })
+    }
+  }
+
+  async function nativeTransfer(sessionId: string, resolution: ResolvedSabr) {
+    const start = registry.startSabrTransfer
+    const read = registry.sabrTransferSnapshot
+    const resume = registry.resumeSabrTransfer
+    const release = registry.releaseSabrTransfer
+    if (!start || !read || !resume || !release)
+      throw new Error('Recompila el cliente para usar SABR nativo')
+    transportKind = 'native'
+    const mode = options.prefetch ? 'initialBuffer' : options.onSegment ? 'waitAfterBuffer' : 'full'
+    const jobId = await start.call(registry, sessionId, JSON.stringify(resolution.descriptor), mode)
+    let gateResumed = false
+    const format = resolution.selectedFormat
+    const expectedBytes =
+      format.contentLength ||
+      Math.round(((format.averageBitrate ?? format.bitrate) * format.approxDurationMs) / 8000)
+    diagnostic('sabr', 'native_job_bound', {
+      transferId: sessionId,
+      jobId,
+      trackId,
+      providerId: resolution.descriptor.providerId,
+      itag: resolution.descriptor.format.itag,
+    })
+    try {
+      while (true) {
+        signal.throwIfAborted()
+        const raw = await read.call(registry, jobId)
+        if (!raw) throw new Error('Transferencia nativa no disponible')
+        const status = JSON.parse(raw) as NativeSabrSnapshot
+        if (status.supply) {
+          rememberSourceAlbum(status.supply.sourceId, resolution.recentAlbum)
+          applySupply(status.supply)
+          options.onProgress?.(status.supply.downloadedBytes, expectedBytes || undefined)
+        }
+        if (status.state === 'completed' || status.state === 'bufferReady') {
+          options.report?.(
+            status.state === 'completed'
+              ? 'Transferencia SABR completada · Swift'
+              : 'Buffer SABR completado · Swift',
+          )
+          return status.file ? registeredAudioFile(status.file) : undefined
+        }
+        if (status.state === 'failed' || status.state === 'cancelled')
+          throw new NativeSabrError(status)
+        if (status.state === 'waitingResume' && !gateResumed) {
+          gateResumed = true
+          // Let the diagnostic bind its player before waiting for audible progress.
+          await Promise.resolve()
+          await options.onSegment?.()
+          signal.throwIfAborted()
+          resume.call(registry, jobId)
+        }
+        await waitForPoll(signal, 250)
+      }
+    } finally {
+      await release.call(registry, jobId).catch(() => undefined)
+    }
+  }
+
+  async function referenceTransfer(
+    sessionId: string,
+    resolution: ResolvedSabr,
+  ): Promise<RegisteredAudioFile | undefined> {
+    transportKind = 'javascript'
     let abortStream: (() => void) | undefined
+    let result: RegisteredAudioFile | undefined
+    try {
+      const { stream, audioStream, format, providerId, recentAlbum, diagnosticStreamId } =
+        await CatalogService.openResolvedSabrAudio(
+          resolution,
+          signal,
+          options.report ?? (() => undefined),
+          true,
+          snapshot?.resumeAtMs ?? positionMs,
+        )
+      abortStream = () => {
+        void stream.abort().catch(() => undefined)
+      }
+      signal.addEventListener('abort', abortStream, {
+        once: true,
+      })
+      const metadata: AudioSegmentInfo[] = []
+      const seen = new Set<number>()
+      let endTimeMs = 0
+      let endSegment: number | undefined
+      stream.on('trackStateUpdate', ({ audio }) => {
+        if (audio.endTimeMs > 0) endTimeMs = audio.endTimeMs
+        if (audio.endSegmentNum !== undefined) endSegment = audio.endSegmentNum
+        for (const [number, segment] of audio.trackedSegments) {
+          if (segment.mediaHeader.isInitializationSegment || seen.has(number)) continue
+          seen.add(number)
+          metadata.push({
+            number,
+            startMs: segment.startTimeMs,
+            endMs: segment.endTimeMs,
+            durationMs: segment.durationMs,
+          })
+        }
+      })
+      signal.throwIfAborted()
+      applySnapshot(
+        await registry.bindAudioSupply(
+          sessionId,
+          JSON.stringify({
+            providerId,
+            itag: format.itag,
+            version: String(format.lastModified),
+            xtags: format.xtags,
+          }),
+          format.approxDurationMs,
+          Math.max(6, Math.ceil(format.targetDurationSec ?? 5)),
+        ),
+      )
+      rememberSourceAlbum(snapshot?.sourceId, recentAlbum)
+      diagnostic('sabr', 'native_format_selected', {
+        transferId: sessionId,
+        trackId,
+        providerId,
+        sourceId: snapshot?.sourceId,
+        diagnosticStreamId,
+        itag: format.itag,
+        durationMs: snapshot?.durationMs,
+      })
+      if (snapshot?.completeFile) {
+        abortStream()
+        result = registeredAudioFile(snapshot.completeFile)
+      } else if (snapshot?.rangeComplete) {
+        abortStream()
+        applySnapshot(await registry.finishAudioSupply(sessionId, 0, null))
+        result = await assemble(sessionId)
+      } else if (ready && options.prefetch) {
+        abortStream()
+      } else {
+        const expectedBytes =
+          format.contentLength ||
+          Math.round(((format.averageBitrate ?? format.bitrate) * format.approxDurationMs) / 8000)
+        const reader = audioStream.getReader()
+        let initial = true
+        let stoppedAfterBuffer = false
+        try {
+          while (true) {
+            signal.throwIfAborted()
+            const { value, done } = await reader.read()
+            if (done) break
+            const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+            if (initial) {
+              initial = false
+              await commit(sessionId, bytes)
+              continue
+            }
+            const segment = metadata.shift()
+            if (!segment) throw new Error('Segmento SABR sin información de tiempo')
+            await commit(sessionId, bytes, segment, endTimeMs, endSegment)
+            options.onProgress?.(snapshot?.downloadedBytes ?? 0, expectedBytes || undefined)
+            if (ready && options.prefetch) {
+              stoppedAfterBuffer = true
+              abortStream()
+              break
+            }
+            await options.onSegment?.()
+          }
+        } finally {
+          reader.releaseLock()
+        }
+        signal.throwIfAborted()
+        if (!stoppedAfterBuffer) {
+          if (stream.isAborted || stream.isErrored)
+            throw new Error('Transferencia de audio incompleta')
+          applySnapshot(await registry.finishAudioSupply(sessionId, endTimeMs, endSegment ?? null))
+          result = await assemble(sessionId)
+          options.report?.('Transferencia SABR completada · registro nativo')
+        }
+      }
+      return result
+    } catch (error) {
+      abortStream?.()
+      throw error
+    } finally {
+      if (abortStream) signal.removeEventListener('abort', abortStream)
+    }
+  }
+
+  async function produce(sessionId: string) {
+    const forceNative = options.transport === 'native'
+    const wantsReference = options.verifyBytes || options.transport === 'javascript'
+    if (forceNative && !nativeSabrAvailable) throw new Error('Recompila el cliente para probar N04')
+    let useNative =
+      nativeSabrAvailable && !wantsReference && (forceNative || !referenceFallbacks.has(trackId))
+    let renewed = false
+    while (true) {
+      signal.throwIfAborted()
+      const resolution = await CatalogService.resolveSabrDescriptor(
+        trackId,
+        signal,
+        options.report ?? (() => undefined),
+        mintToken,
+        options.catalogItem,
+      )
+      rememberResolution(resolution)
+      if (!useNative) return referenceTransfer(sessionId, resolution)
+      try {
+        return await nativeTransfer(sessionId, resolution)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!(error instanceof NativeSabrError)) throw error
+        const { status } = error
+        if (status.renewDescriptor && !renewed) {
+          renewed = true
+          diagnostic(
+            'sabr',
+            'native_descriptor_renewal',
+            {
+              transferId: sessionId,
+              trackId,
+              reason: status.errorCategory,
+              errorCode: status.errorCode,
+            },
+            'warn',
+          )
+          CatalogService.resetPlaybackSession(trackId)
+          continue
+        }
+        const incompatible =
+          status.referenceFallback || (renewed && status.errorCategory === 'format_changed')
+        if (incompatible && !forceNative) {
+          referenceFallbacks.add(trackId)
+          diagnostic(
+            'sabr',
+            'native_reference_fallback',
+            {
+              transferId: sessionId,
+              trackId,
+              reason: status.errorCategory,
+            },
+            'warn',
+          )
+          options.report?.('SABR · recuperación mediante el transporte de referencia')
+          // The same registry session keeps all confirmed media; a fresh
+          // request starts at the remaining gap on the selected format.
+          useNative = false
+          return referenceTransfer(sessionId, resolution)
+        }
+        throw error
+      }
+    }
+  }
+
+  async function transfer(): Promise<RegisteredAudioFile | undefined> {
     let result: RegisteredAudioFile | undefined
     try {
       signal.throwIfAborted()
@@ -203,130 +501,7 @@ function createProducer(
           sourceId: snapshot.sourceId,
           prefetch: !!options.prefetch,
         })
-        const {
-          stream,
-          audioStream,
-          format,
-          providerId,
-          recentAlbum,
-          equivalentSongIds,
-          diagnosticStreamId,
-        } = await CatalogService.openSabrAudio(
-          trackId,
-          signal,
-          options.report ?? (() => undefined),
-          true,
-          mintToken,
-          snapshot.resumeAtMs,
-          options.catalogItem,
-        )
-        abortStream = () => {
-          void stream.abort().catch(() => undefined)
-        }
-        signal.addEventListener('abort', abortStream, {
-          once: true,
-        })
-        const metadata: AudioSegmentInfo[] = []
-        const seen = new Set<number>()
-        let endTimeMs = 0
-        let endSegment: number | undefined
-        stream.on('trackStateUpdate', ({ audio }) => {
-          if (audio.endTimeMs > 0) endTimeMs = audio.endTimeMs
-          if (audio.endSegmentNum !== undefined) endSegment = audio.endSegmentNum
-          for (const [number, segment] of audio.trackedSegments) {
-            if (segment.mediaHeader.isInitializationSegment || seen.has(number)) continue
-            seen.add(number)
-            metadata.push({
-              number,
-              startMs: segment.startTimeMs,
-              endMs: segment.endTimeMs,
-              durationMs: segment.durationMs,
-            })
-          }
-        })
-        signal.throwIfAborted()
-        if (options.catalogItem && equivalentSongIds?.length) {
-          const repository = getMusicRepository()
-          const item = repository.getCatalogItem('song', trackId) ?? options.catalogItem
-          repository.rememberCatalogItem({
-            ...item,
-            equivalentSongIds,
-          })
-        }
-        applySnapshot(
-          await registry.bindAudioSupply(
-            sessionId,
-            JSON.stringify({
-              providerId,
-              itag: format.itag,
-              version: String(format.lastModified),
-            }),
-            format.approxDurationMs,
-            Math.max(6, Math.ceil(format.targetDurationSec ?? 5)),
-          ),
-        )
-        rememberSourceAlbum(snapshot?.sourceId, recentAlbum)
-        diagnostic('sabr', 'native_format_selected', {
-          transferId: sessionId,
-          trackId,
-          providerId,
-          sourceId: snapshot?.sourceId,
-          diagnosticStreamId,
-          itag: format.itag,
-          durationMs: snapshot?.durationMs,
-        })
-        if (snapshot?.completeFile) {
-          abortStream()
-          result = registeredAudioFile(snapshot.completeFile)
-        } else if (snapshot?.rangeComplete) {
-          abortStream()
-          applySnapshot(await registry.finishAudioSupply(sessionId, 0, null))
-          result = await assemble(sessionId)
-        } else if (ready && options.prefetch) {
-          abortStream()
-        } else {
-          const expectedBytes =
-            format.contentLength ||
-            Math.round(((format.averageBitrate ?? format.bitrate) * format.approxDurationMs) / 8000)
-          const reader = audioStream.getReader()
-          let initial = true
-          let stoppedAfterBuffer = false
-          try {
-            while (true) {
-              signal.throwIfAborted()
-              const { value, done } = await reader.read()
-              if (done) break
-              const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-              if (initial) {
-                initial = false
-                await commit(sessionId, bytes)
-                continue
-              }
-              const segment = metadata.shift()
-              if (!segment) throw new Error('Segmento SABR sin información de tiempo')
-              await commit(sessionId, bytes, segment, endTimeMs, endSegment)
-              options.onProgress?.(snapshot?.downloadedBytes ?? 0, expectedBytes || undefined)
-              if (ready && options.prefetch) {
-                stoppedAfterBuffer = true
-                abortStream()
-                break
-              }
-              await options.onSegment?.()
-            }
-          } finally {
-            reader.releaseLock()
-          }
-          signal.throwIfAborted()
-          if (!stoppedAfterBuffer) {
-            if (stream.isAborted || stream.isErrored)
-              throw new Error('Transferencia de audio incompleta')
-            applySnapshot(
-              await registry.finishAudioSupply(sessionId, endTimeMs, endSegment ?? null),
-            )
-            result = await assemble(sessionId)
-            options.report?.('Transferencia SABR completada · registro nativo')
-          }
-        }
+        result = await produce(sessionId)
       }
       signal.throwIfAborted()
       if (result && !publish) {
@@ -351,11 +526,9 @@ function createProducer(
         options.report?.(`Streaming · ${failure.message}`)
       }
       if (publish && !ready) rejectReady(failure)
-      abortStream?.()
       return undefined
     } finally {
       externalSignal.removeEventListener('abort', abort)
-      if (abortStream) signal.removeEventListener('abort', abortStream)
       if (snapshot) {
         if (!ready || disposed) registry.closeAudioConsumer(snapshot.sessionId)
         await registry.closeAudioTransfer(snapshot.sessionId).catch(() => undefined)

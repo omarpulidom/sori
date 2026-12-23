@@ -16,6 +16,7 @@ public final class SoriStreamingModule: Module {
   private var serverWaiters: [(Result<ServerEndpoint, Error>) -> Void] = []
   private var healthConnection: NWConnection?
   private let registry = SoriAudioRegistry.shared
+  private let sabrJobs = SoriSabrJobRegistry()
   private var ownedSupplies: Set<String> = []
   private var networkMonitor: NWPathMonitor?
   private var memoryObserver: NSObjectProtocol?
@@ -134,6 +135,10 @@ public final class SoriStreamingModule: Module {
       self.registry.invalidate(trackId: trackId, uri: uri)
     }
 
+    Function("invalidateAudioTrack") { (trackId: String) in
+      self.registry.invalidateTrack(trackId)
+    }
+
     Function("retainAudioFile") { (uri: String, token: String) -> Bool in
       self.registry.retain(uri: uri, token: token)
     }
@@ -200,19 +205,27 @@ public final class SoriStreamingModule: Module {
     }
 
     AsyncFunction("assembleAudioSupply") { (sessionId: String) async throws -> String? in
-      if let candidate = try self.registry.prepareAssembly(sessionId: sessionId) {
-        let asset = AVURLAsset(url: candidate.url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        let deadline = DispatchWorkItem { asset.cancelLoading() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: deadline)
-        defer { deadline.cancel() }
-        let duration = try? await asset.load(.duration)
-        let playable = (try? await asset.load(.isPlayable)) ?? false
-        let actual = playable ? duration.map { $0.seconds * 1000 } : nil
-        guard let complete = try self.registry.confirmAssembly(candidate, actualDurationMs: actual) else { return nil }
-        return try self.json(complete)
-      }
-      guard let file = try self.registry.currentSupply(sessionId: sessionId).completeFile else { return nil }
+      guard let file = try await assembleVerifiedAudio(registry: self.registry, sessionId: sessionId) else { return nil }
       return try self.json(file)
+    }
+
+    AsyncFunction("startSabrTransfer") { (sessionId: String, descriptorJSON: String, mode: String) -> String in
+      let descriptor = try JSONDecoder().decode(SoriSabrDescriptor.self, from: Data(descriptorJSON.utf8))
+      guard let mode = SoriSabrJob.Mode(rawValue: mode) else { throw SoriSabrFault.invalidDescriptor }
+      return try self.sabrJobs.start(sessionId: sessionId, descriptor: descriptor, mode: mode, registry: self.registry)
+    }
+
+    AsyncFunction("sabrTransferSnapshot") { (jobId: String) -> String? in
+      guard let snapshot = self.sabrJobs.snapshot(jobId) else { return nil }
+      return try self.json(snapshot)
+    }
+
+    Function("resumeSabrTransfer") { (jobId: String) in
+      self.sabrJobs.resume(jobId)
+    }
+
+    AsyncFunction("releaseSabrTransfer") { (jobId: String) async in
+      await self.sabrJobs.release(jobId)
     }
 
     AsyncFunction("audioSupplySnapshot") { (sessionId: String) -> String in
@@ -261,6 +274,7 @@ public final class SoriStreamingModule: Module {
 
     OnDestroy {
       if let observer = self.memoryObserver { NotificationCenter.default.removeObserver(observer) }
+      self.sabrJobs.cancelAll()
       self.queue.async {
         self.networkMonitor?.cancel()
         self.networkMonitor = nil

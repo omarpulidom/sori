@@ -132,6 +132,7 @@ const caches = new Map<string, TrackCache>()
 
 export type ProgressiveSource = {
   readonly sessionId?: string
+  readonly transport?: 'native' | 'javascript' | 'cache'
   uri: string
   readonly providerId: string
   readonly recentAlbum?: CatalogItem
@@ -277,6 +278,7 @@ export async function openProgressiveSabrAudio(
     onSegment?: () => Promise<void>
     report?: (line: string) => void
     verifyBytes?: boolean
+    transport?: 'native' | 'javascript'
   } = {},
 ): Promise<ProgressiveSource> {
   if (nativeAudioRegistry) {

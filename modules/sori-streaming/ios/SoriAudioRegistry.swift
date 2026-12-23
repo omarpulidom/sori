@@ -102,6 +102,14 @@ struct SoriAudioFormat: Codable, Hashable {
   let providerId: String
   let itag: Int
   let version: String
+  let xtags: String?
+
+  init(providerId: String, itag: Int, version: String, xtags: String? = nil) {
+    self.providerId = providerId
+    self.itag = itag
+    self.version = version
+    self.xtags = xtags
+  }
 }
 
 struct SoriAudioSegmentInfo: Codable, Equatable {
@@ -130,6 +138,7 @@ struct SoriAudioSupply: Codable {
   let sessionId: String
   let sourceId: String?
   let providerId: String?
+  let format: SoriAudioFormat?
   let durationMs: Double
   let startMs: Double
   let bufferedUntilMs: Double
@@ -249,6 +258,7 @@ public final class SoriAudioRegistry {
     var transferOpen = true
     var consumerOpen: Bool
     var stages: Set<URL> = []
+    var cancelProducer: (() -> Void)?
 
     init(id: String, trackId: String, requestedMs: Double, address: String?, generation: Int, publishes: Bool) {
       self.id = id
@@ -450,7 +460,7 @@ public final class SoriAudioRegistry {
     let directFile = session.publishes && session.manifestURI == nil ? complete : nil
     let start = directFile != nil ? 0 : (session.published?.startMs ?? available.first?.info.startMs ?? session.requestedMs)
     let buffered = directFile?.durationMs ?? available.last?.info.endMs ?? session.requestedMs
-    return SoriAudioSupply(sessionId: session.id, sourceId: entry?.id, providerId: entry?.format.providerId,
+    return SoriAudioSupply(sessionId: session.id, sourceId: entry?.id, providerId: entry?.format.providerId, format: entry?.format,
       durationMs: entry?.durationMs ?? 0, startMs: start, bufferedUntilMs: buffered,
       publishedUntilMs: directFile?.durationMs ?? session.published?.endMs ?? session.requestedMs,
       resumeAtMs: available.isEmpty ? session.requestedMs : max(session.requestedMs, buffered - 1),
@@ -734,6 +744,15 @@ public final class SoriAudioRegistry {
     }
   }
 
+  func invalidateTrack(_ trackId: String) {
+    queue.sync {
+      guard let id = aliases[trackId], let entry = entries[id] else { return }
+      markInvalid(entry)
+      diagnostics.record("audio_cache", "source_invalidated", fields: ["sourceId": id])
+      cleanup(entry)
+    }
+  }
+
   public func invalidate(trackId: String, uri: String) {
     queue.sync {
       guard let entry = entries.values.first(where: { $0.complete?.fileUri == uri }) else { return }
@@ -787,6 +806,19 @@ public final class SoriAudioRegistry {
     }
   }
 
+  /// A native producer can stop its live HTTP request when the adopted HLS
+  /// consumer is detached, even if the React runtime has not seen the snapshot.
+  func setConsumerCancellation(sessionId: String, handler: (() -> Void)?) {
+    let cancelled: (() -> Void)? = queue.sync {
+      guard let session = sessions[sessionId] else { return handler }
+      guard session.publishes else { return nil }
+      if !session.consumerOpen && !sessionPinned(sessionId) { return handler }
+      session.cancelProducer = handler
+      return nil
+    }
+    cancelled?()
+  }
+
   func closeConsumer(sessionId: String) {
     queue.sync {
       guard let session = sessions[sessionId] else { return }
@@ -825,6 +857,10 @@ public final class SoriAudioRegistry {
 
   private func cleanupSession(_ session: Session) {
     if !session.consumerOpen && !sessionPinned(session.id) {
+      if let cancellation = session.cancelProducer {
+        session.cancelProducer = nil
+        DispatchQueue.global().async { cancellation() }
+      }
       if let manifest = session.manifest { try? files.removeItem(at: manifest) }
       session.manifest = nil
       session.manifestURI = nil

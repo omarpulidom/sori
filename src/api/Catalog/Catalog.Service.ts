@@ -1646,14 +1646,12 @@ export class CatalogService {
     return source
   }
 
-  /** Audio-only SABR transport for the native player. */
-  static async openSabrAudio(
+  /** Resolve and accredit a short-lived audio source. No credential is persisted. */
+  static async resolveSabrDescriptor(
     trackId: string,
     signal: AbortSignal,
     onResult: (line: string) => void,
-    paced = false,
     mintPoToken?: (providerId: string) => Promise<Uint8Array>,
-    startTimeMs = 0,
     metadata?: CatalogItem,
   ) {
     signal.throwIfAborted()
@@ -1702,8 +1700,15 @@ export class CatalogService {
     if (metadata) selectedAudioIds.set(trackId, providerId)
     if (providerId !== trackId) onResult('YouTube Music · variante de audio seleccionada')
 
-    const { SabrStream } = await import('googlevideo/sabr-stream')
-    const { buildSabrFormat, EnabledTrackTypes } = await import('googlevideo/utils')
+    const { buildSabrFormat, chooseFormat, buildAudioCapability } = await import(
+      'googlevideo/utils'
+    )
+    const selectedFormat = chooseFormat(formats.map(buildSabrFormat), undefined, {
+      isAudio: true,
+      container: 'mp4',
+      preferredAudioCodec: 'aac',
+    })
+    if (!selectedFormat) throw new Error('No se pudo seleccionar el formato SABR')
     const uri = CatalogMediaUriSchema.parse(await catalog.session.player.decipher(streamingUrl))
     const mintedToken = await mintPoToken?.(providerId)
     const poToken = mintedToken
@@ -1711,18 +1716,84 @@ export class CatalogService {
       : catalog.session.po_token
     signal.throwIfAborted()
     const client = Constants.CLIENTS.YTMUSIC
+    const capability = buildAudioCapability(selectedFormat)
+    const descriptor = {
+      providerId,
+      url: uri,
+      ustreamerConfig: ustreamer,
+      poToken,
+      clientName: Number(Constants.CLIENT_NAME_IDS.WEB_REMIX),
+      clientVersion: client.VERSION,
+      format: {
+        itag: selectedFormat.itag,
+        lastModified: String(selectedFormat.lastModified),
+        xtags: selectedFormat.xtags,
+        mimeType: selectedFormat.mimeType ?? 'audio/mp4',
+        durationMs: selectedFormat.approxDurationMs,
+        targetDurationSec: selectedFormat.targetDurationSec ?? 5,
+        bitrate: selectedFormat.bitrate ?? 0,
+        audioTrackId: selectedFormat.audioTrackId,
+        isDrc: selectedFormat.isDrc ?? false,
+        isVb: selectedFormat.isVb,
+        audioCodec: capability?.audioCodec,
+        spatialCapabilityBitmask: capability?.spatialCapabilityBitmask,
+        numChannels: capability?.numChannels,
+      },
+    }
+    return {
+      descriptor,
+      selectedFormat,
+      recentAlbum,
+      equivalentSongIds: confirmedAudioIds.get(trackId),
+    }
+  }
+
+  /** Reference audio-only SABR transport (googlevideo). */
+  static async openSabrAudio(
+    trackId: string,
+    signal: AbortSignal,
+    onResult: (line: string) => void,
+    paced = false,
+    mintPoToken?: (providerId: string) => Promise<Uint8Array>,
+    startTimeMs = 0,
+    metadata?: CatalogItem,
+  ) {
+    const resolution = await CatalogService.resolveSabrDescriptor(
+      trackId,
+      signal,
+      onResult,
+      mintPoToken,
+      metadata,
+    )
+    return CatalogService.openResolvedSabrAudio(resolution, signal, onResult, paced, startTimeMs)
+  }
+
+  static async openResolvedSabrAudio(
+    resolution: Awaited<ReturnType<typeof CatalogService.resolveSabrDescriptor>>,
+    signal: AbortSignal,
+    onResult: (line: string) => void,
+    paced = false,
+    startTimeMs = 0,
+  ) {
+    signal.throwIfAborted()
+    const { SabrStream } = await import('googlevideo/sabr-stream')
+    const { EnabledTrackTypes } = await import('googlevideo/utils')
+    const { descriptor, selectedFormat, recentAlbum, equivalentSongIds } = resolution
+    const { providerId, url, ustreamerConfig, poToken, clientName, clientVersion } = descriptor
     let previousResponse: string | undefined
     const diagnosticStreamId = `sabr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
     let nextRequestId = 0
     const stream = new SabrStream({
       videoId: providerId,
-      serverAbrStreamingUrl: uri,
-      videoPlaybackUstreamerConfig: ustreamer,
+      serverAbrStreamingUrl: url,
+      videoPlaybackUstreamerConfig: ustreamerConfig,
       clientInfo: {
-        clientName: Number(Constants.CLIENT_NAME_IDS.WEB_REMIX),
-        clientVersion: client.VERSION,
+        clientName,
+        clientVersion,
       },
-      formats: formats.map(buildSabrFormat),
+      formats: [
+        selectedFormat,
+      ],
       poToken,
       audioHighWaterMark: paced ? 262144 : undefined,
       fetchFunction: async (input, init) => {
@@ -1806,14 +1877,11 @@ export class CatalogService {
     )
     const { audioStream, selectedFormats } = stream.start({
       enabledTrackTypes: EnabledTrackTypes.AUDIO_ONLY,
-      audioPreferences: {
-        container: 'mp4',
-        preferredAudioCodec: 'aac',
-      },
+      audioFormat: selectedFormat,
       isPostLiveDvr: false,
       startTimeMs: Math.min(
         startTimeMs,
-        Math.max(0, (formats[0].approx_duration_ms || Infinity) - 20),
+        Math.max(0, (selectedFormat.approxDurationMs || Infinity) - 20),
       ),
       maxRetries: 0,
       stallDetectionMs: paced ? 30000 : 15000,
@@ -1824,7 +1892,7 @@ export class CatalogService {
       format: selectedFormats.audioFormat,
       providerId,
       recentAlbum,
-      equivalentSongIds: confirmedAudioIds.get(trackId),
+      equivalentSongIds,
       diagnosticStreamId,
     }
   }
