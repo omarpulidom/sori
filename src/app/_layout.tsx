@@ -11,6 +11,7 @@ import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
 import { initializeArtworkCache, refreshLibraryArtwork } from '@/lib/artworkCache'
 import { diagnostic, diagnosticFailure, initializeDiagnostics } from '@/lib/diagnostics'
+import { startDiagnosticsSync } from '@/lib/diagnostics/sync'
 import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -24,6 +25,7 @@ void SplashScreen.preventAutoHideAsync()
 export default function RootLayout() {
   const [loaded, error] = useFonts(AppFonts)
   const pathname = usePathname()
+  useEffect(startDiagnosticsSync, [])
   useEffect(() => {
     void initializeDiagnostics().catch(() => undefined)
     const errorUtils = (

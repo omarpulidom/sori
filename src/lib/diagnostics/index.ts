@@ -10,6 +10,7 @@ import {
   diagnosticError,
   sanitizeDiagnosticFields,
 } from './events'
+import type { JournalReport } from './uploadRecords'
 
 type Summary = {
   eventCount: number
@@ -39,6 +40,8 @@ const sessionId = `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
 const preference = 'diagnostics-enabled'
 let enabled = storageMMKV.getBoolean(preference) ?? true
 let initialized = false
+let clearsInProgress = 0
+const captureListeners = new Set<() => void>()
 let configuration: Promise<void> | undefined
 const pending: {
   component: string
@@ -49,6 +52,36 @@ const pending: {
 
 export function diagnosticsEnabled() {
   return enabled
+}
+
+export function diagnosticsCanUpload() {
+  return diagnosticsAvailable && enabled && clearsInProgress === 0
+}
+
+export function subscribeToDiagnosticsCapture(listener: () => void) {
+  captureListeners.add(listener)
+  return () => captureListeners.delete(listener)
+}
+
+function notifyCaptureChanged() {
+  for (const listener of captureListeners) listener()
+}
+
+export async function readDiagnosticJournal(): Promise<JournalReport | undefined> {
+  await initializeDiagnostics()
+  if (!native || !diagnosticsCanUpload()) return
+
+  exportDirectory.create({
+    idempotent: true,
+    intermediates: true,
+  })
+  const file = new File(exportDirectory, 'sori-sync-snapshot.tmp')
+  try {
+    await native.exportDiagnostics(file.uri)
+    return diagnosticsCanUpload() ? (JSON.parse(await file.text()) as JournalReport) : undefined
+  } finally {
+    if (file.exists) file.delete()
+  }
 }
 
 function write(component: string, event: string, level: DiagnosticLevel, json: string) {
@@ -153,11 +186,13 @@ export async function setDiagnosticsEnabled(value: boolean) {
   const previous = enabled
   enabled = value
   if (!value) pending.length = 0
+  notifyCaptureChanged()
   try {
     await configure()
     storageMMKV.set(preference, value)
   } catch (error) {
     enabled = previous
+    notifyCaptureChanged()
     await configure().catch(() => undefined)
     throw error
   }
@@ -212,6 +247,13 @@ export async function exportDiagnostics() {
 }
 
 export async function clearDiagnostics() {
-  await initializeDiagnostics()
-  await native?.clearDiagnostics()
+  clearsInProgress += 1
+  notifyCaptureChanged()
+  try {
+    await initializeDiagnostics()
+    await native?.clearDiagnostics()
+  } finally {
+    clearsInProgress -= 1
+    notifyCaptureChanged()
+  }
 }

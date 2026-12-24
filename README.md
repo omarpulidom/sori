@@ -37,3 +37,115 @@ Las consultas usan el cliente común definido en `src/lib/qc.ts` y pueden persis
 ## Compilación
 
 `bun prebuild` genera los proyectos nativos. Los scripts `build:dev:*`, `build:prev:*` y `build:prod:*` permiten usar EAS Build local después de configurar los perfiles en `eas.json`.
+
+## Diagnósticos automáticos en Supabase
+
+Sori usa una sesión anónima de Supabase para identificar cada instalación sin pedir
+cuenta, correo ni código. El ID aparece en Diagnósticos después del primer envío
+y también se puede consultar en la tabla. Una reinstalación o la pérdida de la
+sesión anónima puede generar otro ID.
+
+### Configurar el proyecto
+
+1. Crea un proyecto en [Supabase](https://supabase.com/dashboard). En
+   **Authentication → Sign In / Providers**, activa **Allow anonymous sign-ins**.
+2. Con la CLI de Supabase instalada, ejecuta desde la raíz del repositorio:
+
+   ```sh
+   supabase login
+   supabase link --project-ref TU_PROJECT_REF
+   supabase db push --remote
+   supabase functions deploy diagnostics-ingest --use-api
+   ```
+
+   La migración crea las tablas privadas, activa `pg_cron` y programa el borrado.
+   La función valida el JWT con Supabase Auth y usa las credenciales de servidor
+   que Supabase le proporciona. En un proyecto compartido, revisa las migraciones
+   pendientes antes de ejecutar `db push`.
+3. Copia `.env.example` a `.env.local`. Usa el **Project URL** para
+   `EXPO_PUBLIC_SUPABASE_URL` y la **Publishable key** (`sb_publishable_…`) de
+   **Settings → API Keys** para `EXPO_PUBLIC_SUPABASE_KEY`.
+4. Reinicia Metro para probar o genera un nuevo archivo de Xcode para TestFlight
+   con esas variables disponibles al empaquetar JavaScript. El envío se activa en
+   las compilaciones con las dos variables. Para comprobarlo, abre Sori, marca un
+   problema en Diagnósticos y mantén la app activa. El incidente puede tardar
+   unos minutos en aparecer.
+
+### Retención y consulta
+
+Sori reintenta los envíos cuando la aplicación está en primer plano. Envía los
+incidentes con su ventana de contexto y actualiza un resumen por sesión. También
+sincroniza todos los eventos del diario en bloques gzip por sesión y secuencia.
+Supabase devuelve la última secuencia confirmada y Sori conserva ese dato entre
+reinicios. Los eventos no confirmados se vuelven a intentar cuando abras la app
+con conexión. Cuando
+un comando queda bloqueado por una interrupción, adjunta también su inicio y la
+notificación de iOS disponibles en el diario, aunque sean anteriores a la ventana.
+El diario que respalda el reintento conserva
+hasta siete días o 12 MiB, lo que ocurra primero. Desactivar el registro cancela
+el envío. **Eliminar registros** borra el diario de esa instalación. Las copias
+recibidas en Supabase siguen el borrado diario de registros de más de 14 días,
+programado a las 04:25 UTC.
+
+El servidor acepta hasta 5 MiB por instalación por día UTC, sin tope compartido.
+Para el diario cuentan los bytes gzip de los bloques aceptados por primera vez.
+Los resúmenes e informes existentes se contabilizan por su tamaño JSON. El
+servidor limita por separado cada bloque gzip y su contenido descomprimido a
+192 KiB. Los límites se comparten entre el diario y el envío anterior.
+El trabajo de limpieza emite una advertencia en los registros de Postgres si la tabla,
+el diario y sus índices suman 100 MB. Consulta el tamaño en
+`public.sori_diagnostics_storage` y el resultado de la tarea en **Integrations → Cron**.
+
+### Consultar el diario completo
+
+El diario puede incluir títulos de canciones y términos de búsqueda. Sus bloques
+y su índice son privados. En el editor SQL puedes ver el último evento confirmado,
+el retraso respecto del resumen y los huecos ya detectados en el diario local.
+Los números de secuencia comienzan de nuevo con cada sesión.
+
+```sql
+select session_id, app_version, build_version, last_event_at, last_received_at,
+       confirmed_through, reported_through, sequences_after_cursor,
+       missing_sequences, dropped_events
+from public.sori_diagnostic_journal_sessions
+where installation_id = 'ID_DE_INSTALACION'
+order by coalesce(last_event_at, reported_at) desc;
+```
+
+`sequences_after_cursor` compara el último resumen recibido con el último bloque.
+Si el teléfono aún no sincroniza un resumen nuevo, el servidor solo conoce el
+tramo que ya recibió. `missing_sequences` identifica huecos observados y
+`dropped_events` cuenta los eventos descartados que reportó la captura local.
+Un build anterior solo habrá enviado el resumen y las ventanas de incidencias.
+Una compilación nueva puede recuperar los eventos que todavía queden en el diario
+local cuando se abra con conexión.
+
+Para recuperar una sesión como JSON por líneas con la CLI vinculada, sustituye
+los dos identificadores y conserva el orden por secuencia:
+
+```sh
+supabase db query --remote --read-only --output-format json \
+  "select encode(gzip, 'base64') as gzip from public.sori_diagnostic_journal_chunks where installation_id = 'ID_DE_INSTALACION' and session_id = 'ID_DE_SESION' order by first_sequence" \
+  | bun -e 'const {rows} = await Bun.stdin.json(); for (const row of rows) for (const event of JSON.parse(new TextDecoder().decode(Bun.gunzipSync(Buffer.from(row.gzip, "base64")))).events) console.log(JSON.stringify(event))'
+```
+
+### Consultar incidencias
+
+Para revisar un fallo, consulta **SQL Editor** o conecta el
+[MCP de Supabase](https://supabase.com/docs/guides/getting-started/mcp) con
+`project_ref` y `read_only=true`. Pide por versión, build, instalación o rango
+horario. Por ejemplo, para listar los incidentes recibidos completos del build 4:
+
+```sql
+select installation_id, session_id, occurred_at, payload -> 'incident' as incident
+from public.sori_diagnostics
+where app_version = '0.1.2' and build_version = '4'
+  and kind = 'incident' and payload ->> 'part' = '0'
+order by occurred_at desc
+limit 50;
+```
+
+Para recuperar todos los eventos de un incidente dividido, consulta las partes
+con la misma instalación, sesión, `revision`,
+`payload->'incident'->>'firstSequence'` y `payload->>'contextId'` de la parte 0.
+Ordénalas por `(payload->>'part')::int`. La parte 0 se confirma al final.

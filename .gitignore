@@ -35,6 +35,7 @@ expo-env.d.ts
 .env
 .env.*
 !.env.example
+/supabase/.temp/
 
 # EAS
 build-*.ipa

@@ -1,0 +1,8 @@
+project_id = "sori"
+
+[auth]
+enable_anonymous_sign_ins = true
+
+[functions.diagnostics-ingest]
+# The handler verifies the session with Supabase Auth, including asymmetric JWTs.
+verify_jwt = false

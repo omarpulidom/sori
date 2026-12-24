@@ -24,6 +24,7 @@ import {
   getDiagnosticsSummary,
   setDiagnosticsEnabled,
 } from '@/lib/diagnostics'
+import { diagnosticsSyncConfigured, getDiagnosticsInstallationId } from '@/lib/diagnostics/sync'
 import { usePlayerStore } from '@/store/player'
 
 const emptySummary = {
@@ -77,10 +78,12 @@ export default function ObservabilityScreen() {
   const [summary, setSummary] = useState<Summary>(emptySummary)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [installationId, setInstallationId] = useState(getDiagnosticsInstallationId)
 
   const refresh = useCallback(async () => {
     try {
       setSummary(await getDiagnosticsSummary())
+      setInstallationId(getDiagnosticsInstallationId())
     } catch {
       setNotice('No se pudieron consultar los registros.')
     }
@@ -177,6 +180,11 @@ export default function ObservabilityScreen() {
             {Platform.OS === 'ios' ? 'iOS' : 'Android'} {Platform.Version}
             {summary.deviceModel ? ` · ${summary.deviceModel}` : ''}
           </Text>
+          {!!installationId && (
+            <Text selectable className='font-inter-regular text-muted text-[12px]'>
+              ID de instalación · {installationId}
+            </Text>
+          )}
           <View className='flex-row border-t-hairline border-border pt-3'>
             {[
               {
@@ -247,7 +255,10 @@ export default function ObservabilityScreen() {
           />
           <Text className='font-inter-regular text-muted text-[12px] leading-5 px-1'>
             El informe puede incluir títulos de canciones, términos de búsqueda y el contexto
-            técnico de las incidencias. Se guarda en este dispositivo hasta que decidas compartirlo.
+            técnico de las incidencias.{' '}
+            {diagnosticsSyncConfigured()
+              ? 'El diario completo, las incidencias y los resúmenes se envían automáticamente cuando Sori está abierta y el registro está activo. Se conservan hasta 14 días.'
+              : 'Se guarda en este dispositivo hasta que decidas compartirlo.'}
           </Text>
         </View>
 
