@@ -205,6 +205,9 @@ export async function exportDiagnostics() {
   }
   const file = new File(exportDirectory, `sori-diagnostics-${Date.now()}.json`)
   await native.exportDiagnostics(file.uri)
+  diagnostic('app', 'diagnostics_exported', {
+    bytes: file.size,
+  })
   return file.uri
 }
 

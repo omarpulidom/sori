@@ -1,9 +1,11 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import {
   type ReorderableTrackEntry as QueueEntry,
   ReorderableTrackList,
 } from '@/components/Elements/ReorderableTrackList'
+import { describeQueue, setDisplayedQueue } from '@/lib/audio/queueDiagnostics'
+import { diagnostic } from '@/lib/diagnostics'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 
 const secondaryColor = 'rgba(255, 255, 255, 0.76)'
@@ -34,6 +36,22 @@ export function PlayerQueue() {
     queue,
     shuffleOrder,
     trackIndex,
+  ])
+  useEffect(() => {
+    const state = usePlayerStore.getState()
+    if (
+      state.queue !== queue ||
+      state.trackIndex !== trackIndex ||
+      state.shuffleOrder !== shuffleOrder
+    )
+      return
+    const displayed = describeQueue(state)
+    diagnostic('queue_ui', 'upcoming_rendered', displayed)
+    return setDisplayedQueue(displayed)
+  }, [
+    queue,
+    trackIndex,
+    shuffleOrder,
   ])
   const playEntry = useCallback((entry: QueueEntry) => {
     const state = usePlayerStore.getState()

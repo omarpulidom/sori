@@ -199,6 +199,9 @@ final class SoriSabrJob: @unchecked Sendable {
   private var task: Task<Void, Never>?
   private var currentRequest: SoriSabrHTTPRequest?
   private var cancelled = false
+  private let createdAt = ProcessInfo.processInfo.systemUptime
+  private var firstSegment = true
+  private var firstBuffer = true
   private var resumed = false
   private var state = "running"
   private var finalSupply: SoriAudioSupply?
@@ -287,6 +290,15 @@ final class SoriSabrJob: @unchecked Sendable {
     if let info {
       supply = try registry.commitSegment(sessionId: sessionId, uri: uri, bytes: Int64(bytes.count),
         info: info, endTimeMs: endTimeMs, endSegment: endSegment)
+      if firstSegment {
+        firstSegment = false
+        log("first_segment", fields: ["elapsedMs": (ProcessInfo.processInfo.systemUptime - createdAt) * 1000, "segmentNumber": info.number])
+      }
+      if firstBuffer && supply.uri != nil {
+        firstBuffer = false
+        log("buffer_available", fields: ["elapsedMs": (ProcessInfo.processInfo.systemUptime - createdAt) * 1000,
+          "bufferedUntilMs": supply.bufferedUntilMs, "publishedUntilMs": supply.publishedUntilMs])
+      }
       log("segment_received", fields: ["segmentNumber": info.number, "startMs": info.startMs,
         "endMs": info.endMs, "bytes": bytes.count, "sourceId": supply.sourceId ?? "",
         "bufferedUntilMs": supply.bufferedUntilMs, "publishedUntilMs": supply.publishedUntilMs])
@@ -324,7 +336,8 @@ final class SoriSabrJob: @unchecked Sendable {
     log(terminal == "bufferReady" ? "initial_buffer_ready" : "transfer_completed", fields: [
       "sourceId": supply.sourceId ?? "", "bufferedUntilMs": supply.bufferedUntilMs,
       "publishedUntilMs": supply.publishedUntilMs, "assembled": file != nil,
-      "requests": withLock { requestCount }, "bytes": withLock { receivedBytes }
+      "requests": withLock { requestCount }, "bytes": withLock { receivedBytes },
+      "elapsedMs": (ProcessInfo.processInfo.systemUptime - createdAt) * 1000
     ])
   }
 
@@ -412,6 +425,7 @@ final class SoriSabrJob: @unchecked Sendable {
         if withLock({ cancelled }) { transaction.cancel(); throw SoriSabrFault.cancelled }
         log("http_request", fields: ["requestNumber": number, "positionMs": position, "rangeCount": ranges.count])
         let previous = supply
+        let requestPosition = position
         do {
           let response = try await transaction.execute(request)
           withLock { currentRequest = nil; receivedBytes += response.bytes }
@@ -442,6 +456,11 @@ final class SoriSabrJob: @unchecked Sendable {
             }
             backoff = max(backoff, 250)
           }
+          if consecutiveFailures > 0, supply.downloadedBytes > previous.downloadedBytes {
+            log("request_recovered", fields: ["requestNumber": number, "attempts": consecutiveFailures,
+              "resumeAtMs": requestPosition, "bytesRecovered": supply.downloadedBytes - previous.downloadedBytes,
+              "bufferedUntilMs": supply.bufferedUntilMs])
+          }
           consecutiveFailures = 0
         } catch {
           withLock { currentRequest = nil }
@@ -461,7 +480,10 @@ final class SoriSabrJob: @unchecked Sendable {
           position = supply.resumeAtMs
           backoff = max(machine.backoffMs, 500 * consecutiveFailures)
           log("request_retry", level: "warn", fields: ["requestNumber": number, "reason": fault.category,
-            "errorCode": fault.code ?? 0, "attempt": consecutiveFailures, "resumeAtMs": position])
+            "errorCode": fault.code ?? 0, "attempt": consecutiveFailures, "resumeAtMs": position,
+            "requestPositionMs": requestPosition, "downloadedBytes": supply.downloadedBytes,
+            "bufferedUntilMs": supply.bufferedUntilMs, "publishedUntilMs": supply.publishedUntilMs,
+            "confirmedRangeCount": supply.downloaded.count, "backoffMs": backoff])
         }
       }
       try checkCancellation()

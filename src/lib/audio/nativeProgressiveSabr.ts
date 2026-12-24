@@ -254,6 +254,7 @@ function createProducer(
       trackId,
       providerId: resolution.descriptor.providerId,
       itag: resolution.descriptor.format.itag,
+      ...resolution.timing,
     })
     try {
       while (true) {

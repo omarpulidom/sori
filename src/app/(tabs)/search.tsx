@@ -13,6 +13,7 @@ import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { VideoSearchToggle } from '@/components/Elements/Catalog/VideoSearchToggle'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { diagnostic } from '@/lib/diagnostics'
 import { catalogMusicItem } from '@/lib/musicData'
 import { useSearchHistory } from '@/store/searchHistory'
 
@@ -56,7 +57,13 @@ export default function SearchScreen() {
   const videoToggleActive = supportsVideoSearch && videoSearchEnabled
   const deferredVideoSearch = useDeferredValue(videoToggleActive)
 
-  function submitSearch() {
+  function submitSearch(filter = kind) {
+    if (term)
+      diagnostic('search', 'submitted', {
+        searchText: term,
+        kind: filter,
+        includeVideos: videoSearchEnabled && (filter === 'all' || filter === 'song'),
+      })
     setDebounced(term)
     Keyboard.dismiss()
   }
@@ -107,7 +114,7 @@ export default function SearchScreen() {
               value={query}
               onChangeText={setQuery}
               onFocus={() => setSearching(true)}
-              onSubmitEditing={submitSearch}
+              onSubmitEditing={() => submitSearch()}
               returnKeyType='search'
               className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
             />
@@ -159,7 +166,7 @@ export default function SearchScreen() {
                 }}
                 onPress={() => {
                   setKind(filter)
-                  submitSearch()
+                  submitSearch(filter)
                 }}
               >
                 <Text
@@ -261,9 +268,20 @@ const SearchResults = memo(function SearchResults({
   const rememberItem = useCallback(
     (item: MusicItem) => {
       Keyboard.dismiss()
-      if (item.catalogItem) rememberCatalog(item.catalogItem)
+      if (item.catalogItem) {
+        diagnostic('search', 'result_selected', {
+          searchText: debounced,
+          kind,
+          mediaTitle: item.catalogItem.title,
+          providerId: item.catalogItem.id,
+          itemType: item.catalogItem.kind,
+        })
+        rememberCatalog(item.catalogItem)
+      }
     },
     [
+      debounced,
+      kind,
       rememberCatalog,
     ],
   )

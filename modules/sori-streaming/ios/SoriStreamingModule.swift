@@ -54,12 +54,28 @@ public final class SoriStreamingModule: Module {
         self.networkMonitor = nil
         if enabled {
           let monitor = NWPathMonitor()
+          var previous: [Bool]?
+          var offlineAt: Double?
           monitor.pathUpdateHandler = { path in
-            self.diagnostics.record("system", "network_changed", fields: [
-              "connected": path.status == .satisfied,
-              "wifi": path.usesInterfaceType(.wifi), "cellular": path.usesInterfaceType(.cellular),
+            let connected = path.status == .satisfied
+            let wifi = path.usesInterfaceType(.wifi)
+            let cellular = path.usesInterfaceType(.cellular)
+            let flags = [connected, wifi, cellular, path.isExpensive, path.isConstrained]
+            guard flags != previous else { return }
+            let wasConnected = previous?.first
+            previous = flags
+            let now = ProcessInfo.processInfo.systemUptime
+            var fields: [String: Any] = [
+              "connected": connected, "wifi": wifi, "cellular": cellular,
               "expensive": path.isExpensive, "constrained": path.isConstrained
-            ])
+            ]
+            if connected, let start = offlineAt {
+              fields["offlineMs"] = (now - start) * 1000
+              offlineAt = nil
+            } else if !connected && offlineAt == nil {
+              offlineAt = now
+            }
+            self.diagnostics.record("system", "network_changed", level: wasConnected == true && !connected ? "warn" : "info", fields: fields)
           }
           monitor.start(queue: self.queue)
           self.networkMonitor = monitor
@@ -89,8 +105,8 @@ public final class SoriStreamingModule: Module {
       #endif
     }
 
-    OnAppEntersBackground { self.diagnostics.record("system", "native_background") }
-    OnAppEntersForeground { self.diagnostics.record("system", "native_foreground") }
+    OnAppEntersBackground { self.recordLifecycle("native_background") }
+    OnAppEntersForeground { self.recordLifecycle("native_foreground") }
 
     AsyncFunction("start") { (directory: String, promise: Promise) in
       self.queue.async {
@@ -304,6 +320,16 @@ public final class SoriStreamingModule: Module {
         self.resolveWaiters(.failure(StreamingError.serverUnavailable))
       }
     }
+  }
+
+  private func recordLifecycle(_ event: String) {
+    guard diagnostics.isEnabled else { return }
+    var fields: [String: Any] = ["lowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled]
+    if let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+       let capacity = try? root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity {
+      fields["freeDiskBytes"] = capacity
+    }
+    diagnostics.record("system", event, fields: fields)
   }
 
   private enum StreamingError: Error { case invalidPath, serverUnavailable }

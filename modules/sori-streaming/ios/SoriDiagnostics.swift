@@ -11,6 +11,7 @@ public final class SoriDiagnostics {
   private let retentionMs: Double = 7 * 24 * 60 * 60 * 1000
   private var directory: URL?
   private var current: URL?
+  private var writer: FileHandle?
   private var currentSize = 0
   private var currentDay = 0
   private var sessionId = ""
@@ -32,8 +33,10 @@ public final class SoriDiagnostics {
     stateLock.lock()
     accepting = false
     stateLock.unlock()
+    var previous: [String: Any]?
     try queue.sync {
       self.enabled = false
+      closeWriter()
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       #if os(iOS)
       try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: directory.path)
@@ -44,6 +47,7 @@ public final class SoriDiagnostics {
       try? localDirectory.setResourceValues(values)
       self.directory = directory
       if self.sessionId != sessionId {
+        if enabled { previous = previousSessionContext(excluding: sessionId) }
         self.sessionId = sessionId
         sequence = 0
         current = nil
@@ -55,6 +59,7 @@ public final class SoriDiagnostics {
     stateLock.lock()
     accepting = enabled
     stateLock.unlock()
+    if let previous { record("system", "previous_session_context", fields: previous) }
   }
 
   public func record(_ component: String, _ event: String, level: String = "info", fields: [String: Any] = [:]) {
@@ -101,7 +106,7 @@ public final class SoriDiagnostics {
       let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
       let size = values?.fileSize ?? 0
       if let date = values?.contentModificationDate, date.timeIntervalSince1970 * 1000 < cutoff {
-        if file == current { current = nil; currentSize = 0 }
+        if file == current { closeWriter(); current = nil; currentSize = 0 }
         do {
           try FileManager.default.removeItem(at: file)
           continue
@@ -119,10 +124,46 @@ public final class SoriDiagnostics {
     return total + reserve <= totalLimit
   }
 
+  private func closeWriter() {
+    try? writer?.close()
+    writer = nil
+  }
+
+  private func previousSessionContext(excluding sessionId: String) -> [String: Any]? {
+    var result: [String: Any] = [:]
+    for file in journalFiles().suffix(2).reversed() {
+      guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+      for line in text.split(separator: "\n").reversed() {
+        guard let event = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+              let session = event["sessionId"] as? String, session != sessionId else { continue }
+        if result.isEmpty {
+          result = [
+            "previousSessionId": session, "lastEvent": event["event"] ?? "",
+            "lastTimestampMs": event["timestampMs"] ?? 0
+          ]
+        }
+        guard result["previousSessionId"] as? String == session else { continue }
+        if result["lastPlayback"] == nil, (event["component"] as? String) == "queue_native",
+           let fields = event["fields"] as? [String: Any], fields["state"] != nil {
+          let keys: Set<String> = ["state", "intent", "positionMs", "occurrenceId", "generation", "sourceType", "reason"]
+          result["lastPlayback"] = fields.filter { keys.contains($0.key) }
+        }
+        if result["lastLifecycleEvent"] == nil,
+           let name = event["event"] as? String, ["native_foreground", "native_background", "state_changed"].contains(name) {
+          result["lastLifecycleEvent"] = name
+          result["lastAppState"] = (event["fields"] as? [String: Any])?["state"]
+        }
+        if result["lastPlayback"] != nil && result["lastLifecycleEvent"] != nil { return result }
+      }
+    }
+    return result.isEmpty ? nil : result
+  }
+
   private func append(_ data: Data, timestamp: Double) {
     guard let directory else { return }
     let day = Int(timestamp / 86_400_000)
     if current == nil || currentSize + data.count > chunkLimit || currentDay != day {
+      closeWriter()
       current = nil
       guard prune(reserve: chunkLimit) else { return }
       current = directory.appendingPathComponent("journal-\(Int64(timestamp))-\(UUID().uuidString).jsonl")
@@ -138,12 +179,15 @@ public final class SoriDiagnostics {
         guard FileManager.default.createFile(atPath: file.path, contents: nil) else { return }
         #endif
       }
-      let handle = try FileHandle(forWritingTo: file)
-      defer { try? handle.close() }
-      try handle.seekToEnd()
-      try handle.write(contentsOf: data)
+      if writer == nil {
+        let handle = try FileHandle(forWritingTo: file)
+        writer = handle
+        try handle.seekToEnd()
+      }
+      try writer?.write(contentsOf: data)
       currentSize += data.count
     } catch {
+      closeWriter()
       current = nil
     }
   }
@@ -182,17 +226,79 @@ public final class SoriDiagnostics {
   func export(to file: URL) throws {
     try queue.sync {
       prune(reserve: 0)
+      let records = events()
       let report: [String: Any] = [
-        "schemaVersion": 1, "generatedAtMs": Date().timeIntervalSince1970 * 1000,
-        "retentionDays": 7, "maxBytes": totalLimit, "events": events()
+        "schemaVersion": 2, "generatedAtMs": Date().timeIntervalSince1970 * 1000,
+        "retentionDays": 7, "maxBytes": totalLimit, "events": records,
+        "eventCount": records.count,
+        "journalBytes": journalFiles().reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) },
+        "droppedEventsInWindow": records.reduce(0) { $0 + ($1["droppedBefore"] as? Int ?? 0) },
+        "incidents": Self.incidents(in: records)
       ]
       let data = try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys])
       try data.write(to: file, options: .atomic)
     }
   }
 
+  // Windows reference the exported event stream. Repeated commands keep their
+  // individual events without duplicating the surrounding playback timeline.
+  static func incidents(in records: [[String: Any]]) -> [[String: Any]] {
+    var groups: [[String: Any]] = []
+    var latest: [String: Int] = [:]
+    let window: Double = 30_000
+    func commandKey(_ event: [String: Any], _ fields: [String: Any], _ sequenceKey: String) -> String? {
+      guard let session = event["sessionId"] as? String, let player = fields["playerId"] as? String,
+            let revision = fields["revision"] as? Int, let command = fields[sequenceKey] as? Int else { return nil }
+      return "\(session)|\(player)|\(revision)|\(command)"
+    }
+    let disagreements = Set(records.compactMap { event -> String? in
+      guard event["event"] as? String == "next_disagreement", let fields = event["fields"] as? [String: Any] else { return nil }
+      return commandKey(event, fields, "commandSequence")
+    })
+    let commands = Set(records.compactMap { event -> String? in
+      guard event["component"] as? String == "queue_native", event["event"] as? String == "command",
+            let fields = event["fields"] as? [String: Any] else { return nil }
+      return commandKey(event, fields, "commandSequence")
+    })
+    for event in records {
+      guard let session = event["sessionId"] as? String, let component = event["component"] as? String,
+            let name = event["event"] as? String, let timestamp = event["timestampMs"] as? Double,
+            let sequence = event["sequence"] as? Int else { continue }
+      let fields = event["fields"] as? [String: Any] ?? [:]
+      let nextRejected = component == "queue_native" && name == "command" &&
+        fields["command"] as? String == "next" && ["no_destination", "current_missing"].contains(fields["result"] as? String ?? "")
+      if name == "next_disagreement", let key = commandKey(event, fields, "commandSequence"), commands.contains(key) {
+        continue
+      }
+      let disagreed = nextRejected && commandKey(event, fields, "commandSequence").map { disagreements.contains($0) } == true
+      let warning = ["warn", "error"].contains(event["level"] as? String ?? "")
+      guard nextRejected || warning || name == "problem_marked" else { continue }
+      let kind = nextRejected ? "next_unavailable" : name
+      let key = [session, component, kind, fields["fromOccurrenceId"] as? String ?? fields["occurrenceId"] as? String ?? fields["transferId"] as? String ?? "",
+                 (fields["revision"] as? Int).map(String.init) ?? "", fields["result"] as? String ?? fields["reason"] as? String ?? fields["operation"] as? String ?? ""].joined(separator: "|")
+      if let index = latest[key], let last = groups[index]["lastTimestampMs"] as? Double, timestamp - last <= window {
+        groups[index]["attempts"] = (groups[index]["attempts"] as? Int ?? 1) + 1
+        groups[index]["lastTimestampMs"] = timestamp
+        groups[index]["lastSequence"] = sequence
+        groups[index]["windowEndMs"] = timestamp + 15_000
+        if disagreed { groups[index]["queueDisagreement"] = true }
+      } else {
+        latest[key] = groups.count
+        groups.append([
+          "sessionId": session, "component": component, "kind": kind, "attempts": 1,
+          "queueDisagreement": disagreed,
+          "firstTimestampMs": timestamp, "lastTimestampMs": timestamp,
+          "firstSequence": sequence, "lastSequence": sequence,
+          "windowStartMs": max(0, timestamp - window), "windowEndMs": timestamp + 15_000
+        ])
+      }
+    }
+    return Array(groups.filter { ($0["kind"] as? String != "next_unavailable") || ($0["attempts"] as? Int ?? 0) >= 2 || $0["queueDisagreement"] as? Bool == true }.suffix(100))
+  }
+
   func clear() throws {
     try queue.sync {
+      closeWriter()
       current = nil
       currentSize = 0
       for file in journalFiles() { try FileManager.default.removeItem(at: file) }

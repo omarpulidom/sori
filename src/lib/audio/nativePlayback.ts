@@ -16,6 +16,7 @@ import { acquireDownloadedAudio, useTrackDownloads } from '@/store/trackDownload
 import type { FileSource, Source } from './playback'
 import type { ProgressiveSource } from './progressiveSabr'
 import { verifyProgressiveTransport } from './progressiveSabr'
+import { describeQueue, getDisplayedQueue } from './queueDiagnostics'
 import { initializePlaybackCache } from './sabrAudio'
 
 type State = ReturnType<typeof usePlayerStore.getState>
@@ -46,6 +47,15 @@ type Snapshot = {
   retainedSourceIds: string[]
   preparedOccurrenceIds: string[]
   order?: string[]
+  navigation?: {
+    sequence: number
+    revision: number
+    fromOccurrenceId: string
+    result: string
+    command: string
+    origin: string
+    nextOccurrenceId?: string
+  }
   starts: {
     generation: number
     occurrenceId: string
@@ -222,6 +232,7 @@ export function startNativePlayback(options: Options) {
   let revision = 0
   let sequence = -1
   let projectedGeneration = -1
+  let lastNavigation = 0
   let acknowledgedGeneration = -1
   let snapshot: Snapshot | undefined
   let selected:
@@ -413,6 +424,43 @@ export function startNativePlayback(options: Options) {
     const previous = snapshot
     snapshot = next
     let state = usePlayerStore.getState()
+    const navigation = next.navigation
+    if (navigation && navigation.sequence > lastNavigation) {
+      lastNavigation = navigation.sequence
+      if (
+        navigation.command === 'next' &&
+        navigation.revision === revision &&
+        [
+          'no_destination',
+          'current_missing',
+        ].includes(navigation.result)
+      ) {
+        const queue = describeQueue(state)
+        const displayed = getDisplayedQueue()
+        const visiblePending = !!displayed?.nextOccurrenceId
+        if (
+          visiblePending ||
+          (queue.occurrenceId === navigation.fromOccurrenceId && queue.nextOccurrenceId)
+        ) {
+          diagnostic(
+            'queue',
+            'next_disagreement',
+            {
+              ...(visiblePending ? displayed : queue),
+              snapshotOrigin: visiblePending ? 'displayed' : 'store',
+              fromOccurrenceId: navigation.fromOccurrenceId,
+              playerId: native.id,
+              revision,
+              generation: next.generation,
+              result: navigation.result,
+              commandSequence: navigation.sequence,
+              origin: navigation.origin,
+            },
+            'warn',
+          )
+        }
+      }
+    }
     let index = state.queueOccurrenceIds.indexOf(next.occurrenceId)
     const changed = next.generation !== projectedGeneration
     if (changed || next.request !== previous?.request || next.sourceId !== previous?.sourceId)
@@ -570,6 +618,12 @@ export function startNativePlayback(options: Options) {
         artworkUrl: artwork ? (getCachedArtwork(artwork) ?? artwork) : undefined,
       }
     })
+    diagnostic('queue', 'queue_submitted', {
+      ...describeQueue(state),
+      playerId: native.id,
+      revision: nextRevision,
+      select,
+    })
     const json = JSON.stringify({
       revision: nextRevision,
       entries,
@@ -597,13 +651,26 @@ export function startNativePlayback(options: Options) {
     }).catch(() => undefined)
   }
 
-  function command(command: string, occurrenceId?: string, positionMs?: number) {
+  let commandSequence = 0
+  function command(command: string, occurrenceId?: string, positionMs?: number, origin = 'app') {
+    const commandId = ++commandSequence
+    diagnostic('queue', 'command_requested', {
+      ...describeQueue(usePlayerStore.getState()),
+      playerId: native.id,
+      revision,
+      command,
+      commandId,
+      origin,
+      targetMs: positionMs,
+    })
     void enqueue(async () => {
       if (stopped) return
       consume(
         await native.soriQueueCommand(
           JSON.stringify({
             command,
+            commandId,
+            origin,
             occurrenceId,
             positionMs,
           }),

@@ -110,8 +110,8 @@ export const MiniPlayer = memo(function MiniPlayer({
   const commitTrackSwipe = useCallback((id: string, generation: number, direction: number) => {
     const state = usePlayerStore.getState()
     if (state.playbackId !== generation || state.queue[state.trackIndex]?.id !== id) return
-    if (direction < 0) state.next()
-    else state.previous()
+    if (direction < 0) state.next('mini_player_gesture')
+    else state.previous('mini_player_gesture')
   }, [])
 
   const scrubGesture = usePanGesture({
@@ -297,7 +297,7 @@ export const MiniPlayer = memo(function MiniPlayer({
               accessibilityRole='button'
               accessibilityLabel='Siguiente'
               requireToFail={scrubGesture}
-              onPress={next}
+              onPress={() => next('mini_player')}
               style={styles.control}
             >
               <Ionicons name='play-skip-forward' color={Colors.onPrimary} size={23} />

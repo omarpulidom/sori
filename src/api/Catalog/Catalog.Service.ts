@@ -150,6 +150,20 @@ function responsiveMusicVideoType(node: YTNodes.MusicResponsiveListItem) {
   )
 }
 
+function catalogDiagnosticOperation(resource: URL) {
+  const { pathname } = resource
+  const api = /^\/youtubei\/v\d+\/([a-z_]{1,48})\/?$/.exec(pathname)
+  if (api) return api[1]
+  if (pathname.startsWith('/s/player/')) return 'player_script'
+  if (pathname === '/sw.js' || pathname === '/sw.js_data') return 'session_bootstrap'
+  if (pathname === '/iframe_api') return 'player_discovery'
+  if (pathname === '/v1/config') return 'config'
+  if (pathname === '/') return 'homepage'
+  if (pathname === '/watch') return 'watch'
+  if (pathname === '/generate_204') return 'connectivity_probe'
+  return 'unclassified_path'
+}
+
 const catalogFetch: typeof fetch = async (input, init) => {
   const controller = new AbortController()
   const upstream = init?.signal ?? (input instanceof Request ? input.signal : undefined)
@@ -158,16 +172,9 @@ const catalogFetch: typeof fetch = async (input, init) => {
   upstream?.addEventListener('abort', abort, {
     once: true,
   })
-  const path = new URL(input instanceof Request ? input.url : String(input)).pathname
-  const operation =
-    [
-      'search',
-      'browse',
-      'player',
-      'next',
-      'get_transcript',
-      'visitor_id',
-    ].find((name) => path.endsWith(`/${name}`)) ?? 'other'
+  const resource = new URL(input instanceof Request ? input.url : String(input))
+  const operation = catalogDiagnosticOperation(resource)
+  const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
   let timedOut = false
   const timeout = setTimeout(() => {
     timedOut = true
@@ -185,6 +192,7 @@ const catalogFetch: typeof fetch = async (input, init) => {
       {
         status: response.status,
         operation,
+        method,
         elapsedMs: Date.now() - started,
       },
       response.ok ? 'info' : 'warn',
@@ -198,6 +206,7 @@ const catalogFetch: typeof fetch = async (input, init) => {
         error,
         {
           operation,
+          method,
           timedOut,
           elapsedMs: Date.now() - started,
         },
@@ -1669,7 +1678,9 @@ export class CatalogService {
     metadata?: CatalogItem,
   ) {
     signal.throwIfAborted()
+    const resolutionStarted = Date.now()
     const catalog = await getSession(true)
+    const sessionReady = Date.now()
     signal.throwIfAborted()
     let selected = metadata
       ? await preferredSabrTrack(catalog, trackId, metadata, signal)
@@ -1724,7 +1735,9 @@ export class CatalogService {
     })
     if (!selectedFormat) throw new Error('No se pudo seleccionar el formato SABR')
     const uri = CatalogMediaUriSchema.parse(await catalog.session.player.decipher(streamingUrl))
+    const accreditationStarted = Date.now()
     const mintedToken = await mintPoToken?.(providerId, signal)
+    const accreditedAt = Date.now()
     const poToken = mintedToken
       ? btoa(String.fromCharCode(...mintedToken))
       : catalog.session.po_token
@@ -1757,6 +1770,12 @@ export class CatalogService {
     const expiry = Number(new URL(uri).searchParams.get('expire'))
     return {
       descriptor,
+      timing: {
+        sessionMs: sessionReady - resolutionStarted,
+        catalogAndDecipherMs: accreditationStarted - sessionReady,
+        accreditationMs: accreditedAt - accreditationStarted,
+        resolutionMs: accreditedAt - resolutionStarted,
+      },
       urlExpiresAt: expiry > 0 ? expiry * 1000 : undefined,
       attestationExpiresAt: attestationExpiresAt(mintedToken),
       selectedFormat,
@@ -1800,6 +1819,7 @@ export class CatalogService {
           providerId: value.descriptor.providerId,
           purpose,
           generation,
+          ...value.timing,
           urlValidityMs: value.urlExpiresAt ? value.urlExpiresAt - Date.now() : undefined,
           attestationValidityMs: value.attestationExpiresAt
             ? value.attestationExpiresAt - Date.now()

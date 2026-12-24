@@ -103,6 +103,7 @@ type Active = {
   seekRevision: number
   commanded?: boolean
   commandTime: number
+  startupAt?: number
   timeout?: ReturnType<typeof setTimeout>
   statusPoll?: ReturnType<typeof setInterval>
   prefetchPrepared?: boolean
@@ -314,6 +315,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     diagnostic('playback', 'session_released', {
       playbackId: previous.id,
       playerId: previous.player?.id,
+      positionMs: previous.lastPositionMs,
+      intent: previous.commanded,
     })
     clearTimeout(previous.timeout)
     clearInterval(previous.statusPoll)
@@ -458,6 +461,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     })
     session.commanded = playRequested
     session.commandTime = Date.now()
+    if (!playRequested) session.startupAt = undefined
+    else if (session.progressStartMs === undefined) session.startupAt ??= session.commandTime
     session.lastProgressAt = Date.now()
     session.progressStartMs = undefined
     try {
@@ -830,6 +835,21 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       (session.lastPositionMs === undefined || positionMs > session.lastPositionMs)
     ) {
       session.lastProgressAt = Date.now()
+      if (session.startupAt !== undefined) {
+        const elapsedMs = session.lastProgressAt - session.startupAt
+        session.startupAt = undefined
+        diagnostic(
+          'playback',
+          elapsedMs >= 5000 ? 'startup_slow' : 'started',
+          {
+            playbackId: session.id,
+            playerId: session.player.id,
+            elapsedMs,
+            positionMs,
+          },
+          elapsedMs >= 5000 ? 'warn' : 'info',
+        )
+      }
       session.progressStartMs ??= positionMs
       if (positionMs - session.progressStartMs >= 10000) retryAttempts = 0
     }
@@ -1140,6 +1160,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         seeking: false,
         seekRevision: -1,
         commandTime: 0,
+        startupAt: state.playRequested ? Date.now() : undefined,
         lastProgressAt: Date.now(),
       }
       active = session

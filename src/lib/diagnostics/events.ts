@@ -12,12 +12,13 @@ export type DiagnosticEvent = {
   fields: DiagnosticFields
 }
 
-// Only deliberately selected fields are accepted. Provider credentials, search
-// text, file URLs and arbitrary error messages must never reach the journal.
+// Media titles and catalog search text are explicit local diagnostic fields.
+// Provider credentials, file paths and arbitrary error messages stay out.
 export function sanitizeDiagnosticFields(fields: DiagnosticFields) {
   const result: Record<string, DiagnosticValue> = {}
   for (const [key, value] of Object.entries(fields)) {
     if (
+      !/^(?:mediaTitle[1-3]?|searchText)$/.test(key) &&
       /token|cookie|password|authorization|header|\burl\b|\buri\b|query|title|artist|script|signature/i.test(
         key,
       )

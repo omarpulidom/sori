@@ -585,7 +585,7 @@ function PlayerSheetContent({
             ]}
             accessibilityRole='button'
             accessibilityLabel='Anterior'
-            onPress={previous}
+            onPress={() => previous('player_sheet')}
           >
             <Ionicons name='play-back' size={36} color={controlColor} />
           </TouchableOpacity>
@@ -607,7 +607,7 @@ function PlayerSheetContent({
             ]}
             accessibilityRole='button'
             accessibilityLabel='Siguiente'
-            onPress={next}
+            onPress={() => next('player_sheet')}
           >
             <Ionicons name='play-forward' size={36} color={controlColor} />
           </TouchableOpacity>

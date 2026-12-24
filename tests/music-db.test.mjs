@@ -1285,6 +1285,16 @@ test('playback retries recover at the last position and stop after a bounded num
 
 test('native playback projects autonomous transitions, preserves duplicate occurrences and queues cached sources', async () => {
   const { repository } = connect()
+  const queueObservations = []
+  mock.module('../src/lib/diagnostics', () => ({
+    diagnostic: (component, event, fields) =>
+      queueObservations.push({
+        component,
+        event,
+        fields,
+      }),
+    diagnosticFailure: () => undefined,
+  }))
   mock.module('../src/lib/musicDb/database', () => ({
     getMusicRepository: () => repository,
   }))
@@ -1560,6 +1570,8 @@ test('native playback projects autonomous transitions, preserves duplicate occur
     await waitFor(() => usePlayerStore.getState().positionMs === 50000)
     expect(commands.at(-1)).toEqual({
       command: 'seek',
+      commandId: 1,
+      origin: 'app',
       occurrenceId: ids[2],
       positionMs: 50000,
     })
@@ -1665,6 +1677,38 @@ test('native playback projects autonomous transitions, preserves duplicate occur
       track,
     ])
     await waitFor(() => progressiveSignal.aborted && progressiveDisposals === 1)
+
+    // Reconcile a native rejection while the visible queue shows a successor.
+    const { describeQueue, setDisplayedQueue } = await import('../src/lib/audio/queueDiagnostics')
+    usePlayerStore.getState().playQueue([
+      track,
+      track,
+    ])
+    await waitFor(() => sources.size === 2 && usePlayerStore.getState().isPlaying)
+    const visible = describeQueue(usePlayerStore.getState())
+    const clearDisplayed = setDisplayedQueue(visible)
+    try {
+      nativeState.navigation = {
+        sequence: 1,
+        revision: nativeState.revision,
+        fromOccurrenceId: nativeState.occurrenceId,
+        command: 'next',
+        origin: 'media_controls',
+        result: 'no_destination',
+      }
+      publish()
+      publish()
+      const incidents = queueObservations.filter(({ event }) => event === 'next_disagreement')
+      expect(incidents).toHaveLength(1)
+      expect(incidents[0].fields).toMatchObject({
+        snapshotOrigin: 'displayed',
+        pendingCount: 1,
+        nextOccurrenceId: visible.nextOccurrenceId,
+        commandSequence: 1,
+      })
+    } finally {
+      clearDisplayed()
+    }
   } finally {
     AppState.currentState = 'active'
     stop?.()

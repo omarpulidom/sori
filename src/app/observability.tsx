@@ -246,8 +246,8 @@ export default function ObservabilityScreen() {
             }
           />
           <Text className='font-inter-regular text-muted text-[12px] leading-5 px-1'>
-            El informe incluye identificadores de las canciones reproducidas, estados técnicos y
-            eventos recientes. Puedes compartirlo con quien te ayuda a investigar un problema.
+            El informe puede incluir títulos de canciones, términos de búsqueda y el contexto
+            técnico de las incidencias. Se guarda en este dispositivo hasta que decidas compartirlo.
           </Text>
         </View>
 

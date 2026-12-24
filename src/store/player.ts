@@ -41,9 +41,9 @@ type PlayerState = {
   repeatMode: 'off' | 'all' | 'one'
   recentlyPlayed: RecentMusicEntry[]
   togglePlaying: () => void
-  next: () => void
-  previous: () => void
-  previousOrRestart: () => void
+  next: (origin?: TransportOrigin) => void
+  previous: (origin?: TransportOrigin) => void
+  previousOrRestart: (origin?: TransportOrigin) => void
   seek: (trackId: string, positionMs: number, playbackId?: number) => void
   playQueue: (tracks: PlayerTrack[], index?: number, recentEntry?: RecentMusicEntry) => void
   playQueueTrack: (index: number, recentEntry?: RecentMusicEntry) => void
@@ -59,9 +59,15 @@ type PlayerState = {
 }
 
 type QueueState = Pick<PlayerState, 'queue' | 'trackIndex' | 'shuffleOrder'>
+type TransportOrigin = 'player_sheet' | 'mini_player' | 'mini_player_gesture'
 type QueueCommand = 'toggle' | 'next' | 'previous' | 'previousOrRestart' | 'seek'
 let commandSink:
-  | ((command: QueueCommand, occurrenceId?: string, positionMs?: number) => void)
+  | ((
+      command: QueueCommand,
+      occurrenceId?: string,
+      positionMs?: number,
+      origin?: TransportOrigin,
+    ) => void)
   | undefined
 let occurrenceSequence = 0
 const occurrencePrefix = Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -283,10 +289,12 @@ export const usePlayerStore = create<PlayerState>()(
             }
           })
         },
-        next: () => (commandSink ? commandSink('next') : moveTrack(1)),
-        previous: () => (commandSink ? commandSink('previous') : moveTrack(-1)),
-        previousOrRestart: () => {
-          if (commandSink) return commandSink('previousOrRestart')
+        next: (origin) =>
+          commandSink ? commandSink('next', undefined, undefined, origin) : moveTrack(1),
+        previous: (origin) =>
+          commandSink ? commandSink('previous', undefined, undefined, origin) : moveTrack(-1),
+        previousOrRestart: (origin) => {
+          if (commandSink) return commandSink('previousOrRestart', undefined, undefined, origin)
           const state = get()
           const track = state.queue[state.trackIndex]
           if (!track) return
