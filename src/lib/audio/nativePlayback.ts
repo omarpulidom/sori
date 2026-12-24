@@ -462,6 +462,31 @@ export function startNativePlayback(options: Options) {
       }
     }
     let index = state.queueOccurrenceIds.indexOf(next.occurrenceId)
+    if (
+      index >= 0 &&
+      next.state === 'ended' &&
+      next.reason === 'queue_end' &&
+      (previous?.state !== 'ended' || previous.generation !== next.generation)
+    ) {
+      const queue = describeQueue({
+        ...state,
+        trackIndex: index,
+      })
+      if (queue.nextOccurrenceId) {
+        diagnostic(
+          'queue',
+          'transition_next_disagreement',
+          {
+            ...queue,
+            fromOccurrenceId: next.occurrenceId,
+            playerId: native.id,
+            revision,
+            generation: next.generation,
+          },
+          'warn',
+        )
+      }
+    }
     const changed = next.generation !== projectedGeneration
     if (changed || next.request !== previous?.request || next.sourceId !== previous?.sourceId)
       scanNeeded = true
@@ -531,7 +556,7 @@ export function startNativePlayback(options: Options) {
           positionMs: Math.round(next.positionMs),
           durationMs: Math.round(next.durationMs),
           isPlaying: next.playing,
-          playRequested: next.intent,
+          playRequested: next.intent && !next.interrupted,
           recentEntry: changed && !explicit ? undefined : state.recentEntry,
         }
         if (

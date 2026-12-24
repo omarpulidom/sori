@@ -270,24 +270,48 @@ index 0d63c9b..04ad241 100644
      audioSampleUpdate(data: AudioSample): void;
  };
 diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
+index 6d26c72..b549a3c 100644
 --- a/ios/AudioModule.swift
 +++ b/ios/AudioModule.swift
-@@ -1,3 +1,4 @@
+@@ -1,4 +1,6 @@
 +import SoriStreaming
  import ExpoModulesCore
++import Darwin
  import os
-
-@@ -225,6 +226,7 @@
+ 
+ public class AudioModule: Module {
+@@ -6,6 +8,7 @@ public class AudioModule: Module {
+ 
+   private let sessionQueue = DispatchQueue(label: "expo.modules.audio.session", qos: .userInitiated)
+   private var sessionIsActive = false
++  private var needsMediaSessionConfiguration = false
+   private var audioSessionActivityKeepers = Set<String>()
+   private let audioEnabled = OSAllocatedUnfairLock(initialState: true)
+ 
+@@ -14,6 +17,12 @@ public class AudioModule: Module {
+   private var shouldPlayInBackground = false
+   private var interruptionMode: InterruptionMode = .mixWithOthers
+   private var interruptedPlayers = Set<String>()
++  private var interruptionSequence = 0
++  private var mediaResetSequence = 0
++  #if os(iOS)
++  private var deactivationContextKey: String?
++  private var resumptionContextKey: String?
++  #endif
+   private var playerVolumes = [String: Float]()
+   private var allowsRecording = false
+   private var allowsBackgroundRecording = false
+@@ -225,6 +234,7 @@ public class AudioModule: Module {
        }
-
+ 
        Function("play") { player in
 +        player.soriWantsPlayback = true
          guard self.canStartPlayback() else {
            return
          }
-@@ -260,11 +262,19 @@
+@@ -260,12 +270,20 @@ public class AudioModule: Module {
        }
-
+ 
        Function("pause") { player in
 -        player.ref.pause()
 +        player.pause()
@@ -295,7 +319,7 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
            self.deactivateSession()
          }
        }
-+
+ 
 +      Function("configureSoriSource") { (player: AudioPlayer, offsetMs: Double, durationMs: Double) in
 +        player.configureSoriSource(offsetMs: offsetMs, durationMs: durationMs)
 +      }
@@ -303,17 +327,19 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
 +      AsyncFunction("detachSource") { (player: AudioPlayer) in
 +        player.detachSoriSource()
 +      }.runOnQueue(.main)
-
++
        Function("remove") { player in
          self.registry.remove(player)
-@@ -316,6 +326,82 @@
-         self.registry.add(playlist)
+         self.unregisterAudioSessionActivityKeeper(player.id)
+@@ -317,6 +335,84 @@ public class AudioModule: Module {
          return playlist
        }
-+
+ 
 +      AsyncFunction("soriEnable") { (playlist: AudioPlaylist) -> String in
 +        let playlistId = playlist.id
-+        playlist.enableSoriQueue { [weak self] in self?.activateSoriQueue(id: playlistId) }
++        playlist.enableSoriQueue { [weak self] completion in
++          self?.activateSoriQueue(id: playlistId, completion: completion)
++        }
 +        playlist.soriOnRelease = { [weak self] in self?.unregisterAudioSessionActivityKeeper(playlistId) }
 +        return playlist.soriQueue?.snapshot() ?? "{}"
 +      }.runOnQueue(.main)
@@ -386,28 +412,137 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
 +        }
 +        self.registry.remove(playlist)
 +      }.runOnQueue(.main)
-
++
        Property("id") { playlist in
          playlist.id
-@@ -651,6 +737,12 @@
+       }
+@@ -620,12 +716,22 @@ public class AudioModule: Module {
+ 
+   private func setupInterruptionHandling() {
+     let session = AVAudioSession.sharedInstance()
+-    NotificationCenter.default.addObserver(
+-      self,
+-      selector: #selector(handleAudioSessionInterruption(_:)),
+-      name: AVAudioSession.interruptionNotification,
+-      object: session
+-    )
++    #if os(iOS)
++    let observesLifecycle = observeAudioSessionLifecycle(session)
++    #else
++    let observesLifecycle = false
++    #endif
++    SoriDiagnostics.shared.record("audio_native", "interruption_observer", fields: [
++      "origin": observesLifecycle ? "system_lifecycle" : "legacy_interruption"
++    ])
++    if !observesLifecycle {
++      NotificationCenter.default.addObserver(
++        self,
++        selector: #selector(handleAudioSessionInterruption(_:)),
++        name: AVAudioSession.interruptionNotification,
++        object: session
++      )
++    }
+ 
+     NotificationCenter.default.addObserver(
+       self,
+@@ -644,6 +750,57 @@ public class AudioModule: Module {
+     #endif
+   }
+ 
++  #if os(iOS)
++  private func observeAudioSessionLifecycle(_ session: AVAudioSession) -> Bool {
++    guard #available(iOS 27.0, *),
++          let image = dlopen("/System/Library/Frameworks/AVFAudio.framework/AVFAudio", RTLD_LAZY | RTLD_LOCAL) else { return false }
++    defer { dlclose(image) }
++
++    // Resolve Apple's public NSString constants from the running OS so the iOS 26 SDK can still build this client.
++    func constant(_ name: String) -> String? {
++      guard let symbol = dlsym(image, name),
++            let value = symbol.load(as: UnsafeRawPointer?.self) else { return nil }
++      return Unmanaged<NSString>.fromOpaque(value).takeUnretainedValue() as String
++    }
++    guard let inactive = constant("AVAudioSessionDidBecomeInactiveNotification"),
++          let deactivationKey = constant("AVAudioSessionDeactivationContextKey"),
++          let recommendation = constant("AVAudioSessionResumptionRecommendationNotification"),
++          let recommendationKey = constant("AVAudioSessionResumptionContextKey") else { return false }
++    deactivationContextKey = deactivationKey
++    resumptionContextKey = recommendationKey
++    NotificationCenter.default.addObserver(self, selector: #selector(handleAudioSessionDeactivation(_:)),
++      name: Notification.Name(inactive), object: session)
++    NotificationCenter.default.addObserver(self, selector: #selector(handleAudioSessionRecommendation(_:)),
++      name: Notification.Name(recommendation), object: session)
++    return true
++  }
++
++  @objc private func handleAudioSessionDeactivation(_ notification: Notification) {
++    guard let key = deactivationContextKey, let context = notification.userInfo?[key] as? NSObject,
++          context.responds(to: NSSelectorFromString("source")),
++          (context.value(forKey: "source") as? NSNumber)?.intValue == 2 else { return } // .system
++    var fields: [String: Any] = ["type": 1, "origin": "system_deactivation", "reasonProvided": false]
++    if context.responds(to: NSSelectorFromString("interruptionDetails")),
++       let details = context.value(forKey: "interruptionDetails") as? NSObject,
++       details.responds(to: NSSelectorFromString("reason")),
++       let reason = details.value(forKey: "reason") as? NSNumber {
++      fields["reason"] = reason.uintValue
++      fields["reasonProvided"] = true
++    }
++    SoriDiagnostics.shared.record("audio_native", "audio_interruption", fields: fields)
++    DispatchQueue.main.async { [weak self] in self?.handleInterruptionBegan() }
++  }
++
++  @objc private func handleAudioSessionRecommendation(_ notification: Notification) {
++    guard let key = resumptionContextKey, let context = notification.userInfo?[key] as? NSObject,
++          context.responds(to: NSSelectorFromString("recommendation")),
++          let value = (context.value(forKey: "recommendation") as? NSNumber)?.intValue,
++          let recommended = SoriAudioResumptionSignal.recommendation(lifecycleValue: value) else { return }
++    SoriDiagnostics.shared.record("audio_native", "audio_resumption_recommended", fields: ["shouldResume": recommended])
++    DispatchQueue.main.async { [weak self] in self?.handleInterruptionEnded(recommended: recommended, origin: "system_recommendation") }
++  }
++  #endif
++
+   @objc private func handleAudioSessionInterruption(_ notification: Notification) {
+     guard let userInfo = notification.userInfo,
+       let interruptionTypeRaw = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
+@@ -651,16 +808,21 @@ public class AudioModule: Module {
        return
      }
-
+ 
 +    SoriDiagnostics.shared.record("audio_native", "audio_interruption", fields: [
 +      "type": interruptionTypeRaw,
 +      "reason": userInfo[AVAudioSessionInterruptionReasonKey] as? UInt ?? 0,
 +      "reasonProvided": userInfo[AVAudioSessionInterruptionReasonKey] != nil,
-+      "options": userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
++      "options": userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0,
++      "origin": "legacy_interruption"
 +    ])
      switch interruptionType {
      case .began:
-       handleInterruptionBegan()
-@@ -673,6 +765,18 @@
+-      handleInterruptionBegan()
++      DispatchQueue.main.async { [weak self] in self?.handleInterruptionBegan() }
+ 
+     case .ended:
+-      if let optionsRaw = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt {
+-        let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+-        handleInterruptionEnded(with: options)
+-      } else {
+-        handleInterruptionEnded(with: [])
++      let options = AVAudioSession.InterruptionOptions(rawValue: userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
++      DispatchQueue.main.async { [weak self] in
++        self?.handleInterruptionEnded(recommended: options.contains(.shouldResume), origin: "system_interruption_end")
+       }
+ 
+     @unknown default:
+@@ -669,10 +831,24 @@ public class AudioModule: Module {
+   }
+ 
+   private func handleInterruptionBegan() {
++    interruptionSequence += 1
++    recordSessionActive(false)
+     interruptedPlayers.removeAll()
      playerVolumes.removeAll()
-
+ 
      registry.allPlayables.forEach { playable in
 +      if let playlist = playable as? AudioPlaylist, let queue = playlist.soriQueue {
-+        DispatchQueue.main.async { queue.beginInterruption() }
++        queue.beginInterruption()
 +        return
 +      }
 +      if let player = playable as? AudioPlayer, player.soriManaged {
@@ -421,42 +556,66 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
        if playable.isPlaying {
          interruptedPlayers.insert(playable.id)
          switch interruptionMode {
-@@ -696,11 +800,26 @@
-
-   private func handleInterruptionEnded(with options: AVAudioSession.InterruptionOptions) {
+@@ -691,17 +867,49 @@ public class AudioModule: Module {
+     }
+ #endif
+ 
+-    recordSessionActive(false)
+   }
+ 
+-  private func handleInterruptionEnded(with options: AVAudioSession.InterruptionOptions) {
++  private func handleInterruptionEnded(recommended: Bool, origin: String) {
++    registry.allPlaylists.values.forEach { $0.soriQueue?.handleSystemResumption(recommended: recommended, origin: origin) }
++    let hasManagedPlayer = registry.allPlayers.values.contains { $0.soriManaged && $0.soriInterrupted }
++    guard hasManagedPlayer || !interruptedPlayers.isEmpty else { return }
++    guard recommended && !interruptedPlayers.isEmpty else {
++      finishPlayerInterruptions(activated: false)
++      return
++    }
++    let sequence = interruptionSequence
      sessionQueue.async { [weak self] in
 -      guard let self, self.audioEnabled.withLock({ $0 }), self.applySessionActive(true) else {
 -        return
--      }
++      guard let self else { return }
++      let activated = self.audioEnabled.withLock({ $0 }) && (self.sessionIsActive || self.applySessionActive(true))
++      DispatchQueue.main.async {
++        guard self.interruptionSequence == sequence else { return }
++        self.finishPlayerInterruptions(activated: activated)
+       }
 -      if options.contains(.shouldResume) {
 -        self.resumeInterruptedPlayers()
-+      guard let self else { return }
-+      let activated = self.audioEnabled.withLock({ $0 }) && self.applySessionActive(true)
-+      let recommended = options.contains(.shouldResume) && activated
-+      DispatchQueue.main.async {
-+        self.registry.allPlaylists.values.forEach { $0.soriQueue?.endInterruption(recommended: recommended) }
-+        self.registry.allPlayers.values.forEach { player in
-+          guard player.soriManaged, player.soriInterrupted else { return }
-+          player.soriInterrupted = false
-+          player.soriResumeRecommended = recommended
-+          if !recommended { player.soriWantsPlayback = false }
-+          SoriDiagnostics.shared.record("audio_native", "interruption_ended", fields: [
-+            "playerId": player.id, "shouldResume": recommended, "sessionActivated": activated, "positionMs": player.currentTime * 1000
-+          ])
-+          if recommended && player.soriWantsPlayback {
-+            player.play(at: player.currentRate > 0 ? player.currentRate : 1.0)
-+          }
-+          self.interruptedPlayers.remove(player.id)
-+          player.updateStatus(with: [:])
-+        }
-+        if recommended { self.resumeInterruptedPlayers() }
++    }
++  }
++
++  private func finishPlayerInterruptions(activated: Bool) {
++    registry.allPlayers.values.forEach { player in
++      guard player.soriManaged, player.soriInterrupted else { return }
++      player.soriInterrupted = false
++      player.soriResumeRecommended = activated
++      if !activated { player.soriWantsPlayback = false }
++      SoriDiagnostics.shared.record("audio_native", "interruption_ended", fields: [
++        "playerId": player.id, "shouldResume": activated, "sessionActivated": activated, "positionMs": player.currentTime * 1000
++      ])
++      if activated && player.soriWantsPlayback {
++        player.play(at: player.currentRate > 0 ? player.currentRate : 1.0)
++      }
++      interruptedPlayers.remove(player.id)
++      player.updateStatus(with: [:])
++    }
++    if activated { resumeInterruptedPlayers() }
++    else {
++      registry.allPlayables.forEach { playable in
++        if let originalVolume = playerVolumes[playable.id] { playable.volume = originalVolume }
        }
++      interruptedPlayers.removeAll()
++      playerVolumes.removeAll()
      }
    }
-@@ -712,6 +831,11 @@
+ 
+@@ -712,6 +920,11 @@ public class AudioModule: Module {
        return
      }
-
+ 
 +    SoriDiagnostics.shared.record("audio_native", "audio_route_changed", fields: [
 +      "reason": reasonRaw,
 +      "previousOutputs": (userInfo[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription)?.outputs.map { $0.portType.rawValue } ?? [],
@@ -465,25 +624,82 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
      switch reason {
      case .oldDeviceUnavailable:
        pauseAllPlayers()
-@@ -722,12 +846,16 @@
-
+@@ -722,42 +935,44 @@ public class AudioModule: Module {
+ 
    #if os(iOS)
    @objc private func handleMediaServicesReset(_ notification: Notification) {
+-    reconfigureAudioSession()
+-
+-    registry.allRecorders.values.forEach { recorder in
+-      recorder.handleMediaServicesReset()
+-    }
+-
+-    registry.allPlayers.values.forEach { player in
+-      if player.isPlaying {
+-        player.wasPlaying = true
+-      }
+-      player.handleMediaServicesReset()
+-    }
+-  }
+-
+-  private func reconfigureAudioSession() {
 +    SoriDiagnostics.shared.record("audio_native", "media_services_reset", level: "warn")
-     reconfigureAudioSession()
-
-     registry.allRecorders.values.forEach { recorder in
-       recorder.handleMediaServicesReset()
++    mediaResetSequence += 1
++    let reset = mediaResetSequence
+     sessionQueue.async { [weak self] in
+-      guard let self else {
+-        return
+-      }
+-      do {
+-        if let mode = self.lastConfiguredMode {
+-          try self.setAudioMode(mode: mode)
++      guard let self else { return }
++      self.sessionIsActive = false
++      self.needsMediaSessionConfiguration = true
++      guard self.confirmMediaSessionConfiguration() else { return }
++      DispatchQueue.main.async {
++        guard self.mediaResetSequence == reset else { return }
++        self.registry.allRecorders.values.forEach { $0.handleMediaServicesReset() }
++        self.registry.allPlayers.values.forEach { player in
++          player.wasPlaying = false
++          player.handleMediaServicesReset()
+         }
+-      } catch {
+-        log.warn("[expo-audio] Failed to reconfigure the audio session after a media services reset: \(error.localizedDescription)")
+-        return
+       }
+-      guard self.audioEnabled.withLock({ $0 }) else {
+-        self.sessionIsActive = false
+-        return
+-      }
+-      self.applySessionActive(true)
      }
-
-+    registry.allPlaylists.values.forEach { playlist in
-+      if let queue = playlist.soriQueue { DispatchQueue.main.async { queue.mediaReset() } }
++    registry.allPlaylists.values.forEach { $0.soriQueue?.prepareForMediaReset() }
+   }
+   #endif
+ 
++  // Runs on sessionQueue. A failed configuration remains pending for the next explicit play.
++  private func confirmMediaSessionConfiguration() -> Bool {
++    guard needsMediaSessionConfiguration else { return true }
++    do {
++      if let mode = lastConfiguredMode { try setAudioMode(mode: mode) }
++      needsMediaSessionConfiguration = false
++      SoriDiagnostics.shared.record("audio_native", "media_reset_session_configured")
++      return true
++    } catch {
++      let systemError = error as NSError
++      SoriDiagnostics.shared.record("audio_native", "media_reset_configuration_failed", level: "warn", fields: [
++        "errorDomain": systemError.domain, "errorCode": systemError.code
++      ])
++      return false
 +    }
-     registry.allPlayers.values.forEach { player in
-       if player.isPlaying {
-         player.wasPlaying = true
-@@ -784,7 +912,13 @@
-
++  }
++
+   private func resumeInterruptedPlayers() {
+     registry.allPlayables.forEach { playable in
+       if interruptedPlayers.contains(playable.id) {
+@@ -784,7 +999,13 @@ public class AudioModule: Module {
+ 
    private func pauseAllPlayers() {
      registry.allPlayables.forEach { playable in
 -      if playable.isPlaying {
@@ -497,23 +713,44 @@ diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
          playable.wasPlaying = true
          playable.pause()
        }
-@@ -927,6 +1061,16 @@
-         return
-       }
-       self.applySessionActive(true)
+@@ -930,6 +1151,20 @@ public class AudioModule: Module {
+     }
+   }
+ 
++  private func activateSoriQueue(id: String, completion: ((Bool) -> Void)?) {
++    sessionQueue.async { [weak self] in
++      var activated = false
++      if let self, self.audioEnabled.withLock({ $0 }) {
++        let registered = self.registerAudioSessionActivityKeeper(id)
++        // A manual retry must confirm activation even if the cached state says active.
++        activated = (completion == nil && self.sessionIsActive) || self.applySessionActive(true)
++        if !activated && registered { self.audioSessionActivityKeepers.remove(id) }
++      }
++      let result = activated
++      if let completion { DispatchQueue.main.async { completion(result) } }
 +    }
 +  }
 +
-+  private func activateSoriQueue(id: String) {
-+    sessionQueue.async { [weak self] in
-+      guard let self, self.audioEnabled.withLock({ $0 }) else { return }
-+      let registered = self.registerAudioSessionActivityKeeper(id)
-+      if !self.sessionIsActive && !self.applySessionActive(true) && registered {
-+        self.audioSessionActivityKeepers.remove(id)
-+      }
+   private func activateSession(for player: AudioPlayer) {
+     let playerId = player.id
+     let shouldKeepSessionActive = player.keepAudioSessionActive
+@@ -983,11 +1218,16 @@ public class AudioModule: Module {
+ 
+   @discardableResult
+   private func applySessionActive(_ isActive: Bool) -> Bool {
++    if isActive && !confirmMediaSessionConfiguration() { return false }
+     do {
+       try AVAudioSession.sharedInstance().setActive(isActive, options: activationOptions(isActive: isActive))
+       sessionIsActive = isActive
+       return true
+     } catch {
++      let systemError = error as NSError
++      SoriDiagnostics.shared.record("audio_native", "session_activation_failed", fields: [
++        "sessionActiveRequested": isActive, "errorDomain": systemError.domain, "errorCode": systemError.code
++      ])
+       log.warn("[expo-audio] Failed to \(isActive ? "activate" : "deactivate") the audio session: \(error.localizedDescription)")
+       return false
      }
-   }
-
 diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
 --- a/ios/AudioPlayer.swift
 +++ b/ios/AudioPlayer.swift
@@ -946,9 +1183,10 @@ index 3194a8e..f75d662 100644
    audioSampleUpdate(data: AudioSample): void;
  };
 diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
+index 38e158f..1005c6b 100644
 --- a/ios/AudioPlaylist.swift
 +++ b/ios/AudioPlaylist.swift
-@@ -1,6 +1,10 @@
+@@ -1,14 +1,45 @@
  import ExpoModulesCore
  import AVFoundation
  import Combine
@@ -956,17 +1194,20 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +#if os(iOS)
 +import UIKit
 +#endif
-
+ 
  private enum PlaylistConstants {
    static let playlistStatusUpdate = "playlistStatusUpdate"
-@@ -9,6 +13,31 @@
-
+   static let trackChanged = "trackChanged"
+ }
+ 
++typealias SoriAudioSessionActivation = (((Bool) -> Void)?) -> Void
++
  public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayable {
    let id = UUID().uuidString
 +  var soriQueue: SoriQueueCoordinator?
 +  var soriOnRelease: (() -> Void)?
 +
-+  func enableSoriQueue(activateSession: @escaping () -> Void) {
++  func enableSoriQueue(activateSession: @escaping SoriAudioSessionActivation) {
 +    guard soriQueue == nil else { return }
 +    cancellables.removeAll()
 +    if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -991,65 +1232,65 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
    private let interval: Double
    private(set) var currentRate: Float = 1.0
    var isActiveForLockScreen = false
-@@ -42,12 +71,14 @@
+@@ -42,12 +73,14 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
    weak var owningRegistry: AudioComponentRegistry?
-
+ 
    var duration: Double {
 +    if let soriQueue { return soriQueue.durationMs / 1000 }
      let d = ref.currentItem?.duration.seconds ?? 0.0
      return d.isNaN ? 0.0 : d
    }
-
+ 
    var currentTime: Double {
 -    ref.currentItem?.currentTime().seconds ?? 0.0
 +    if let soriQueue { return soriQueue.positionMs / 1000 }
 +    return ref.currentItem?.currentTime().seconds ?? 0.0
    }
-
+ 
    var isLoaded: Bool {
-@@ -95,6 +126,7 @@
+@@ -95,6 +128,7 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
    }
-
+ 
    func play(at rate: Float) {
 +    if soriQueue != nil { soriCommand("play"); return }
      registerTimeObserver()
      ref.playImmediately(atRate: rate)
-
-@@ -104,6 +136,7 @@
+ 
+@@ -104,6 +138,7 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
    }
-
+ 
    func pause() {
 +    if soriQueue != nil { soriCommand("pause"); return }
      ref.pause()
-
+ 
      if isActiveForLockScreen {
-@@ -112,6 +145,7 @@
+@@ -112,6 +147,7 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
    }
-
+ 
    func next() {
 +    if soriQueue != nil { soriCommand("next"); return }
      if currentTrackIndex < sources.count - 1 {
        ref.advanceToNextItem()
      } else if loopMode == .all && !sources.isEmpty {
-@@ -120,6 +154,7 @@
+@@ -120,6 +156,7 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
    }
-
+ 
    func previous() {
 +    if soriQueue != nil { soriCommand("previous"); return }
      if currentTrackIndex > 0 {
        let wasPlaying = isPlaying
        rebuildPlaylist(startingAt: currentTrackIndex - 1)
-@@ -136,6 +171,7 @@
+@@ -136,6 +173,7 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
    }
-
+ 
    func previousTrack() {
 +    if soriQueue != nil { soriCommand("previousOrRestart"); return }
      previous()
    }
-
-@@ -413,6 +449,10 @@
+ 
+@@ -413,6 +451,10 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
    }
-
+ 
    public override func sharedObjectWillRelease() {
 +    soriOnRelease?()
 +    soriOnRelease = nil
@@ -1058,7 +1299,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
      ref.currentItem?.cancelPendingSeeks()
      owningRegistry?.remove(self)
      cancellables.removeAll()
-@@ -433,3 +473,859 @@
+@@ -433,3 +475,1056 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
      ref.removeAllItems()
    }
  }
@@ -1111,6 +1352,12 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  let sourceId: String
 +}
 +
++private struct SoriNaturalTransition {
++  var observation: SoriTrackTransitionObservation
++  let fields: [String: Any]
++  var reportedProblem = false
++}
++
 +final class SoriQueueCoordinator {
 +  private weak var playlist: AudioPlaylist?
 +  private var player: AVQueuePlayer
@@ -1133,6 +1380,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  private var navigation: [String: Any]?
 +  private var startupAt: Double?
 +  private var waitingForStartupLogged = false
++  private var naturalTransition: SoriNaturalTransition?
 +  private var promotionHandoffAt: Double?
 +  private var recoveryCount = 0
 +  private var stallObserved = false
@@ -1158,7 +1406,13 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  private var detached = false
 +  private(set) var intent = false
 +  private(set) var interrupted = false
-+  var activateSession: (() -> Void)?
++  private var interruptionGeneration = 0
++  private var reactivatingSession = false
++  private weak var deferredInterruptionEnd: AVPlayerItem?
++  private var mediaResetGeneration = 0
++  private var mediaResetPending = false
++  private var activatingAfterReset = false
++  var activateSession: SoriAudioSessionActivation?
 +
 +  init(playlist: AudioPlaylist) {
 +    self.playlist = playlist
@@ -1189,7 +1443,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  }
 +
 +  private var playing: Bool {
-+    player.timeControlStatus == .playing && !pendingSeek && !seeking
++    !mediaResetPending && !interrupted && player.timeControlStatus == .playing && !pendingSeek && !seeking
 +  }
 +
 +  private func log(_ event: String, level: String = "info", fields: [String: Any] = [:]) {
@@ -1315,9 +1569,14 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +    }
 +    if configuration.select || occurrenceId.map({ !ids.contains($0) }) != false {
 +      intent = configuration.intent
-+      if intent { activateSession?() }
 +      if let selected = configuration.selected, ids.contains(selected) {
 +        select(selected, position: configuration.positionMs, cause: "selection")
++        if intent {
++          if mediaResetPending {
++            if configuration.select { restoreAfterMediaReset(origin: "selection") }
++          } else if interrupted && configuration.select { reactivateAfterInterruption(origin: "selection") }
++          else if !interrupted { activateSession?(nil) }
++        }
 +      } else {
 +        detachItems()
 +        descriptors.removeAll()
@@ -1400,6 +1659,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  }
 +
 +  private func rebuildFuture() {
++    guard !mediaResetPending else { return }
 +    removeFutureItems()
 +    guard repeatMode != "one", let currentItem,
 +          let index = entries.firstIndex(where: { $0.id == occurrenceId }) else { return }
@@ -1416,6 +1676,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  }
 +
 +  private func select(_ id: String, position: Double, cause: String) {
++    finishNaturalTransition(outcome: "superseded")
 +    if occurrenceId != nil {
 +      log("track_summary", fields: ["outcome": cause, "recoveries": recoveryCount])
 +    }
@@ -1445,6 +1706,11 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +    progressStartMs = targetMs
 +    startedGeneration = -1
 +    metadata()
++    if mediaResetPending {
++      state = "paused"
++      log("selected")
++      return
++    }
 +    // Reuse the queued item for natural forward transitions; rebuild only future items.
 +    if position <= 0, let nextItem, let nextSource,
 +       player.items().dropFirst().first === nextItem {
@@ -1616,12 +1882,16 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  }
 +
 +  private func resumeIfAllowed() {
-+    if intent && !interrupted && !pendingSeek && !seeking && currentItem != nil {
++    if intent && !mediaResetPending && !interrupted && !pendingSeek && !seeking && currentItem != nil {
 +      player.playImmediately(atRate: 1)
 +    }
 +  }
 +
 +  private func requestSource(position: Double, cause: String, retry: Bool) {
++    guard !mediaResetPending else { return }
++    if retry, naturalTransition != nil {
++      reportNaturalTransition("transition_source_retry", level: "warn", outcome: cause)
++    }
 +    if retry { retryCount += 1; recoveryCount += 1 }
 +    promotionHandoffAt = nil
 +    reason = cause
@@ -1657,7 +1927,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +               origin: String = "native", commandId: Int? = nil) {
 +    guard !detached else { return }
 +    if command == "toggle" && (occurrence == nil || occurrence == occurrenceId) {
-+      self.command(intent ? "pause" : "play", origin: origin, commandId: commandId)
++      self.command(intent && !interrupted ? "pause" : "play", origin: origin, commandId: commandId)
 +      return
 +    }
 +    commandSequence += 1
@@ -1691,13 +1961,26 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +        waitingForStartupLogged = false
 +      }
 +      intent = true
-+      activateSession?()
++      if mediaResetPending {
++        restoreAfterMediaReset(origin: origin)
++        result = "media_reset_recovery"
++        return
++      }
++      if interrupted {
++        if state == "ended" || state == "failed", let occurrenceId {
++          select(occurrenceId, position: state == "ended" ? 0 : targetMs, cause: "play")
++        }
++        reactivateAfterInterruption(origin: origin)
++        result = "reactivating"
++        return
++      }
++      activateSession?(nil)
 +      if state == "ended" || state == "failed", let occurrenceId {
 +        select(occurrenceId, position: state == "ended" ? 0 : targetMs, cause: "play")
 +      } else { resumeIfAllowed() }
-+      if interrupted { result = "interrupted" }
-+      else if state == "waitingSource" { result = "waiting_source" }
++      if state == "waitingSource" { result = "waiting_source" }
 +    case "pause":
++      finishNaturalTransition(outcome: "paused")
 +      intent = false
 +      startupAt = nil
 +      promotionHandoffAt = nil
@@ -1716,9 +1999,12 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +      }
 +    case "seek":
 +      guard let position, position.isFinite else { result = "invalid_position"; return }
++      deferredInterruptionEnd = nil
 +      details["targetMs"] = position
 +      targetMs = max(0, min(durationMs, position))
 +      reason = "seek"
++      finishNaturalTransition(outcome: "seek")
++      if mediaResetPending { result = "saved_for_recovery"; return }
 +      if currentItem != nil {
 +        if pendingSeek { result = "pending_seek"; return }
 +        seekNative(targetMs)
@@ -1731,25 +2017,83 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  }
 +
 +  func beginInterruption() {
++    interruptionGeneration += 1
++    activatingAfterReset = false
++    reactivatingSession = false
 +    interrupted = true
 +    player.pause()
++    if currentItem != nil && state != "ended" && state != "failed" { state = "paused" }
 +    log("interruption_began")
++    reportNaturalTransition("transition_interrupted", level: "warn", outcome: "interrupted")
 +    publish()
 +  }
 +
-+  func endInterruption(recommended: Bool) {
++  func handleSystemResumption(recommended: Bool, origin: String) {
++    guard interrupted else { return }
++    if !recommended || !intent {
++      endInterruption(recommended: false, origin: origin)
++      return
++    }
++    if mediaResetPending { restoreAfterMediaReset(origin: origin) }
++    else { reactivateAfterInterruption(origin: origin, automatic: true) }
++  }
++
++  private func reactivateAfterInterruption(origin: String, automatic: Bool = false) {
++    guard !reactivatingSession, let activateSession else { return }
++    reactivatingSession = true
++    let interruption = interruptionGeneration
++    activateSession { [weak self] activated in
++      guard let self, !self.detached, self.interrupted, self.interruptionGeneration == interruption else { return }
++      self.reactivatingSession = false
++      if activated {
++        self.endInterruption(recommended: true, origin: origin)
++      } else {
++        if !automatic { self.intent = false }
++        if self.currentItem != nil { self.state = "paused" }
++        self.log("interruption_reactivation_failed", level: "warn", fields: ["origin": origin])
++        self.publish()
++      }
++    }
++  }
++
++  func endInterruption(recommended: Bool, origin: String = "system") {
 +    guard interrupted else { return }
 +    interrupted = false
++    reactivatingSession = false
 +    if !recommended { intent = false; if currentItem != nil { state = "paused" } }
++    if intent && state == "paused" { state = pendingSeek ? "loading" : "buffering" }
++    let now = ProcessInfo.processInfo.systemUptime
++    lastProgressAt = now
++    if pendingSeek || seeking { attachedAt = now }
++    if startupAt != nil { startupAt = intent ? now : nil }
++    log("interruption_ended", fields: ["shouldResume": recommended, "origin": origin])
++    let finishedItem = deferredInterruptionEnd
++    deferredInterruptionEnd = nil
++    if intent, let item = currentItem, player.currentItem === item, !seeking, !pendingSeek,
++       (finishedItem === item || isAtVerifiedEnd(item)) {
++      handleEnd(item)
++      return
++    }
 +    resumeIfAllowed()
-+    lastProgressAt = ProcessInfo.processInfo.systemUptime
-+    log("interruption_ended", fields: ["shouldResume": recommended])
 +    publish()
++  }
++
++  private func isAtVerifiedEnd(_ item: AVPlayerItem) -> Bool {
++    guard let source = currentSource, source.complete, durationMs > 0 else { return false }
++    let duration = item.duration.seconds * 1000
++    let position = item.currentTime().seconds * 1000
++    return duration.isFinite && duration > 0 && position.isFinite &&
++      position >= duration - 1 && position + source.startMs >= durationMs - 1
 +  }
 +
 +  private func handleEnd(_ item: AVPlayerItem) {
++    if interrupted {
++      deferredInterruptionEnd = item
++      log("finish_deferred_for_interruption")
++      return
++    }
 +    refreshRegistryCoverage()
-+    guard !interrupted, !seeking, !pendingSeek, state != "ended" else { return }
++    guard !seeking, !pendingSeek, state != "ended" else { return }
 +    let real = item.currentTime().seconds * 1000 + (currentSource?.startMs ?? 0)
 +    guard real.isFinite, real >= durationMs - 1500, currentSource?.complete == true else {
 +      log("premature_finish", level: "warn", fields: ["nativePositionMs": real.isFinite ? real : -1])
@@ -1762,13 +2106,19 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +      }
 +      return
 +    }
-+    log("track_finished", fields: ["nativePositionMs": real, "recoveries": recoveryCount])
-+    if !intent || nextId(1, natural: true) == nil {
++    let next = intent ? nextId(1, natural: true) : nil
++    let transition = transitionFields(next: next, finishedPositionMs: real)
++    log("track_finished", fields: transition)
++    if next == nil {
 +      log("track_summary", fields: ["outcome": "ended", "recoveries": recoveryCount])
 +    }
-+    if intent, let next = nextId(1, natural: true) {
++    if let next {
++      let start = ProcessInfo.processInfo.systemUptime
 +      select(next, position: 0, cause: "natural_end")
++      naturalTransition = SoriNaturalTransition(observation: .init(startedAt: start), fields: transition)
++      reportNaturalTransition("transition_selected", outcome: "selected")
 +    } else {
++      reason = intent ? "queue_end" : "paused_at_end"
 +      intent = false
 +      targetMs = durationMs
 +      player.pause()
@@ -1778,11 +2128,18 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +  }
 +
 +  private func tick() {
-+    guard !detached else { return }
++    guard !detached, !mediaResetPending else { return }
 +    refreshRegistryCoverage()
 +    if interrupted { return }
 +    let now = ProcessInfo.processInfo.systemUptime
-+    if intent, let start = startupAt, now - start >= 5, !waitingForStartupLogged, !playing {
++    if var transition = naturalTransition {
++      if SoriTrackTransitionObservation.hasStarted(positionMs: positionMs, playing: playing) {
++        finishNaturalTransition(outcome: "started")
++      } else if transition.observation.shouldReportWait(now: now) {
++        naturalTransition = transition
++        reportNaturalTransition("transition_waiting", level: "warn", outcome: state)
++      }
++    } else if intent, let start = startupAt, now - start >= 5, !waitingForStartupLogged, !playing {
 +      waitingForStartupLogged = true
 +      log("startup_waiting", level: "warn", fields: ["elapsedMs": (now - start) * 1000])
 +    }
@@ -1846,7 +2203,7 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +        let elapsed = startupAt.map { (now - $0) * 1000 }
 +        startupAt = nil
 +        log("started", fields: elapsed.map { ["startupMs": $0] } ?? [:])
-+        if let elapsed, elapsed >= 5000 {
++        if let elapsed, elapsed >= 5000, reason != "natural_end" {
 +          log("startup_slow", level: "warn", fields: ["elapsedMs": elapsed])
 +        }
 +        publish()
@@ -1884,17 +2241,98 @@ diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
 +    }
 +  }
 +
-+  func mediaReset() {
-+    guard let source = currentSource else { return }
-+    let position = positionMs
++  private func transitionFields(next: String?, finishedPositionMs: Double) -> [String: Any] {
++    var fields = queueDiagnosticFields()
++    fields["transitionId"] = "\(generation)-\(request)"
++    fields["fromOccurrenceId"] = occurrenceId
++    fields["mediaTitle"] = entries.first { $0.id == occurrenceId }.map { String($0.title.prefix(160)) }
++    fields["nativePositionMs"] = finishedPositionMs
++    fields["fromDurationMs"] = durationMs
++    fields["recoveries"] = recoveryCount
++    fields["destinationOccurrenceId"] = next
++    if let next {
++      fields["mediaTitle1"] = entries.first { $0.id == next }.map { String($0.title.prefix(160)) }
++      let source = descriptors[next]
++      fields["nextSourceType"] = source?.kind
++      fields["nextFileReady"] = source.map { $0.complete && $0.kind != "hls" } ?? false
++      fields["nextItemQueued"] = futureItems[next] != nil
++    }
++    return fields
++  }
++
++  private func reportNaturalTransition(_ event: String, level: String = "info", outcome: String) {
++    guard var transition = naturalTransition else { return }
++    if level == "warn" {
++      transition.reportedProblem = true
++      naturalTransition = transition
++    }
++    var fields = transition.fields
++    fields["outcome"] = outcome
++    fields["elapsedMs"] = transition.observation.elapsedMs(now: ProcessInfo.processInfo.systemUptime)
++    fields["stillAtStart"] = positionMs < 50
++    fields["transitionReportedProblem"] = transition.reportedProblem
++    log(event, level: level, fields: fields)
++  }
++
++  private func finishNaturalTransition(outcome: String, level: String = "info") {
++    reportNaturalTransition("transition_outcome", level: level, outcome: outcome)
++    naturalTransition = nil
++  }
++
++  func prepareForMediaReset() {
++    guard !detached else { return }
++    let position = !pendingSeek && !seeking && currentItem != nil ? max(positionMs, lastPositionMs) : positionMs
++    finishNaturalTransition(outcome: "media_services_reset", level: "warn")
++    if let occurrenceId, let currentSource { descriptors[occurrenceId] = currentSource }
++    mediaResetGeneration += 1
++    mediaResetPending = true
++    activatingAfterReset = false
++    interruptionGeneration += 1
++    reactivatingSession = false
++    deferredInterruptionEnd = nil
++    interrupted = false
++    intent = false
++    startupAt = nil
++    promotionHandoffAt = nil
++    request += 1
 +    reason = "media_services_reset"
 +    detachItems()
-+    player = AVQueuePlayer()
-+    player.actionAtItemEnd = .pause
-+    playlist?.ref = player
-+    attach(source, position: position)
-+    log("media_reset")
++    targetMs = position
++    lastPositionMs = position
++    state = occurrenceId == nil ? "idle" : "paused"
++    log("media_reset_pending", fields: queueDiagnosticFields())
 +    publish()
++  }
++
++  private func restoreAfterMediaReset(origin: String) {
++    guard !activatingAfterReset, let activateSession, occurrenceId != nil else { return }
++    activatingAfterReset = true
++    let reset = mediaResetGeneration
++    let interruption = interruptionGeneration
++    activateSession { [weak self] activated in
++      guard let self, !self.detached, self.mediaResetPending,
++            self.mediaResetGeneration == reset, self.interruptionGeneration == interruption else { return }
++      self.activatingAfterReset = false
++      guard activated else {
++        self.intent = false
++        self.log("media_reset_activation_failed", level: "warn", fields: ["origin": origin])
++        self.publish()
++        return
++      }
++      self.mediaResetPending = false
++      self.interrupted = false
++      self.player = AVQueuePlayer()
++      self.player.actionAtItemEnd = .pause
++      self.playlist?.ref = self.player
++      self.startupAt = self.intent && self.startedGeneration != self.generation ? ProcessInfo.processInfo.systemUptime : nil
++      self.waitingForStartupLogged = false
++      if let occurrence = self.occurrenceId {
++        if let source = self.descriptors[occurrence] { self.attach(source, position: self.targetMs) }
++        else { self.state = "waitingSource" }
++      } else { self.state = "idle" }
++      self.log("media_reset_recovered", fields: ["origin": origin, "sessionActivated": true])
++      self.publish()
++    }
 +  }
 +
 +  func close() {

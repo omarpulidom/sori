@@ -1,5 +1,34 @@
 import Foundation
 
+public enum SoriAudioResumptionSignal {
+  public static func recommendation(lifecycleValue: Int) -> Bool? {
+    switch lifecycleValue {
+    case 0: return false
+    case 1: return true
+    default: return nil
+    }
+  }
+}
+
+public struct SoriTrackTransitionObservation {
+  private let startedAt: Double
+  private var reportedWait = false
+
+  public init(startedAt: Double) { self.startedAt = startedAt }
+
+  public mutating func shouldReportWait(now: Double) -> Bool {
+    guard !reportedWait, now - startedAt >= 5 else { return false }
+    reportedWait = true
+    return true
+  }
+
+  public func elapsedMs(now: Double) -> Double { max(0, now - startedAt) * 1000 }
+
+  public static func hasStarted(positionMs: Double, playing: Bool) -> Bool {
+    playing && positionMs.isFinite && positionMs >= 50
+  }
+}
+
 /// A process-wide journal shared by the streaming module and the audio engine.
 public final class SoriDiagnostics {
   public static let shared = SoriDiagnostics()
@@ -267,13 +296,17 @@ public final class SoriDiagnostics {
       let fields = event["fields"] as? [String: Any] ?? [:]
       let nextRejected = component == "queue_native" && name == "command" &&
         fields["command"] as? String == "next" && ["no_destination", "current_missing"].contains(fields["result"] as? String ?? "")
+      let playInterrupted = component == "queue_native" && name == "command" &&
+        fields["command"] as? String == "play" && fields["result"] as? String == "interrupted"
+      let transitionOutcome = component == "queue_native" && name == "transition_outcome" &&
+        fields["transitionReportedProblem"] as? Bool == true
       if name == "next_disagreement", let key = commandKey(event, fields, "commandSequence"), commands.contains(key) {
         continue
       }
       let disagreed = nextRejected && commandKey(event, fields, "commandSequence").map { disagreements.contains($0) } == true
       let warning = ["warn", "error"].contains(event["level"] as? String ?? "")
-      guard nextRejected || warning || name == "problem_marked" else { continue }
-      let kind = nextRejected ? "next_unavailable" : name
+      guard nextRejected || playInterrupted || transitionOutcome || warning || name == "problem_marked" else { continue }
+      let kind = nextRejected ? "next_unavailable" : (playInterrupted ? "play_interrupted" : name)
       let key = [session, component, kind, fields["fromOccurrenceId"] as? String ?? fields["occurrenceId"] as? String ?? fields["transferId"] as? String ?? "",
                  (fields["revision"] as? Int).map(String.init) ?? "", fields["result"] as? String ?? fields["reason"] as? String ?? fields["operation"] as? String ?? ""].joined(separator: "|")
       if let index = latest[key], let last = groups[index]["lastTimestampMs"] as? Double, timestamp - last <= window {
