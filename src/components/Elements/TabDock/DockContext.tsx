@@ -1,7 +1,15 @@
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { AnimatedLegendList, type AnimatedLegendListProps } from '@legendapp/list/reanimated'
 import { useFocusEffect } from 'expo-router'
-import { createContext, type ReactNode, type Ref, useCallback, useContext, useMemo } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from 'react'
 import { View } from 'react-native'
 import {
   GestureDetector,
@@ -20,7 +28,11 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
-import { Colors } from '@/components/colors'
+import {
+  LIST_EDGE_BACKDROP_HEIGHT,
+  ScrollEdgeBackdrop,
+} from '@/components/Elements/ScrollEdgeBackdrop'
+import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 
 export const PLAYER_HEIGHT = 58
 export const TAB_HEIGHT = 64
@@ -31,7 +43,6 @@ export const DOCK_HEIGHT = PLAYER_HEIGHT + DOCK_GAP + TAB_HEIGHT
 export function getDockBottomOffset(bottomInset: number) {
   return Math.max(bottomInset, 12) + DOCK_BOTTOM
 }
-const SCROLL_FADE_HEIGHT = 20
 
 type DockContextValue = {
   compact: SharedValue<number>
@@ -81,6 +92,7 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
   const panTracking = useSharedValue(false)
   const panLastY = useSharedValue(0)
   const panTravel = useSharedValue(0)
+  const scrollOffset = useSharedValue(0)
 
   useFocusEffect(
     useCallback(() => {
@@ -157,6 +169,7 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
       }
       const maximum = Math.max(0, event.contentSize.height - event.layoutMeasurement.height)
       const y = Math.max(0, Math.min(event.contentOffset.y, maximum))
+      scrollOffset.value = y
       const delta = y - (context.lastY ?? y)
       context.lastY = y
 
@@ -194,13 +207,14 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
     focused,
     scrollGestures,
     scrollHandler,
+    scrollOffset,
     paddingBottom,
   }
 }
 
-function ScrollEdgeFade({
+function DockScrollBackdrop({
   children,
-  topFadeHeight = SCROLL_FADE_HEIGHT,
+  topFadeHeight = LIST_EDGE_BACKDROP_HEIGHT,
 }: {
   children: ReactNode
   topFadeHeight?: number
@@ -208,31 +222,40 @@ function ScrollEdgeFade({
   return (
     <View className='flex-1'>
       {children}
-      <View
-        pointerEvents='none'
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 20,
-          height: topFadeHeight,
-          backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
-        }}
-      />
-      <View
-        pointerEvents='none'
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          zIndex: 20,
-          height: SCROLL_FADE_HEIGHT,
-          backgroundImage: `linear-gradient(to top, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
-        }}
-      />
+      <ScrollEdgeBackdrop edge='top' height={topFadeHeight} />
+      <ScrollEdgeBackdrop edge='bottom' height={LIST_EDGE_BACKDROP_HEIGHT} />
     </View>
+  )
+}
+
+function DockListEdgeMask({
+  children,
+  offset,
+  contentHeight,
+  viewportHeight,
+  fadeTop,
+}: {
+  children: ReactNode
+  offset: SharedValue<number>
+  contentHeight: SharedValue<number>
+  viewportHeight: SharedValue<number>
+  fadeTop: boolean
+}) {
+  const [hiddenEdges, setHiddenEdges] = useState(0)
+  useAnimatedReaction(
+    () => {
+      const maximum = contentHeight.value - viewportHeight.value
+      if (viewportHeight.value <= 0 || maximum <= 1) return 0
+      return Number(fadeTop && offset.value > 1) + Number(maximum - offset.value > 1) * 2
+    },
+    (edges, previous) => {
+      if (edges !== previous) scheduleOnRN(setHiddenEdges, edges)
+    },
+  )
+  return (
+    <ScrollEdgeMask fadeHeight={32} top={(hiddenEdges & 1) !== 0} bottom={(hiddenEdges & 2) !== 0}>
+      {children}
+    </ScrollEdgeMask>
   )
 }
 
@@ -240,17 +263,23 @@ export function TabScrollView({
   children,
   contentContainerClassName,
   fadeEdges = false,
+  topFadeHeight = LIST_EDGE_BACKDROP_HEIGHT,
+  topInset = 0,
   onScrollActivity,
 }: {
   children: ReactNode
   contentContainerClassName?: string
-  fadeEdges?: boolean
+  fadeEdges?: boolean | 'backdrop'
+  topFadeHeight?: number
+  topInset?: number
   onScrollActivity?: () => void
 }) {
-  const { scrollGestures, scrollHandler, paddingBottom } = useDockScrollBehavior(
-    fadeEdges,
+  const { scrollGestures, scrollHandler, scrollOffset, paddingBottom } = useDockScrollBehavior(
+    Boolean(fadeEdges),
     onScrollActivity,
   )
+  const contentHeight = useSharedValue(0)
+  const viewportHeight = useSharedValue(0)
 
   const content = (
     <GestureDetector gesture={scrollGestures}>
@@ -260,20 +289,40 @@ export function TabScrollView({
         }}
         contentContainerStyle={{
           flexGrow: 1,
-          paddingTop: fadeEdges ? SCROLL_FADE_HEIGHT : 0,
+          paddingTop: topInset || (fadeEdges ? topFadeHeight : 0),
           paddingBottom,
         }}
         showsVerticalScrollIndicator={false}
         alwaysBounceVertical
         keyboardShouldPersistTaps='handled'
         onScroll={scrollHandler}
+        onLayout={(event) => {
+          viewportHeight.value = event.nativeEvent.layout.height
+        }}
+        onContentSizeChange={(_, height) => {
+          contentHeight.value = height
+        }}
         scrollEventThrottle={16}
       >
         <View className={contentContainerClassName}>{children}</View>
       </Animated.ScrollView>
     </GestureDetector>
   )
-  return fadeEdges ? <ScrollEdgeFade>{content}</ScrollEdgeFade> : content
+  if (fadeEdges === 'backdrop') {
+    return <DockScrollBackdrop topFadeHeight={topFadeHeight}>{content}</DockScrollBackdrop>
+  }
+  return fadeEdges ? (
+    <DockListEdgeMask
+      offset={scrollOffset}
+      contentHeight={contentHeight}
+      viewportHeight={viewportHeight}
+      fadeTop={topInset === 0}
+    >
+      {content}
+    </DockListEdgeMask>
+  ) : (
+    content
+  )
 }
 
 export function TabLegendList<Item>({
@@ -281,7 +330,8 @@ export function TabLegendList<Item>({
   style,
   fadeEdges = false,
   ListHeaderComponent,
-  topFadeHeight = SCROLL_FADE_HEIGHT,
+  topFadeHeight = LIST_EDGE_BACKDROP_HEIGHT,
+  topInset = 0,
   scrollOffset,
   ...props
 }: Pick<
@@ -308,6 +358,7 @@ export function TabLegendList<Item>({
 > & {
   fadeEdges?: boolean
   topFadeHeight?: number
+  topInset?: number
   scrollOffset?: SharedValue<number>
   ref?: Ref<LegendListRef>
   data: readonly Item[]
@@ -383,7 +434,7 @@ export function TabLegendList<Item>({
         ]}
         contentContainerStyle={[
           {
-            paddingTop: fadeEdges && !ListHeaderComponent ? topFadeHeight : 0,
+            paddingTop: topInset || (fadeEdges && !ListHeaderComponent ? topFadeHeight : 0),
             paddingBottom,
           },
           contentContainerStyle,
@@ -403,7 +454,14 @@ export function TabLegendList<Item>({
     </GestureDetector>
   )
   return fadeEdges ? (
-    <ScrollEdgeFade topFadeHeight={topFadeHeight}>{content}</ScrollEdgeFade>
+    <DockListEdgeMask
+      offset={offset}
+      contentHeight={contentHeight}
+      viewportHeight={viewportHeight}
+      fadeTop={topInset === 0}
+    >
+      {content}
+    </DockListEdgeMask>
   ) : (
     content
   )

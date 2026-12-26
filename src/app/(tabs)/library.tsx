@@ -18,6 +18,7 @@ import { DownloadList } from '@/components/Elements/Downloads/DownloadControls'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
+import { ScrollEdgeBackdrop } from '@/components/Elements/ScrollEdgeBackdrop'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
@@ -128,6 +129,7 @@ const LAYOUTS = [
 ] as const
 
 export default function LibraryScreen() {
+  const [headerContentHeight, setHeaderContentHeight] = useState(120)
   const [section, setSection] = useState<Section>('playlists')
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
@@ -425,6 +427,7 @@ export default function LibraryScreen() {
   }
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
+  const headerHeight = insets.top + headerContentHeight
   const layoutSection = controls.layout === 'songs' ? undefined : controls.layout
   const isGrid = layoutSection !== undefined && layouts[layoutSection] === 'grid'
   const availableWidth = width - insets.left - insets.right - 44
@@ -469,149 +472,16 @@ export default function LibraryScreen() {
   return (
     <SafeAreaView
       edges={[
-        'top',
         'left',
         'right',
       ]}
       className='flex-1 bg-background'
     >
-      <View className='flex-row items-center gap-[12px] px-[22px] pt-[16px] pb-[14px]'>
-        <Text
-          className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary flex-1'
-          accessibilityRole='header'
-        >
-          biblioteca
-        </Text>
-        {controls.action === 'search' && (
-          <Pressable
-            accessibilityRole='button'
-            accessibilityLabel={
-              searching ? 'Cerrar búsqueda en biblioteca' : 'Buscar en biblioteca'
-            }
-            className='w-[40px] h-[40px] rounded-full items-center justify-center'
-            style={GlossyStyles.translucentButton}
-            onPress={toggleSearch}
-          >
-            <Ionicons
-              name={searching ? 'close' : 'search-outline'}
-              size={22}
-              color={Colors.primary}
-            />
-          </Pressable>
-        )}
-        {controls.action === 'createPlaylist' && (
-          <Pressable
-            accessibilityRole='button'
-            accessibilityLabel='Crear o importar playlist'
-            className='w-[40px] h-[40px] rounded-full items-center justify-center'
-            style={GlossyStyles.translucentButton}
-            onPress={() => setMenu('create')}
-          >
-            <Ionicons name='add' size={26} color={Colors.primary} />
-          </Pressable>
-        )}
-        {hasOptions && (
-          <Pressable
-            accessibilityRole='button'
-            accessibilityLabel='Opciones de biblioteca'
-            className='w-[40px] h-[40px] rounded-full items-center justify-center'
-            style={GlossyStyles.translucentButton}
-            onPress={() => setMenu('options')}
-          >
-            <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
-          </Pressable>
-        )}
-      </View>
-      {searching && controls.action === 'search' && (
-        <View
-          className='mx-[22px] mb-[10px] flex-row items-center gap-[10px] rounded-full px-[14px] py-[8px]'
-          style={GlossyStyles.button}
-        >
-          <Ionicons name='search-outline' size={22} color={Colors.muted} />
-          <TextInput
-            autoFocus
-            autoCorrect={false}
-            accessibilityLabel='Buscar en biblioteca'
-            placeholder='Buscar en biblioteca'
-            placeholderTextColor={Colors.muted}
-            value={query}
-            onChangeText={setQuery}
-            onSubmitEditing={Keyboard.dismiss}
-            returnKeyType='search'
-            className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
-          />
-        </View>
-      )}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        className='grow-0'
-        contentContainerClassName='px-[22px] gap-[8px] pt-[2px] pb-[10px]'
-      >
-        <Pressable
-          accessibilityRole='button'
-          accessibilityLabel='Filtrar favoritos'
-          accessibilityState={{
-            selected: favoriteOnly,
-          }}
-          className='rounded-full px-[14px] py-[9px] flex-row items-center gap-[6px]'
-          style={favoriteOnly ? GlossyStyles.darkButton : GlossyStyles.button}
-          onPress={toggleFavorites}
-        >
-          <Ionicons
-            name={favoriteOnly ? 'heart' : 'heart-outline'}
-            size={17}
-            color={favoriteOnly ? Colors.onPrimary : Colors.primary}
-          />
-          <Text
-            className={
-              favoriteOnly
-                ? 'font-inter-semibold text-[14px] text-onPrimary'
-                : 'font-inter-medium text-[14px] text-primary'
-            }
-          >
-            Favoritos
-          </Text>
-        </Pressable>
-        {(showAll
-          ? [
-              {
-                key: 'all' as const,
-                title: 'Todo',
-              },
-              ...SECTIONS,
-            ]
-          : SECTIONS
-        ).map((item) => {
-          const selected = section === item.key
-          return (
-            <Pressable
-              key={item.key}
-              className='rounded-full px-[15px] py-[9px] items-center justify-center'
-              style={selected ? GlossyStyles.darkButton : GlossyStyles.button}
-              accessibilityRole='button'
-              accessibilityState={{
-                selected,
-              }}
-              onPress={() => selectSection(item.key)}
-            >
-              <Text
-                className={
-                  selected
-                    ? 'font-inter-semibold text-[14px] text-onPrimary'
-                    : 'font-inter-medium text-[14px] text-primary'
-                }
-              >
-                {item.title}
-              </Text>
-            </Pressable>
-          )
-        })}
-      </ScrollView>
       <View className='flex-1 relative'>
         {section === 'songs' ? (
           showSongList && (
             <MusicList
+              topInset={headerHeight}
               items={sortedSongs}
               emptyMessage={
                 query.trim()
@@ -634,6 +504,7 @@ export default function LibraryScreen() {
           )
         ) : section === 'downloads' ? (
           <DownloadList
+            topInset={headerHeight}
             pending={pendingDownloads}
             ready={readyDownloads}
             header={
@@ -648,6 +519,7 @@ export default function LibraryScreen() {
           />
         ) : section === 'all' ? (
           <MusicList
+            topInset={headerHeight}
             key='all'
             items={allItems}
             emptyMessage={
@@ -660,6 +532,7 @@ export default function LibraryScreen() {
           />
         ) : section === 'artists' ? (
           <MusicList
+            topInset={headerHeight}
             key='artists'
             items={sortedArtists}
             emptyMessage={
@@ -672,6 +545,7 @@ export default function LibraryScreen() {
           />
         ) : (
           <TabScrollView
+            topInset={headerHeight}
             key={`${section}-${isGrid}`}
             fadeEdges
             contentContainerClassName='px-[22px]'
@@ -739,8 +613,9 @@ export default function LibraryScreen() {
         )}
         {songLayout === 'wheel' && (wheelRequested || wheelVisible) && (
           <View
-            className='absolute inset-0'
+            className='absolute inset-x-0 bottom-0'
             style={{
+              top: headerHeight,
               opacity: wheelVisible ? 1 : 0,
             }}
             pointerEvents={wheelVisible ? 'auto' : 'none'}
@@ -754,6 +629,153 @@ export default function LibraryScreen() {
             />
           </View>
         )}
+        {!wheelVisible && <ScrollEdgeBackdrop edge='top' height={headerHeight + 64} />}
+        <View
+          className='absolute inset-x-0 z-30'
+          pointerEvents='box-none'
+          style={{
+            top: insets.top,
+          }}
+          onLayout={(event) => setHeaderContentHeight(event.nativeEvent.layout.height)}
+        >
+          <View
+            className='flex-row items-center gap-[12px] px-[22px] pt-[16px] pb-[14px]'
+            pointerEvents='box-none'
+          >
+            <Text
+              className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary flex-1'
+              accessibilityRole='header'
+              pointerEvents='none'
+            >
+              biblioteca
+            </Text>
+            {controls.action === 'search' && (
+              <Pressable
+                accessibilityRole='button'
+                accessibilityLabel={
+                  searching ? 'Cerrar búsqueda en biblioteca' : 'Buscar en biblioteca'
+                }
+                className='w-[40px] h-[40px] rounded-full items-center justify-center'
+                style={GlossyStyles.translucentButton}
+                onPress={toggleSearch}
+              >
+                <Ionicons
+                  name={searching ? 'close' : 'search-outline'}
+                  size={22}
+                  color={Colors.primary}
+                />
+              </Pressable>
+            )}
+            {controls.action === 'createPlaylist' && (
+              <Pressable
+                accessibilityRole='button'
+                accessibilityLabel='Crear o importar playlist'
+                className='w-[40px] h-[40px] rounded-full items-center justify-center'
+                style={GlossyStyles.translucentButton}
+                onPress={() => setMenu('create')}
+              >
+                <Ionicons name='add' size={26} color={Colors.primary} />
+              </Pressable>
+            )}
+            {hasOptions && (
+              <Pressable
+                accessibilityRole='button'
+                accessibilityLabel='Opciones de biblioteca'
+                className='w-[40px] h-[40px] rounded-full items-center justify-center'
+                style={GlossyStyles.translucentButton}
+                onPress={() => setMenu('options')}
+              >
+                <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
+              </Pressable>
+            )}
+          </View>
+          {searching && controls.action === 'search' && (
+            <View
+              className='mx-[22px] mb-[10px] flex-row items-center gap-[10px] rounded-full px-[14px] py-[8px]'
+              style={GlossyStyles.button}
+            >
+              <Ionicons name='search-outline' size={22} color={Colors.muted} />
+              <TextInput
+                autoFocus
+                autoCorrect={false}
+                accessibilityLabel='Buscar en biblioteca'
+                placeholder='Buscar en biblioteca'
+                placeholderTextColor={Colors.muted}
+                value={query}
+                onChangeText={setQuery}
+                onSubmitEditing={Keyboard.dismiss}
+                returnKeyType='search'
+                className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
+              />
+            </View>
+          )}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className='grow-0'
+            contentContainerClassName='px-[22px] gap-[8px] pt-[2px] pb-[10px]'
+          >
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel='Filtrar favoritos'
+              accessibilityState={{
+                selected: favoriteOnly,
+              }}
+              className='rounded-full px-[14px] py-[9px] flex-row items-center gap-[6px]'
+              style={favoriteOnly ? GlossyStyles.darkButton : GlossyStyles.button}
+              onPress={toggleFavorites}
+            >
+              <Ionicons
+                name={favoriteOnly ? 'heart' : 'heart-outline'}
+                size={17}
+                color={favoriteOnly ? Colors.onPrimary : Colors.primary}
+              />
+              <Text
+                className={
+                  favoriteOnly
+                    ? 'font-inter-semibold text-[14px] text-onPrimary'
+                    : 'font-inter-medium text-[14px] text-primary'
+                }
+              >
+                Favoritos
+              </Text>
+            </Pressable>
+            {(showAll
+              ? [
+                  {
+                    key: 'all' as const,
+                    title: 'Todo',
+                  },
+                  ...SECTIONS,
+                ]
+              : SECTIONS
+            ).map((item) => {
+              const selected = section === item.key
+              return (
+                <Pressable
+                  key={item.key}
+                  className='rounded-full px-[15px] py-[9px] items-center justify-center'
+                  style={selected ? GlossyStyles.darkButton : GlossyStyles.button}
+                  accessibilityRole='button'
+                  accessibilityState={{
+                    selected,
+                  }}
+                  onPress={() => selectSection(item.key)}
+                >
+                  <Text
+                    className={
+                      selected
+                        ? 'font-inter-semibold text-[14px] text-onPrimary'
+                        : 'font-inter-medium text-[14px] text-primary'
+                    }
+                  >
+                    {item.title}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+        </View>
       </View>
       <OptionsMenu
         visible={menu === 'options'}

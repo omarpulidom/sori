@@ -267,10 +267,12 @@ export function DownloadList({
   pending,
   ready,
   header,
+  topInset,
 }: {
   pending: DownloadRecord[]
   ready: PlayerTrack[]
   header?: ReactElement
+  topInset?: number
 }) {
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const tracks = [
@@ -290,6 +292,7 @@ export function DownloadList({
         keyExtractor={(entry) => entry.key}
         estimatedItemSize={72}
         fadeEdges
+        topInset={topInset}
         contentContainerStyle={{
           paddingHorizontal: 22,
         }}

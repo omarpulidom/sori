@@ -227,6 +227,7 @@ export function MusicList({
   onRemoveRecentSearch,
   onEndReached,
   topFadeHeight,
+  topInset,
   onChooseCatalogSong,
   addedCatalogIds,
   recycleItems = true,
@@ -240,6 +241,7 @@ export function MusicList({
   onRemoveRecentSearch?: (item: CatalogItem) => void
   onEndReached?: () => void
   topFadeHeight?: number
+  topInset?: number
   onChooseCatalogSong?: (item: CatalogItem) => void
   addedCatalogIds?: ReadonlySet<string>
   recycleItems?: boolean
@@ -481,6 +483,7 @@ export function MusicList({
           {...listProps}
           fadeEdges
           topFadeHeight={topFadeHeight}
+          topInset={topInset}
           ListHeaderComponent={header}
           ListFooterComponent={footer}
           contentContainerStyle={{

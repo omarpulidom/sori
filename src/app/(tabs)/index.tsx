@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons'
 import { type Href, router } from 'expo-router'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import {
   HomeAlbumPreload,
@@ -22,7 +22,6 @@ export default function HomeScreen() {
   return (
     <SafeAreaView
       edges={[
-        'top',
         'left',
         'right',
       ]}
@@ -36,6 +35,8 @@ export default function HomeScreen() {
 }
 
 function HomeContent() {
+  const { top } = useSafeAreaInsets()
+  const [headerContentHeight, setHeaderContentHeight] = useState(88)
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
   const libraryAlbums = useLibraryAlbums(downloadedIds)
   const albums = useMemo(
@@ -46,23 +47,47 @@ function HomeContent() {
   )
   const { refresh } = useHomeAlbumVisibility()
   return (
-    <TabScrollView onScrollActivity={refresh}>
-      <View className='flex-row items-center justify-between px-[22px] pt-[14px] pb-[30px]'>
-        <Text className='font-inter-semibold text-[24px] tracking-[-1.3px] text-primary'>Sori</Text>
-        <Pressable
-          accessibilityRole='button'
-          accessibilityLabel='Diagnósticos'
-          onPress={() => router.push('/observability' as Href)}
-          style={GlossyStyles.button}
-          className='w-[44px] h-[44px] items-center justify-center rounded-full'
+    <>
+      <TabScrollView
+        fadeEdges='backdrop'
+        topFadeHeight={top + headerContentHeight}
+        onScrollActivity={refresh}
+      >
+        {albums.length > 0 && <RecentVinyls albums={albums} />}
+        <RecentlyPlayed />
+        <LastRelease />
+        <RecentPlaylists />
+      </TabScrollView>
+      <View
+        className='absolute inset-x-0 z-30'
+        pointerEvents='box-none'
+        style={{
+          top,
+        }}
+      >
+        <View
+          className='flex-row items-center justify-between px-[22px] pt-[14px] pb-[30px]'
+          pointerEvents='box-none'
+          onLayout={(event) => setHeaderContentHeight(event.nativeEvent.layout.height)}
         >
-          <Ionicons name='pulse-outline' color={Colors.muted} size={20} />
-        </Pressable>
+          <Text
+            accessibilityRole='header'
+            pointerEvents='none'
+            className='font-inter-semibold text-[24px] tracking-[-1.3px] text-primary'
+          >
+            Sori
+          </Text>
+          <Pressable
+            accessibilityRole='button'
+            accessibilityLabel='Diagnósticos'
+            onPress={() => router.push('/observability' as Href)}
+            style={GlossyStyles.button}
+            className='w-[44px] h-[44px] items-center justify-center rounded-full'
+          >
+            <Ionicons name='pulse-outline' color={Colors.muted} size={20} />
+          </Pressable>
+        </View>
       </View>
-      {albums.length > 0 && <RecentVinyls albums={albums} />}
-      <RecentlyPlayed />
-      <LastRelease />
-      <RecentPlaylists />
-    </TabScrollView>
+    </>
   )
 }
