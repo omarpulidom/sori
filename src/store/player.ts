@@ -44,7 +44,7 @@ type PlayerState = {
   next: (origin?: TransportOrigin) => void
   previous: (origin?: TransportOrigin) => void
   previousOrRestart: (origin?: TransportOrigin) => void
-  seek: (trackId: string, positionMs: number, playbackId?: number) => void
+  seek: (trackId: string, positionMs: number, playbackId?: number) => void | Promise<void>
   playQueue: (tracks: PlayerTrack[], index?: number, recentEntry?: RecentMusicEntry) => void
   playQueueTrack: (index: number, recentEntry?: RecentMusicEntry) => void
   playNext: (tracks: PlayerTrack[]) => void
@@ -67,7 +67,7 @@ let commandSink:
       occurrenceId?: string,
       positionMs?: number,
       origin?: TransportOrigin,
-    ) => void)
+    ) => void | Promise<void>)
   | undefined
 let occurrenceSequence = 0
 const occurrencePrefix = Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -357,7 +357,7 @@ export const usePlayerStore = create<PlayerState>()(
               Number.isFinite(positionMs) &&
               (playbackId === undefined || playbackId === current.playbackId)
             )
-              commandSink('seek', current.queueOccurrenceIds[current.trackIndex], positionMs)
+              return commandSink('seek', current.queueOccurrenceIds[current.trackIndex], positionMs)
             return
           }
           return set((state) => {

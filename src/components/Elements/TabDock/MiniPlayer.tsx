@@ -14,11 +14,11 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 import { Artwork, ArtworkBackdrop, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import { usePlayerSheet } from '@/components/Elements/Player/PlayerSheet'
+import { useSeekProgress } from '@/components/Elements/Player/useSeekProgress'
 import { Pressable } from '@/components/Elements/Pressable'
 import { usePlayerStore } from '@/store/player'
 import { PLAYER_HEIGHT } from './DockContext'
 
-type PlayerState = ReturnType<typeof usePlayerStore.getState>
 const TRACK_SWIPE_MAX_DURATION = 280
 const TRACK_SWIPE_MIN_DISTANCE = 36
 const TRACK_SWIPE_MIN_SPEED = 650
@@ -31,11 +31,6 @@ const backdropTransition = {
   duration: 150,
   skipOnCacheHit: 'all',
 } as const
-
-function playbackFraction(state: PlayerState) {
-  const durationMs = state.durationMs
-  return durationMs > 0 ? Math.max(0, Math.min(1, state.positionMs / durationMs)) : 0
-}
 
 export const MiniPlayer = memo(function MiniPlayer({
   nextHidden = false,
@@ -54,14 +49,18 @@ export const MiniPlayer = memo(function MiniPlayer({
   const openPlayer = usePlayerSheet()
   const reduceMotion = useReducedMotion()
   const width = useSharedValue(0)
-  const progress = useSharedValue(playbackFraction(usePlayerStore.getState()))
   const preview = useSharedValue(0)
   const scrubStart = useSharedValue(0)
   const swipeStartedAt = useSharedValue(0)
-  const scrubbing = useSharedValue(false)
   const scrubConfirmed = useSharedValue(false)
   const trackId = track?.id
   const durationMs = usePlayerStore((state) => state.durationMs)
+  const {
+    commitSeek,
+    displayedProgress,
+    dragging: scrubbing,
+    seek,
+  } = useSeekProgress(trackId, playbackId)
 
   useEffect(() => {
     setLoadingPlaybackId(null)
@@ -78,34 +77,6 @@ export const MiniPlayer = memo(function MiniPlayer({
     isLoading,
     playbackId,
   ])
-
-  useEffect(() => {
-    progress.value = playbackFraction(usePlayerStore.getState())
-    return usePlayerStore.subscribe((state, previous) => {
-      const trackChanged = state.playbackId !== previous.playbackId
-      if (trackChanged) {
-        scrubbing.value = false
-      }
-      const fraction = playbackFraction(state)
-      if (trackChanged || fraction !== playbackFraction(previous)) progress.value = fraction
-    })
-  }, [
-    progress,
-    scrubbing,
-  ])
-
-  const commitSeek = useCallback(
-    (id: string, generation: number, milliseconds: number) => {
-      const state = usePlayerStore.getState()
-      if (state.playbackId === generation) {
-        state.seek(id, milliseconds, generation)
-      }
-      progress.value = playbackFraction(usePlayerStore.getState())
-    },
-    [
-      progress,
-    ],
-  )
 
   const commitTrackSwipe = useCallback((id: string, generation: number, direction: number) => {
     const state = usePlayerStore.getState()
@@ -131,8 +102,8 @@ export const MiniPlayer = memo(function MiniPlayer({
     },
     onActivate: () => {
       if (width.value <= 0) return
-      scrubStart.value = progress.value
-      preview.value = progress.value
+      scrubStart.value = displayedProgress.value
+      preview.value = scrubStart.value
       scrubConfirmed.value = false
       scrubbing.value = true
     },
@@ -177,13 +148,12 @@ export const MiniPlayer = memo(function MiniPlayer({
         0,
         Math.min(1, scrubStart.value + event.translationX / width.value),
       )
-      progress.value = nextProgress
-      scheduleOnRN(commitSeek, trackId, playbackId, nextProgress * durationMs)
+      commitSeek(nextProgress, durationMs)
     },
   })
 
   const fillStyle = useAnimatedStyle(() => ({
-    width: width.value * (scrubbing.value ? preview.value : progress.value),
+    width: width.value * (scrubbing.value ? preview.value : displayedProgress.value),
   }))
 
   if (!track) return null
@@ -227,11 +197,7 @@ export const MiniPlayer = memo(function MiniPlayer({
               const action = event.nativeEvent.actionName
               if (action !== 'increment' && action !== 'decrement') return
               const direction = action === 'increment' ? 1 : -1
-              commitSeek(
-                track.id,
-                playbackId,
-                usePlayerStore.getState().positionMs + direction * 10000,
-              )
+              void seek(usePlayerStore.getState().positionMs + direction * 10000)
             }}
             requireToFail={scrubGesture}
             onPress={openPlayer}

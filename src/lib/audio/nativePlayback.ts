@@ -688,7 +688,7 @@ export function startNativePlayback(options: Options) {
       origin,
       targetMs: positionMs,
     })
-    void enqueue(async () => {
+    return enqueue(async () => {
       if (stopped) return
       consume(
         await native.soriQueueCommand(
