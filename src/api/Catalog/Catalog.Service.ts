@@ -761,6 +761,57 @@ const preparedSabr = new SourceResolution<
   Awaited<ReturnType<typeof CatalogService.resolveSabrDescriptor>>
 >()
 
+async function readAlbumMetadata(catalog: Innertube, item: CatalogItem, signal?: AbortSignal) {
+  const album = await catalog.music.getAlbum(item.id)
+  const header = album.header
+  const credits =
+    header instanceof YTNodes.MusicResponsiveHeader
+      ? header.strapline_text_one?.runs?.flatMap((run) => {
+          const id = 'endpoint' in run ? run.endpoint?.payload?.browseId : undefined
+          return typeof id === 'string' && id.startsWith('UC')
+            ? [
+                {
+                  id,
+                  title: run.text,
+                },
+              ]
+            : []
+        })
+      : header instanceof YTNodes.MusicDetailHeader && header.author?.channel_id
+        ? [
+            {
+              id: header.author.channel_id,
+              title: header.author.name,
+            },
+          ]
+        : undefined
+  const detail: CatalogItem = {
+    ...item,
+    subtitle: credits?.length ? credits.map((credit) => credit.title).join(', ') : item.subtitle,
+    artists: credits?.length ? credits : item.artists,
+    title: album.header?.title.toString() || item.title,
+    artworkUri: headerArtwork(album.header) ?? item.artworkUri,
+    year:
+      Number(
+        (album.header instanceof YTNodes.MusicDetailHeader
+          ? album.header.year
+          : album.header?.subtitle.toString()
+        )?.match(/\b(?:19|20)\d{2}\b/)?.[0],
+      ) || item.year,
+  }
+  signal?.throwIfAborted()
+  const items = normalizeItems(album.contents, 'song', detail)
+  detail.releaseType = resolveReleaseType(
+    header?.subtitle.toString(),
+    item.releaseType,
+    items.length,
+  )
+  return {
+    item: detail,
+    items,
+  }
+}
+
 async function preferAlbumAudio(tracks: CatalogItem[], album: CatalogItem, signal?: AbortSignal) {
   if (!tracks.some(isMusicVideo)) return tracks
 
@@ -883,28 +934,41 @@ export class CatalogService {
     }
   }
 
+  static async albumMetadata(item: CatalogItem, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const catalog = await getSession()
+    signal?.throwIfAborted()
+    return readAlbumMetadata(catalog, item, signal)
+  }
+
   static async trackArtworkVariants(song: CatalogItem, signal?: AbortSignal) {
     signal?.throwIfAborted()
     const catalog = await getSession()
     signal?.throwIfAborted()
     const info = await catalog.music.getInfo(song.id)
     signal?.throwIfAborted()
-    return linkedRecordingVariants(info, song.id).flatMap((variant) => {
-      const type = musicVideoType(variant?.endpoint)
-      if (!variant?.video_id || !type) return []
+    const linked = linkedRecordingVariants(info, song.id).flatMap((variant) => {
+      if (!variant?.video_id) return []
+      const type = musicVideoType(variant.endpoint)
+      if (variant.video_id !== song.id && !type) return []
       const album = albumFromTrackInfo(info, variant.video_id)
       const item = CatalogItemSchema.safeParse({
         ...song,
         id: variant.video_id,
         title: variant.title.toString() || song.title,
         artworkUri: bestArtwork(variant.thumbnail),
-        musicVideoType: type,
+        durationMs: variant.duration?.seconds
+          ? Math.round(variant.duration.seconds * 1000)
+          : song.durationMs,
+        musicVideoType: type ?? song.musicVideoType,
         album: album
           ? {
               id: album.id,
               title: album.title,
             }
-          : undefined,
+          : variant.video_id === song.id
+            ? song.album
+            : undefined,
         equivalentSongIds:
           variant.video_id !== song.id
             ? [
@@ -918,6 +982,17 @@ export class CatalogService {
           ]
         : []
     })
+    // Some recordings have a normal playlist panel without an audio/video wrapper.
+    const album = albumFromTrackInfo(info, song.id)
+    if (album && !linked.some((variant) => variant.id === song.id))
+      linked.push({
+        ...song,
+        album: {
+          id: album.id,
+          title: album.title,
+        },
+      })
+    return linked
   }
 
   static async search(query: string, kind: CatalogKind, signal?: AbortSignal) {
@@ -1158,55 +1233,9 @@ export class CatalogService {
         break
       }
       case 'album': {
-        const album = await catalog.music.getAlbum(item.id)
-        const header = album.header
-        const credits =
-          header instanceof YTNodes.MusicResponsiveHeader
-            ? header.strapline_text_one?.runs?.flatMap((run) => {
-                const id = 'endpoint' in run ? run.endpoint?.payload?.browseId : undefined
-                return typeof id === 'string' && id.startsWith('UC')
-                  ? [
-                      {
-                        id,
-                        title: run.text,
-                      },
-                    ]
-                  : []
-              })
-            : header instanceof YTNodes.MusicDetailHeader && header.author?.channel_id
-              ? [
-                  {
-                    id: header.author.channel_id,
-                    title: header.author.name,
-                  },
-                ]
-              : undefined
-        detail = {
-          ...item,
-          subtitle: credits?.length
-            ? credits.map((credit) => credit.title).join(', ')
-            : item.subtitle,
-          artists: credits?.length ? credits : item.artists,
-          title: album.header?.title.toString() || item.title,
-          artworkUri: headerArtwork(album.header) ?? item.artworkUri,
-          year:
-            Number(
-              (album.header instanceof YTNodes.MusicDetailHeader
-                ? album.header.year
-                : album.header?.subtitle.toString()
-              )?.match(/\b(?:19|20)\d{2}\b/)?.[0],
-            ) || item.year,
-        }
-        items = await preferAlbumAudio(
-          normalizeItems(album.contents, 'song', detail),
-          detail,
-          signal,
-        )
-        detail.releaseType = resolveReleaseType(
-          header?.subtitle.toString(),
-          item.releaseType,
-          items.length,
-        )
+        const album = await readAlbumMetadata(catalog, item, signal)
+        detail = album.item
+        items = await preferAlbumAudio(album.items, detail, signal)
         break
       }
       case 'artist': {

@@ -1,6 +1,9 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { trackReleaseQuery } from '@/api/Catalog/Catalog.TrackReleases'
+import { refreshLibraryArtwork } from '@/lib/artworkCache'
+import { diagnosticFailure } from '@/lib/diagnostics'
 import {
   emptyDownloadedIds,
   getLibraryRecordingIndex,
@@ -13,11 +16,17 @@ import {
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { TrackLibraryData } from '@/lib/musicDb/models'
 import { withMusicPersistence } from '@/lib/musicDb/persistence'
+import { queryClient } from '@/lib/qc'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
 
 type TrackLibrary = TrackLibraryData & {
-  setMembership: (id: string, inLibrary: boolean, item?: CatalogItem) => void
+  setMembership: (
+    id: string,
+    inLibrary: boolean,
+    item?: CatalogItem,
+    searchReleases?: readonly CatalogItem[],
+  ) => void
   saveTracks: (tracks: readonly PlayerTrack[]) => void
   toggleFavorite: (id: string, item?: CatalogItem) => void
 }
@@ -78,8 +87,10 @@ export const useTrackLibrary = create<TrackLibrary>()(
           }
         })
       },
-      setMembership: (id, inLibrary, item) => {
+      setMembership: (id, inLibrary, item, searchReleases) => {
         if (item) getMusicRepository().rememberCatalogItem(item)
+        let savedId: string | undefined
+        const savedAt = Date.now()
         set((state) => {
           const group = currentRecordingIndex(state).find(id, item ?? readTrackItem(id)) ?? []
           const membershipById = {
@@ -92,7 +103,8 @@ export const useTrackLibrary = create<TrackLibrary>()(
             if (recordingStatus(group).explicitlySaved) return state
             const targetId = group[0]?.id ?? id
             membershipById[targetId] = true
-            addedAtById[targetId] = Date.now()
+            addedAtById[targetId] = savedAt
+            savedId = targetId
           } else {
             for (const targetId of new Set([
               id,
@@ -107,6 +119,19 @@ export const useTrackLibrary = create<TrackLibrary>()(
             addedAtById,
           }
         })
+        const savedTrackId = savedId
+        if (!savedTrackId) return
+        const song = item ?? readTrackItem(id)
+        if (song?.kind !== 'song') return
+        void queryClient
+          .fetchQuery(trackReleaseQuery(song, searchReleases))
+          .then(({ appearances }) => {
+            if (useTrackLibrary.getState().addedAtById[savedTrackId] === savedAt)
+              rememberTrackReleases(savedTrackId, appearances)
+          })
+          .catch((error) => {
+            diagnosticFailure('catalog', 'saved_track_releases_failed', error, {}, 'warn')
+          })
       },
       toggleFavorite: (id, item) => {
         if (item) getMusicRepository().rememberCatalogItem(item)
@@ -138,6 +163,25 @@ export const useTrackLibrary = create<TrackLibrary>()(
     },
   ),
 )
+
+export function rememberTrackReleases(id: string, appearances: readonly CatalogItem[]) {
+  if (!appearances.length || useTrackLibrary.getState().membershipById[id] !== true) return
+  const track = readTrackItem(id)
+  if (!track) return
+  const repository = getMusicRepository()
+  const version = repository.getCatalogVersion()
+  repository.rememberCatalogItems([
+    ...appearances,
+    {
+      ...track,
+      albumAppearances: appearances.map((album) => ({
+        id: album.id,
+        title: album.title,
+      })),
+    },
+  ])
+  if (repository.getCatalogVersion() !== version) refreshLibraryArtwork()
+}
 
 export function useCatalogVersion() {
   const repository = getMusicRepository()

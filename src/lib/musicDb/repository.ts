@@ -427,6 +427,12 @@ export class MusicRepository {
        JOIN library_tracks ON library_tracks.track_id = tracks.id
        WHERE albums.artwork_uri IS NOT NULL
        UNION
+       SELECT albums.artwork_uri FROM tracks
+       JOIN library_tracks ON library_tracks.track_id = tracks.id
+       JOIN json_each(tracks.catalog_json, '$.albumAppearances') AS appearances
+       JOIN albums ON albums.id = json_extract(appearances.value, '$.id')
+       WHERE albums.artwork_uri IS NOT NULL
+       UNION
        SELECT artwork_uri FROM playlists
        WHERE artwork_uri IS NOT NULL AND COALESCE(removed_from_library, 0) = 0`,
       )

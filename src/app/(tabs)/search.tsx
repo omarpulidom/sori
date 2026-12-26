@@ -375,11 +375,18 @@ const SearchResults = memo(function SearchResults({
       rememberCatalog,
     ],
   )
+  const searchReleases = useMemo(
+    () => ordered.items.filter((item) => item.kind === 'album'),
+    [
+      ordered.items,
+    ],
+  )
 
   return (
     <MusicList
       key={searchKey}
       items={items}
+      searchReleases={term ? searchReleases : undefined}
       recycleItems={!!term}
       header={header}
       emptyContent={

@@ -85,9 +85,11 @@ const MusicRow = memo(function MusicRow({
   artworkRef,
   isArtworkHidden,
   added,
+  searchReleases,
 }: {
   item: MusicItem
   added?: boolean
+  searchReleases?: readonly CatalogItem[]
   index: number
   trackNumber?: number
   height?: number
@@ -185,7 +187,7 @@ const MusicRow = memo(function MusicRow({
                     className='w-[36px] h-[44px] items-center justify-center'
                     accessibilityRole='button'
                     accessibilityLabel={`Agregar a biblioteca ${item.title}`}
-                    onPress={() => setMembership(item.id, true, item.catalogItem)}
+                    onPress={() => setMembership(item.id, true, item.catalogItem, searchReleases)}
                   >
                     <Ionicons name='add' size={trackAddIconSize} color={trackActionColor} />
                   </Pressable>
@@ -231,6 +233,7 @@ export function MusicList({
   onChooseCatalogSong,
   addedCatalogIds,
   recycleItems = true,
+  searchReleases,
 }: {
   items: MusicItem[]
   header?: ReactElement
@@ -245,6 +248,7 @@ export function MusicList({
   onChooseCatalogSong?: (item: CatalogItem) => void
   addedCatalogIds?: ReadonlySet<string>
   recycleItems?: boolean
+  searchReleases?: readonly CatalogItem[]
   collection?: {
     header: ReactElement
     footer: ReactElement
@@ -273,13 +277,28 @@ export function MusicList({
     },
   )
 
+  const collectionRow = collection !== undefined
+  const collectionPlay = collection?.onPlay
+  const keyExtractor = useCallback(
+    (item: MusicItem, index: number) =>
+      collectionRow
+        ? `${item.id}:${index}`
+        : `${isTrack(item) ? 'track' : itemCollection(item).kind}:${item.id}`,
+    [
+      collectionRow,
+    ],
+  )
   const [menuSelection, setMenuSelection] = useState<{
     item: MusicItem
     index: number
   } | null>(null)
+  const currentMenuItem = menuSelection ? items[menuSelection.index] : undefined
   const menuItem =
-    menuSelection && items[menuSelection.index] === menuSelection.item
-      ? menuSelection.item
+    menuSelection &&
+    currentMenuItem &&
+    keyExtractor(currentMenuItem, menuSelection.index) ===
+      keyExtractor(menuSelection.item, menuSelection.index)
+      ? currentMenuItem
       : undefined
   const recentSearchItem = menuItem?.catalogItem
   const recentSearchAction =
@@ -358,18 +377,6 @@ export function MusicList({
       getItemType,
     ],
   )
-  const collectionRow = collection !== undefined
-  const collectionPlay = collection?.onPlay
-  const keyExtractor = useCallback(
-    (item: MusicItem, index: number) =>
-      collectionRow
-        ? `${item.id}:${index}`
-        : `${isTrack(item) ? 'track' : itemCollection(item).kind}:${item.id}`,
-    [
-      collectionRow,
-    ],
-  )
-
   const selectItem = useCallback(
     (item: MusicItem, index: number) => {
       if (items[index] !== item) return
@@ -421,6 +428,7 @@ export function MusicList({
         onOptions={setMenuSelection}
         artworkRef={artworkRef}
         isArtworkHidden={isArtworkHidden}
+        searchReleases={searchReleases}
       />
     ),
     [
@@ -432,6 +440,7 @@ export function MusicList({
       isArtworkHidden,
       onChooseCatalogSong,
       addedCatalogIds,
+      searchReleases,
     ],
   )
 

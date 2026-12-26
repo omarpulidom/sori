@@ -294,6 +294,19 @@ export class CatalogRepository {
       artists: incoming.artists?.length
         ? incoming.artists
         : (previous?.artists ?? incoming.artists),
+      albumAppearances: incoming.albumAppearances?.length
+        ? Array.from(
+            new Map(
+              [
+                ...(previous?.albumAppearances ?? []),
+                ...incoming.albumAppearances,
+              ].map((album) => [
+                album.id,
+                album,
+              ]),
+            ).values(),
+          )
+        : previous?.albumAppearances,
       equivalentSongIds: incoming.equivalentSongIds?.length
         ? [
             ...new Set([

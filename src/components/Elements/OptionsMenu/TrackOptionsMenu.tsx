@@ -3,8 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Platform, ScrollView, Text, useWindowDimensions, View } from 'react-native'
-import { albumTrackTitle } from '@/api/Catalog/Catalog.AlbumTracks'
-import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { trackReleaseQuery } from '@/api/Catalog/Catalog.TrackReleases'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
@@ -16,7 +16,12 @@ import { songArtworkChoices } from '@/lib/songArtworkChoices'
 import { usePlaylistStore } from '@/store/playlists'
 import { setSongArtwork, trackArtworkIds, useSongArtworkUri } from '@/store/songArtwork'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
+import {
+  rememberTrackReleases,
+  useCatalogVersion,
+  useTrackLibrary,
+  useTrackLibraryStatus,
+} from '@/store/trackLibrary'
 import {
   AddToPlaylistOptions,
   CollectionQueueActions,
@@ -31,6 +36,7 @@ export type TrackMenuSource = {
 
 function TrackOptions({
   track,
+  album,
   source,
   showFavorite,
   showAddToLibrary,
@@ -40,6 +46,7 @@ function TrackOptions({
   onNavigate,
 }: {
   track: PlayerTrack
+  album?: Pick<CatalogItem, 'id' | 'title'>
   source?: TrackMenuSource
   showFavorite: boolean
   showAddToLibrary: boolean
@@ -69,7 +76,6 @@ function TrackOptions({
       ),
   )
   const removeTrack = usePlaylistStore((state) => state.removeTrack)
-  const album = track.catalogItem?.album
   const artist = track.catalogItem?.artists?.[0]
   const albumId =
     album && (source?.kind !== 'album' || source.id !== album.id) ? album.id : undefined
@@ -230,6 +236,9 @@ export function TrackOptionsMenu({
   const [panel, setPanel] = useState<'playlist' | 'artwork'>()
   const artworkOverride = useSongArtworkUri(track)
   const song = track?.catalogItem
+  const trackId = track?.id
+  const catalogVersion = useCatalogVersion()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: SQLite can gain releases while this menu is open.
   const localArtworkItems = useMemo(() => {
     if (!track) return []
     const repository = getMusicRepository()
@@ -239,31 +248,47 @@ export function TrackOptionsMenu({
     ]
   }, [
     track,
+    catalogVersion,
   ])
-  const { data: remoteArtworkItems } = useQuery({
-    queryKey: [
-      'song-artwork-options',
-      song?.id,
-    ],
+  const { data: remoteArtwork } = useQuery({
+    ...trackReleaseQuery(song),
     enabled: !!song,
-    staleTime: 10 * 60_000,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      if (!song) return []
-      const query = `${albumTrackTitle(song)} ${song.artists?.map((artist) => artist.title).join(' ') || song.subtitle || ''}`
-      const responses = await Promise.allSettled([
-        CatalogService.search(query, 'song', signal),
-        CatalogService.search(query, 'album', signal),
-        CatalogService.trackArtworkVariants(song, signal),
-      ])
-      signal.throwIfAborted()
-      if (responses.every((response) => response.status === 'rejected'))
-        throw new Error('No se pudieron buscar portadas')
-      return responses.flatMap((response) =>
-        response.status === 'fulfilled' ? response.value : [],
-      )
-    },
   })
+  useEffect(() => {
+    if (trackId && remoteArtwork) rememberTrackReleases(trackId, remoteArtwork.appearances)
+  }, [
+    trackId,
+    remoteArtwork,
+  ])
+  const storedSong = localArtworkItems.find((item) => item.kind === 'song' && item.id === song?.id)
+  const confirmedReleases = useMemo(() => {
+    const releaseIds = new Set(
+      [
+        ...(song?.albumAppearances ?? []),
+        ...(storedSong?.albumAppearances ?? []),
+      ].map((album) => album.id),
+    )
+    return [
+      ...localArtworkItems.filter((item) => item.kind === 'album' && releaseIds.has(item.id)),
+      ...(remoteArtwork?.appearances ?? []),
+    ]
+  }, [
+    song,
+    storedSong,
+    localArtworkItems,
+    remoteArtwork,
+  ])
+  const destinationAlbum =
+    confirmedReleases.find((item) => item.releaseType === 'album') ??
+    confirmedReleases.find((item) => item.releaseType === 'ep') ??
+    storedSong?.album ??
+    song?.album ??
+    (track?.albumId && track.albumTitle
+      ? {
+          id: track.albumId,
+          title: track.albumTitle,
+        }
+      : undefined)
   const artwork = useMemo(
     () =>
       track &&
@@ -271,21 +296,22 @@ export function TrackOptionsMenu({
         track,
         [
           ...localArtworkItems,
-          ...(remoteArtworkItems ?? []),
+          ...(remoteArtwork?.items ?? []),
         ],
         artworkOverride,
+        confirmedReleases,
       ),
     [
       track,
       localArtworkItems,
-      remoteArtworkItems,
+      remoteArtwork,
       artworkOverride,
+      confirmedReleases,
     ],
   )
   const canChangeArtwork =
     !!artworkOverride || !!artwork?.choices.some((choice) => choice.uri !== artwork.defaultUri)
   const { height } = useWindowDimensions()
-  const trackId = track?.id
   const openPlaylistCreation = usePlaylistCreation()
   const pendingCreation = useRef<PlayerTrack[] | undefined>(undefined)
 
@@ -429,6 +455,7 @@ export function TrackOptionsMenu({
             </Text>
             <TrackOptions
               track={track}
+              album={destinationAlbum}
               source={source}
               showFavorite={showFavorite}
               showAddToLibrary={showAddToLibrary}

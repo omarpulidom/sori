@@ -479,6 +479,23 @@ function albumArtistKey(item: CatalogItem) {
     .join('|')
 }
 
+function librarySongReleases(song?: CatalogItem) {
+  const original = albumFromSong(song)
+  const verified = (song?.albumAppearances ?? [])
+    .map((album) => readAlbumItem(album.id))
+    .filter((album): album is CatalogItem => album !== undefined)
+  const albums = verified.filter(
+    (album) => album.releaseType === 'album' || album.releaseType === 'ep',
+  )
+  if (albums.length) return albums
+  return original && !verified.some((album) => album.id === original.id)
+    ? [
+        ...verified,
+        original,
+      ]
+    : verified
+}
+
 function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRecordingIndex) {
   const cached = albumGroupsByIndex.get(index)
   if (cached) return cached
@@ -493,8 +510,7 @@ function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRe
     if (!recordingStatus(group).inLibrary) continue
     for (const entry of group) {
       if (!entry.membership && !entry.favorite && !entry.inPlaylist && !entry.downloaded) continue
-      const album = albumFromSong(entry.item)
-      if (album) add(album.id, album)
+      for (const album of librarySongReleases(entry.item)) add(album.id, album)
     }
   }
 
@@ -633,15 +649,14 @@ export function libraryAlbumsFromIndex(
     if (!recordingStatus(group).inLibrary) continue
     for (const entry of group) {
       if (!entry.membership && !entry.favorite && !entry.inPlaylist && !entry.downloaded) continue
-      const album = albumFromSong(entry.item)
-      if (!album) continue
       const dates = [
         entry.addedAt,
         entry.albumDate,
         entry.inPlaylist ? playlistDates.get(entry.id) : undefined,
         entry.downloaded ? downloadDates.get(entry.id) : undefined,
       ].filter((date): date is number => date !== undefined)
-      addDate(album.id, dates.length ? Math.max(...dates) : undefined)
+      const date = dates.length ? Math.max(...dates) : undefined
+      for (const album of librarySongReleases(entry.item)) addDate(album.id, date)
     }
   }
   return libraryAlbumGroups(albumDates, index).map(({ items, representative }) => {
@@ -714,7 +729,9 @@ export function libraryAlbumTracksFromIndex(
     if (represented.has(group) || !recordingStatus(group).inLibrary) continue
     const entry = group.find(
       (value) =>
-        value.item?.album?.id && albumIds.has(value.item.album.id) && primarilySaved(value, group),
+        ((value.item?.album && albumIds.has(value.item.album.id)) ||
+          value.item?.albumAppearances?.some((album) => albumIds.has(album.id))) &&
+        primarilySaved(value, group),
     )
     if (!entry?.item || seenIds.has(entry.id)) continue
     const track = catalogAlbumTrack(preferKnownAlbumAudio(entry.item), album)

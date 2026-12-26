@@ -43,6 +43,7 @@ export function songArtworkChoices(
   track: PlayerTrack,
   items: readonly CatalogItem[],
   selectedUri?: string,
+  confirmedReleases: readonly CatalogItem[] = [],
 ) {
   const song = track.catalogItem
   const recordings = song
@@ -51,6 +52,8 @@ export function songArtworkChoices(
   const albumIds = new Set([
     track.albumId,
     song?.album?.id,
+    ...(song?.albumAppearances?.map((album) => album.id) ?? []),
+    ...confirmedReleases.map((album) => album.id),
     ...recordings.map((item) => item.album?.id),
   ])
   const releases = items.filter(

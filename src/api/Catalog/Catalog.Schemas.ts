@@ -42,6 +42,7 @@ export const CatalogItemSchema = z.object({
   equivalentSongIds: z.array(z.string().min(1)).optional(),
   artists: z.array(CatalogReferenceSchema).optional(),
   album: CatalogReferenceSchema.optional(),
+  albumAppearances: z.array(CatalogReferenceSchema).optional(),
 })
 
 export const CatalogPageSchema = z.object({
