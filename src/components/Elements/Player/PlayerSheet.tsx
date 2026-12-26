@@ -10,7 +10,6 @@ import {
 } from '@gorhom/bottom-sheet'
 import MaskedView from '@react-native-masked-view/masked-view'
 import { router } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
 import {
   type ComponentType,
   createContext,
@@ -217,7 +216,6 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
       >
         {children}
       </View>
-      {isOpen && <StatusBar style='light' />}
       <BottomSheetModal
         ref={sheet}
         name='player'

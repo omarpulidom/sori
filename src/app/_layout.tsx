@@ -1,8 +1,8 @@
 import '../global.css'
 import { useFonts } from '@expo-google-fonts/inter'
+import { AdaptiveStatusBar } from '@rbayuokt/expo-adaptive-status-bar'
 import { Stack, usePathname } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
-import { StatusBar } from 'expo-status-bar'
 import { useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 import { Colors } from '@/components/colors'
@@ -21,6 +21,10 @@ import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary } from '@/store/trackLibrary'
 
 void SplashScreen.preventAutoHideAsync()
+AdaptiveStatusBar.enable({
+  strategy: 'automatic',
+  fallbackStyle: 'dark',
+})
 
 export default function RootLayout() {
   const [loaded, error] = useFonts(AppFonts)
@@ -113,7 +117,6 @@ export default function RootLayout() {
 
   return (
     <AppProviders>
-      <StatusBar style='dark' />
       <CollectionTransitionProvider>
         <Stack
           screenOptions={{

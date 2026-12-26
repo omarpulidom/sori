@@ -1,7 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
 import MaskedView from '@react-native-masked-view/masked-view'
-import { useIsFocused } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
 import { type ComponentType, type ReactElement, type ReactNode, useCallback, useState } from 'react'
 import {
   type ImageSourcePropType,
@@ -355,12 +353,10 @@ export function CollectionHeroToolbar({
     onPress: () => void
   }
 }) {
-  const focused = useIsFocused()
   const color = motion.toolbarOnArtwork ? Colors.onPrimary : Colors.primary
 
   return (
     <>
-      {focused && <StatusBar style={motion.toolbarOnArtwork ? 'light' : 'dark'} />}
       <View
         pointerEvents='none'
         style={[
