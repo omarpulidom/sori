@@ -1,5 +1,6 @@
+import { LegendList } from '@legendapp/list/react-native'
 import { useMemo } from 'react'
-import { ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogArtistReleaseSources, CatalogItem } from '@/api/Catalog/Catalog.Schemas'
@@ -25,7 +26,7 @@ function ReleaseShelf({
   loading?: boolean
   onRetry?: () => void
 }) {
-  const { width } = useWindowDimensions()
+  const { width, fontScale } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const availableWidth = width - insets.left - insets.right
   const cardSize = Math.round(Math.min(156, Math.max(116, availableWidth * 0.35)))
@@ -38,11 +39,22 @@ function ReleaseShelf({
       >
         {title}
       </Text>
-      <ScrollView
+      <LegendList
         horizontal
         nestedScrollEnabled
         showsHorizontalScrollIndicator={false}
-        className='grow-0 mx-[-22px]'
+        style={{
+          flexGrow: 0,
+          marginHorizontal: -22,
+          minHeight: cardSize + 12 + Math.ceil(36 * fontScale),
+        }}
+        data={albums}
+        keyExtractor={(album) => album.id}
+        getFixedItemSize={() => cardSize}
+        extraData={cardSize}
+        recycleItems
+        maintainVisibleContentPosition={false}
+        renderItem={({ item }) => <AlbumRow album={item} gridSize={cardSize} />}
         snapToInterval={cardSize + 12}
         snapToAlignment='start'
         decelerationRate='fast'
@@ -72,24 +84,25 @@ function ReleaseShelf({
           gap: 12,
           paddingBottom: 4,
         }}
-      >
-        {albums.map((album) => (
-          <AlbumRow key={album.id} album={album} gridSize={cardSize} />
-        ))}
-        {(loading || onRetry) && (
-          <View
-            className='justify-center'
-            style={{
-              width: cardSize,
-            }}
-          >
-            <CatalogStatus
-              message={loading ? 'Cargando…' : 'No se pudieron cargar más lanzamientos'}
-              onRetry={onRetry}
-            />
-          </View>
-        )}
-      </ScrollView>
+        ListFooterComponentStyle={{
+          marginLeft: 12,
+        }}
+        ListFooterComponent={
+          loading || onRetry ? (
+            <View
+              className='justify-center'
+              style={{
+                width: cardSize,
+              }}
+            >
+              <CatalogStatus
+                message={loading ? 'Cargando…' : 'No se pudieron cargar más lanzamientos'}
+                onRetry={onRetry}
+              />
+            </View>
+          ) : undefined
+        }
+      />
     </View>
   )
 }
