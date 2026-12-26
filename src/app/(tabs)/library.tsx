@@ -5,6 +5,7 @@ import {
   Keyboard,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   useWindowDimensions,
@@ -20,7 +21,7 @@ import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { ScrollEdgeBackdrop } from '@/components/Elements/ScrollEdgeBackdrop'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
-import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
+import { TabLegendList } from '@/components/Elements/TabDock/DockContext'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
@@ -425,7 +426,7 @@ export default function LibraryScreen() {
     if (shuffleActive) player.clearShuffle()
     else player.playShuffled(sortedSongs)
   }
-  const { width } = useWindowDimensions()
+  const { width, fontScale } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const headerHeight = insets.top + headerContentHeight
   const layoutSection = controls.layout === 'songs' ? undefined : controls.layout
@@ -433,6 +434,54 @@ export default function LibraryScreen() {
   const availableWidth = width - insets.left - insets.right - 44
   const columns = Math.max(2, Math.floor((availableWidth + 12) / 170))
   const gridSize = isGrid ? Math.floor((availableWidth - (columns - 1) * 12) / columns) : undefined
+  const collectionColumns = isGrid ? columns : 1
+  const collectionRowHeight = 82 + StyleSheet.hairlineWidth
+  const collections = section === 'albums' ? sortedAlbums : sortedPlaylists
+  const collectionRows = useMemo(
+    () =>
+      section === 'albums' || section === 'playlists'
+        ? Array.from(
+            {
+              length: Math.ceil(collections.length / collectionColumns),
+            },
+            (_, index) => {
+              const start = index * collectionColumns
+              return collections.slice(start, start + collectionColumns)
+            },
+          )
+        : [],
+    [
+      section,
+      collections,
+      collectionColumns,
+    ],
+  )
+  function collectionRowSize(index: number) {
+    // Grid labels use 18- and 15-point lines, with 6 points above and 2 between.
+    return gridSize === undefined
+      ? collectionRowHeight
+      : gridSize + 41 + (index < collectionRows.length - 1 ? 24 : 0)
+  }
+  function renderCollection(item: (typeof collections)[number]) {
+    if (!('trackIds' in item)) return <AlbumRow key={item.id} album={item} gridSize={gridSize} />
+
+    const tracks = getPlaylistTracks(item)
+    const artwork = playlistArtwork(item.artworkUri)
+    return (
+      <CollectionRow
+        key={item.id}
+        collection={{
+          kind: 'playlist',
+          id: item.id,
+        }}
+        title={item.title}
+        subtitle={`${tracks.length} ${tracks.length === 1 ? 'canción' : 'canciones'}`}
+        artwork={artwork}
+        playlistArtworks={artwork ? undefined : tracks.slice(0, 3).map((track) => track.artwork)}
+        gridSize={gridSize}
+      />
+    )
+  }
   function selectLayout(target: LayoutSection, layout: LibraryLayout) {
     setLayout(target, layout)
     closeOptions()
@@ -544,72 +593,48 @@ export default function LibraryScreen() {
             }
           />
         ) : (
-          <TabScrollView
-            topInset={headerHeight}
-            key={`${section}-${isGrid}`}
+          <TabLegendList
+            key={`${section}-${collectionColumns}-${gridSize ?? 'list'}`}
+            topInset={headerHeight + (gridSize === undefined ? 0 : 10)}
             fadeEdges
-            contentContainerClassName='px-[22px]'
-          >
-            {section === 'playlists' && (
-              <>
-                <View
-                  className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}
-                >
-                  {sortedPlaylists.map((playlist) => {
-                    const tracks = getPlaylistTracks(playlist)
-                    const artwork = playlistArtwork(playlist.artworkUri)
-                    return (
-                      <CollectionRow
-                        key={playlist.id}
-                        collection={{
-                          kind: 'playlist',
-                          id: playlist.id,
-                        }}
-                        title={playlist.title}
-                        subtitle={`${tracks.length} ${tracks.length === 1 ? 'canción' : 'canciones'}`}
-                        artwork={artwork}
-                        playlistArtworks={
-                          artwork ? undefined : tracks.slice(0, 3).map((track) => track.artwork)
-                        }
-                        gridSize={gridSize}
-                      />
-                    )
-                  })}
-                </View>
-                {!sortedPlaylists.length && (
-                  <CatalogStatus
-                    message={
-                      query.trim()
-                        ? 'Sin resultados'
-                        : favoriteOnly
-                          ? 'Sin playlists favoritas'
-                          : 'Sin playlists'
-                    }
-                  />
-                )}
-              </>
-            )}
-            {section === 'albums' &&
-              (sortedAlbums.length ? (
-                <View
-                  className={isGrid ? 'flex-row flex-wrap gap-x-[12px] gap-y-[24px]' : undefined}
-                >
-                  {sortedAlbums.map((album) => (
-                    <AlbumRow key={album.id} album={album} gridSize={gridSize} />
-                  ))}
-                </View>
-              ) : (
-                <CatalogStatus
-                  message={
-                    query.trim()
-                      ? 'Sin resultados'
-                      : favoriteOnly
+            contentContainerStyle={{
+              paddingHorizontal: 22,
+            }}
+            data={collectionRows}
+            keyExtractor={(row) => row[0].id}
+            estimatedItemSize={collectionRowSize(0)}
+            getFixedItemSize={fontScale <= 1 ? (_, index) => collectionRowSize(index) : undefined}
+            experimental_hideItemsUntilMeasured={fontScale > 1}
+            recycleItems={gridSize === undefined && fontScale <= 1}
+            maintainVisibleContentPosition={false}
+            ListEmptyComponent={
+              <CatalogStatus
+                message={
+                  query.trim()
+                    ? 'Sin resultados'
+                    : section === 'albums'
+                      ? favoriteOnly
                         ? 'Sin álbumes favoritos'
                         : 'Sin álbumes'
-                  }
-                />
-              ))}
-          </TabScrollView>
+                      : favoriteOnly
+                        ? 'Sin playlists favoritas'
+                        : 'Sin playlists'
+                }
+              />
+            }
+            renderItem={({ item: row, index }) => (
+              <View
+                className={gridSize === undefined ? undefined : 'flex-row gap-x-[12px]'}
+                style={{
+                  height: fontScale <= 1 ? collectionRowSize(index) : undefined,
+                  paddingBottom:
+                    gridSize !== undefined && index < collectionRows.length - 1 ? 24 : 0,
+                }}
+              >
+                {row.map(renderCollection)}
+              </View>
+            )}
+          />
         )}
         {songLayout === 'wheel' && (wheelRequested || wheelVisible) && (
           <View

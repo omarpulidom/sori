@@ -109,10 +109,24 @@ export function CollectionRow({
         </View>
       )}
       <View className={gridSize ? 'min-w-0 gap-[2px]' : 'flex-1 min-w-0 gap-[4px]'}>
-        <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
+        <Text
+          className={
+            gridSize
+              ? 'font-inter-semibold text-[15px] leading-[18px] text-primary'
+              : 'font-inter-semibold text-[15px] text-primary'
+          }
+          numberOfLines={1}
+        >
           {title}
         </Text>
-        <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
+        <Text
+          className={
+            gridSize
+              ? 'font-inter-regular text-[12px] leading-[15px] text-muted'
+              : 'font-inter-regular text-[12px] text-muted'
+          }
+          numberOfLines={1}
+        >
           {subtitle}
         </Text>
       </View>
