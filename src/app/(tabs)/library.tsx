@@ -44,6 +44,8 @@ import { useTrackDownloads } from '@/store/trackDownloads'
 import { useCatalogVersion, useLibraryAlbums, useTrackLibrary } from '@/store/trackLibrary'
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
 
+const LIBRARY_LIST_TOP_SPACING = 10
+
 const SECTIONS = [
   {
     key: 'playlists',
@@ -541,6 +543,7 @@ export default function LibraryScreen() {
               }
               header={
                 <SongListActions
+                  topPadding={LIBRARY_LIST_TOP_SPACING}
                   tracks={sortedSongs}
                   disabled={!sortedSongs.length}
                   shuffleActive={shuffleActive}
@@ -558,6 +561,7 @@ export default function LibraryScreen() {
             ready={readyDownloads}
             header={
               <SongListActions
+                topPadding={LIBRARY_LIST_TOP_SPACING}
                 tracks={readyDownloads}
                 disabled={!readyDownloads.length}
                 shuffleActive={downloadShuffleActive}
@@ -595,7 +599,7 @@ export default function LibraryScreen() {
         ) : (
           <TabLegendList
             key={`${section}-${collectionColumns}-${gridSize ?? 'list'}`}
-            topInset={headerHeight + (gridSize === undefined ? 0 : 10)}
+            topInset={headerHeight + (gridSize === undefined ? 0 : LIBRARY_LIST_TOP_SPACING)}
             fadeEdges
             contentContainerStyle={{
               paddingHorizontal: 22,

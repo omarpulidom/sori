@@ -196,9 +196,19 @@ export function SongActions({
   )
 }
 
-export function SongListActions(props: SongActionsProps) {
+export function SongListActions({
+  topPadding = 19,
+  ...props
+}: SongActionsProps & {
+  topPadding?: number
+}) {
   return (
-    <View className='pt-[19px] pb-[12px]'>
+    <View
+      className='pb-[12px]'
+      style={{
+        paddingTop: topPadding,
+      }}
+    >
       <SongActions {...props} />
     </View>
   )
