@@ -49,7 +49,7 @@ export class CatalogHooks {
       [
         'catalog',
         'youtube-music',
-        'detail-v5',
+        'detail-v8',
         item?.kind,
         item?.id,
       ] as const,
@@ -318,6 +318,10 @@ export class CatalogHooks {
         return CatalogService.detail(item, signal)
       },
       enabled: item !== null,
+      staleTime: (query) =>
+        item?.kind === 'album' && query.state.data?.items.some(isMusicVideo)
+          ? 5 * 60_000
+          : Infinity,
     })
   }
 }

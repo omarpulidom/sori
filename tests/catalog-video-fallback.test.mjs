@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { preferAlbumTrackAudio } from '../src/api/Catalog/Catalog.AlbumTracks'
 import {
   appendSearchResults,
   hasAudioVersion,
@@ -34,6 +35,75 @@ const officialVideo = {
   musicVideoType: 'MUSIC_VIDEO_TYPE_OMV',
   durationMs: 222000,
 }
+
+test('album audio still matches when the video title adds a media label or heart', () => {
+  const video = {
+    ...officialVideo,
+    title: 'De Cora 💙 (Official Video)',
+    durationMs: 195000,
+  }
+  const audio = {
+    ...song,
+    title: 'De Cora <3',
+    durationMs: 191000,
+  }
+  expect(
+    preferAlbumTrackAudio(video, [
+      audio,
+    ]).id,
+  ).toBe(audio.id)
+
+  const labelledVideo = {
+    ...officialVideo,
+    title: 'Aquel Nap ZzZz (Audio Official)',
+  }
+  const albumAudio = {
+    ...song,
+    title: 'Aquel Nap ZzZz',
+  }
+  expect(
+    preferAlbumTrackAudio(labelledVideo, [
+      albumAudio,
+    ]).id,
+  ).toBe(albumAudio.id)
+})
+
+test('album audio matches a credited remix without replacing it with the original', () => {
+  const guest = {
+    id: 'UCguest',
+    title: 'Camilo',
+  }
+  const video = {
+    ...officialVideo,
+    title: 'Tattoo (Remix)',
+    durationMs: 223000,
+  }
+  const original = {
+    ...song,
+    title: 'Tattoo',
+    durationMs: 223000,
+  }
+  const remix = {
+    ...original,
+    id: 'remix',
+    title: 'Tattoo (Remix with Camilo)',
+    artists: [
+      ...song.artists,
+      guest,
+    ],
+  }
+  expect(
+    preferAlbumTrackAudio(video, [
+      original,
+    ]),
+  ).toBe(video)
+  expect(
+    preferAlbumTrackAudio(video, [
+      original,
+      remix,
+    ]).id,
+  ).toBe(remix.id)
+})
 
 test('new search pages and videos that finish verification later append to the visible results', () => {
   const audioOne = {

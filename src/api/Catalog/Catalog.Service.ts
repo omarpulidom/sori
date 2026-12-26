@@ -25,6 +25,7 @@ import {
   releaseMatchesAudience,
 } from '@/lib/musicReleaseAudience'
 import { albumFromSong } from '@/lib/recentMusic'
+import { albumTrackTitle, preferAlbumTrackAudio } from './Catalog.AlbumTracks'
 import { registerCatalogParsers } from './Catalog.Parser'
 import { readReleaseType, resolveReleaseType } from './Catalog.ReleaseTypes'
 import {
@@ -372,6 +373,15 @@ function normalize(
       return undefined
     // Album shelves can label their musical tracks as video internally.
     const type = responsiveMusicVideoType(node)
+    const albumAudioEndpoint =
+      album &&
+      [
+        node.endpoint,
+        node.overlay?.content?.endpoint,
+      ].find(
+        (endpoint) =>
+          endpoint?.payload?.videoId && musicVideoType(endpoint) === 'MUSIC_VIDEO_TYPE_ATV',
+      )
     const musicalVideo =
       includeMusicVideos &&
       node.item_type === 'video' &&
@@ -381,8 +391,14 @@ function normalize(
     const result = CatalogItemSchema.safeParse({
       provider: 'youtube-music',
       kind,
-      id: node.id,
-      musicVideoType: type,
+      id: albumAudioEndpoint?.payload.videoId ?? node.id,
+      musicVideoType: albumAudioEndpoint ? 'MUSIC_VIDEO_TYPE_ATV' : type,
+      equivalentSongIds:
+        albumAudioEndpoint && node.id && node.id !== albumAudioEndpoint.payload.videoId
+          ? [
+              node.id,
+            ]
+          : undefined,
       title: node.title ?? node.name,
       subtitle:
         credits.map((artist) => artist.title).join(', ') ||
@@ -745,6 +761,83 @@ const preparedSabr = new SourceResolution<
   Awaited<ReturnType<typeof CatalogService.resolveSabrDescriptor>>
 >()
 
+async function preferAlbumAudio(tracks: CatalogItem[], album: CatalogItem, signal?: AbortSignal) {
+  if (!tracks.some(isMusicVideo)) return tracks
+
+  async function findSongs(query: string) {
+    try {
+      return await CatalogService.search(query, 'song', signal)
+    } catch (error) {
+      signal?.throwIfAborted()
+      diagnosticFailure('catalog', 'album_audio_lookup_failed', error)
+      return []
+    }
+  }
+
+  async function findLinkedAudio(track: CatalogItem) {
+    try {
+      const catalog = await getSession()
+      signal?.throwIfAborted()
+      const info = await catalog.music.getInfo(track.id)
+      signal?.throwIfAborted()
+      const audio = linkedRecordingVariants(info, track.id).find(
+        (variant) =>
+          variant?.video_id && musicVideoType(variant.endpoint) === 'MUSIC_VIDEO_TYPE_ATV',
+      )
+      if (!audio) return track
+      const candidate = CatalogItemSchema.safeParse({
+        ...track,
+        id: audio.video_id,
+        title: audio.title.toString() || track.title,
+        artworkUri: bestArtwork(audio.thumbnail) ?? track.artworkUri,
+        durationMs: audio.duration?.seconds
+          ? Math.round(audio.duration.seconds * 1000)
+          : track.durationMs,
+        musicVideoType: 'MUSIC_VIDEO_TYPE_ATV',
+        equivalentSongIds: [
+          track.id,
+        ],
+      })
+      return candidate.success
+        ? preferAlbumTrackAudio(track, [
+            candidate.data,
+          ])
+        : track
+    } catch (error) {
+      signal?.throwIfAborted()
+      diagnosticFailure('catalog', 'album_linked_audio_lookup_failed', error)
+      return track
+    }
+  }
+
+  const albumMatches = await findSongs(`${album.title} ${album.subtitle ?? ''}`)
+  const preferred = tracks.map((track) => preferAlbumTrackAudio(track, albumMatches))
+  const pending = preferred.flatMap((track, index) =>
+    isMusicVideo(track)
+      ? [
+          index,
+        ]
+      : [],
+  )
+  for (let start = 0; start < pending.length; start += 3) {
+    signal?.throwIfAborted()
+    await Promise.all(
+      pending.slice(start, start + 3).map(async (index) => {
+        const track = preferred[index]
+        const candidates = await findSongs(
+          videoSongQuery({
+            ...track,
+            title: albumTrackTitle(track),
+          }),
+        )
+        const matched = preferAlbumTrackAudio(track, candidates)
+        preferred[index] = matched === track ? await findLinkedAudio(track) : matched
+      }),
+    )
+  }
+  return preferred
+}
+
 export class CatalogService {
   static resetPlaybackSession(trackId?: string) {
     diagnostic('catalog', 'session_reset', {
@@ -1067,7 +1160,11 @@ export class CatalogService {
               )?.match(/\b(?:19|20)\d{2}\b/)?.[0],
             ) || item.year,
         }
-        items = normalizeItems(album.contents, 'song', detail)
+        items = await preferAlbumAudio(
+          normalizeItems(album.contents, 'song', detail),
+          detail,
+          signal,
+        )
         detail.releaseType = resolveReleaseType(
           header?.subtitle.toString(),
           item.releaseType,
