@@ -10,7 +10,8 @@ import { CollectionTransitionProvider } from '@/components/Elements/CollectionTr
 import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
 import { initializeArtworkCache, refreshLibraryArtwork } from '@/lib/artworkCache'
-import { diagnostic, diagnosticFailure, initializeDiagnostics } from '@/lib/diagnostics'
+import { diagnostic, initializeDiagnostics } from '@/lib/diagnostics'
+import { diagnosticCrash } from '@/lib/diagnostics/events'
 import { startDiagnosticsSync } from '@/lib/diagnostics/sync'
 import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
@@ -43,10 +44,28 @@ export default function RootLayout() {
     if (!errorUtils) return
     const previous = errorUtils.getGlobalHandler()
     const handler = (error: unknown, fatal?: boolean) => {
-      diagnosticFailure('app', 'uncaught_js_error', error, {
-        fatal: !!fatal,
-      })
-      previous(error, fatal)
+      try {
+        const player = usePlayerStore.getState()
+        diagnostic(
+          'app',
+          'uncaught_js_error',
+          {
+            ...diagnosticCrash(error),
+            fatal: !!fatal,
+            appState: AppState.currentState,
+            playbackId: player.playbackId,
+            occurrenceId: player.queueOccurrenceIds[player.trackIndex],
+            positionMs: player.positionMs,
+            intent: player.playRequested,
+            playing: player.isPlaying,
+          },
+          'error',
+        )
+      } catch {
+        // A failure in diagnostics must not replace the original exception.
+      } finally {
+        previous(error, fatal)
+      }
     }
     errorUtils.setGlobalHandler(handler)
     return () => {
@@ -71,7 +90,6 @@ export default function RootLayout() {
         setCacheReady(true)
       })
       .catch((error) => {
-        diagnosticFailure('artwork', 'cache_initialization_error', error)
         if (__DEV__) console.log('[Artwork] Error al inicializar caché', error)
         if (mounted) setCacheReady(true)
       })

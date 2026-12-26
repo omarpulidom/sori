@@ -1,5 +1,6 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { diagnosticCrash } from '@/lib/diagnostics/events'
 import { clientStorage } from './mmkv'
 
 // Remove the previous persisted query snapshot. New results live only in memory.
@@ -7,8 +8,18 @@ clientStorage.removeItem('REACT_QUERY_OFFLINE_CACHE')
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error) => {
-      diagnosticFailure('queries', 'query_failed', error, {}, 'warn')
+    onError: (error, query) => {
+      diagnostic(
+        'queries',
+        'query_failed',
+        {
+          ...diagnosticCrash(error),
+          catalog: query.queryKey[0] === 'catalog',
+          failureCount: query.state.fetchFailureCount,
+          hadCachedData: query.state.data !== undefined,
+        },
+        'warn',
+      )
       LogErrors(error)
     },
     onSuccess: () => diagnostic('queries', 'query_succeeded'),

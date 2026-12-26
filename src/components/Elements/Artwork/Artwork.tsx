@@ -8,7 +8,14 @@ import {
   View,
 } from 'react-native'
 
-import { cacheArtwork, discardArtwork, getCachedArtwork, isRemoteArtwork } from '@/lib/artworkCache'
+import {
+  cacheArtwork,
+  discardArtwork,
+  getCachedArtwork,
+  isRemoteArtwork,
+  requestArtwork,
+} from '@/lib/artworkCache'
+import { diagnostic } from '@/lib/diagnostics'
 import type { PlayerTrack } from '@/lib/musicData'
 import { useSongArtworkUri } from '@/store/songArtwork'
 import { findDownload, useTrackDownloads } from '@/store/trackDownloads'
@@ -74,16 +81,19 @@ function useArtworkSource(source: ImageSourcePropType) {
   const [result, setResult] = useState<{
     remote: string
     local?: string
+    artworkAttemptId?: number
   }>()
   const cached = remote ? getCachedArtwork(remote) : undefined
   useEffect(() => {
     if (!remote) return
     let mounted = true
-    void cacheArtwork(remote).then((local) => {
+    const { artworkAttemptId, result } = requestArtwork(remote)
+    void result.then((local) => {
       if (mounted)
         setResult({
           remote,
           local,
+          artworkAttemptId,
         })
     })
     return () => {
@@ -97,21 +107,46 @@ function useArtworkSource(source: ImageSourcePropType) {
     return {
       display: nativeSource(source),
     }
-  const local = cached ?? (result?.remote === remote ? result.local : undefined)
+  const current = result?.remote === remote ? result : undefined
+  const local = cached ?? current?.local
   if (local)
     return {
       display: {
         uri: local,
       },
       onError: () => {
+        diagnostic('artwork', 'display_fallback', {
+          artworkAttemptId: current?.artworkAttemptId,
+          trigger: 'local_decode_failed',
+        })
         discardArtwork(remote, local)
         setResult({
           remote,
+          artworkAttemptId: current?.artworkAttemptId,
         })
       },
     }
   return {
-    display: result?.remote === remote ? nativeSource(source) : undefined,
+    display: current ? nativeSource(source) : undefined,
+    onLoad: current
+      ? () =>
+          diagnostic('artwork', 'display_fallback_finished', {
+            artworkAttemptId: current.artworkAttemptId,
+            outcome: 'image_loaded',
+          })
+      : undefined,
+    onError: current
+      ? () =>
+          diagnostic(
+            'artwork',
+            'display_fallback_finished',
+            {
+              artworkAttemptId: current.artworkAttemptId,
+              outcome: 'image_missing',
+            },
+            'warn',
+          )
+      : undefined,
   }
 }
 
@@ -138,7 +173,7 @@ export const Artwork = memo(function Artwork({
   transition = 0,
   onLoad,
 }: ArtworkProps) {
-  const { display, onError } = useArtworkSource(source)
+  const { display, onError, onLoad: onFallbackLoad } = useArtworkSource(source)
   return (
     <View
       ref={ref}
@@ -166,7 +201,14 @@ export const Artwork = memo(function Artwork({
         enforceEarlyResizing={size !== undefined}
         transition={transition}
         style={StyleSheet.absoluteFill}
-        onLoad={onLoad}
+        onLoad={
+          onFallbackLoad
+            ? (event) => {
+                onFallbackLoad()
+                onLoad?.(event)
+              }
+            : onLoad
+        }
       />
     </View>
   )

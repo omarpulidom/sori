@@ -2,7 +2,11 @@ import { expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { diagnosticError, sanitizeDiagnosticFields } from '../src/lib/diagnostics/events'
+import {
+  diagnosticCrash,
+  diagnosticError,
+  sanitizeDiagnosticFields,
+} from '../src/lib/diagnostics/events'
 
 test('diagnostic fields preserve playback measurements and omit sensitive values', () => {
   const fields = sanitizeDiagnosticFields({
@@ -45,6 +49,26 @@ test('error diagnostics classify provider errors without retaining message conte
 })
 
 const testSwift = process.platform === 'darwin' && Bun.which('swiftc') ? test : test.skip
+
+test('crash fingerprints retain only bounded bundle coordinates', () => {
+  const error = new TypeError('private title /Users/person')
+  error.stack = [
+    'TypeError: private title /Users/person',
+    '    at sensitiveName (address at /Users/person/main.jsbundle:1:1300)',
+    '    at doWork (http://example.test/index.bundle?secret=value:12:30)',
+    '    at arbitrary (/Users/person/private.ts:20:40)',
+  ].join('\n')
+  const fields = sanitizeDiagnosticFields(diagnosticCrash(error))
+  expect(fields.framePositions).toBe('1:1300,12:30')
+  expect(fields.frameCount).toBe(2)
+  expect(JSON.stringify(fields)).not.toMatch(/private|person|secret|sensitiveName|example\.test/)
+  const equivalent = new TypeError('different private message')
+  equivalent.stack = error.stack.replace('sensitiveName', 'otherName')
+  expect(diagnosticCrash(equivalent).fingerprint).toBe(fields.fingerprint)
+  equivalent.stack = error.stack.replace('1:1300', '1:1301')
+  expect(diagnosticCrash(equivalent).fingerprint).not.toBe(fields.fingerprint)
+})
+
 testSwift(
   'local diagnostic reports group repeated commands and retain previous-session context',
   () => {

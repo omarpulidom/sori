@@ -15,7 +15,7 @@ import {
   SourceResolution,
   sourceContextGeneration,
 } from '@/lib/audio/sourceResolution'
-import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { diagnostic, diagnosticFailure, diagnosticsEnabled } from '@/lib/diagnostics'
 import {
   artistCreditNames,
   artistNameKey,
@@ -165,7 +165,17 @@ function catalogDiagnosticOperation(resource: URL) {
   return 'unclassified_path'
 }
 
-const catalogFetch: typeof fetch = async (input, init) => {
+let nextCatalogSessionId = 0
+let nextCatalogRequestId = 0
+const catalogSessionIds = new WeakMap<Innertube, number>()
+const failedCatalogRequests = new WeakMap<Error, number>()
+
+async function catalogFetch(
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+  catalogSessionId: number,
+  recordPlayerBody: (finishedAt: number) => void,
+) {
   const controller = new AbortController()
   const upstream = init?.signal ?? (input instanceof Request ? input.signal : undefined)
   const abort = () => controller.abort()
@@ -175,6 +185,7 @@ const catalogFetch: typeof fetch = async (input, init) => {
   })
   const resource = new URL(input instanceof Request ? input.url : String(input))
   const operation = catalogDiagnosticOperation(resource)
+  const catalogRequestId = ++nextCatalogRequestId
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
   let timedOut = false
   const timeout = setTimeout(() => {
@@ -194,13 +205,85 @@ const catalogFetch: typeof fetch = async (input, init) => {
         status: response.status,
         operation,
         method,
+        catalogSessionId,
+        catalogRequestId,
         elapsedMs: Date.now() - started,
       },
       response.ok ? 'info' : 'warn',
     )
+    if (operation === 'player_script' && response.ok && diagnosticsEnabled()) {
+      const readText = response.text.bind(response)
+      response.text = async () => {
+        const readStartedAt = performance.now()
+        const body = await readText()
+        const finishedAt = performance.now()
+        recordPlayerBody(finishedAt)
+        diagnostic('catalog', 'session_body_read', {
+          catalogSessionId,
+          catalogRequestId,
+          operation,
+          elapsedMs: finishedAt - readStartedAt,
+        })
+        return body
+      }
+    }
+    if ((operation === 'config' || operation === 'browse') && diagnosticsEnabled()) {
+      const headersAt = performance.now()
+      const readBody = async <T>(read: () => Promise<T>, reader: 'json' | 'text') => {
+        const readStartedAt = performance.now()
+        const fields = {
+          catalogRequestId,
+          catalogSessionId,
+          operation,
+          reader,
+          status: response.status,
+          beforeBodyMs: readStartedAt - headersAt,
+        }
+        try {
+          const body = await read()
+          diagnostic('catalog', 'http_body_read', {
+            ...fields,
+            elapsedMs: performance.now() - readStartedAt,
+            configAvailable:
+              operation === 'config' && reader === 'json'
+                ? !!(body && typeof body === 'object' && 'configData' in body && body.configData)
+                : undefined,
+          })
+          return body
+        } catch (error) {
+          if (error instanceof Error) failedCatalogRequests.set(error, catalogRequestId)
+          diagnosticFailure(
+            'catalog',
+            'http_body_failed',
+            error,
+            {
+              ...fields,
+              elapsedMs: performance.now() - readStartedAt,
+            },
+            'warn',
+          )
+          throw error
+        }
+      }
+      if (operation === 'config' || response.ok) {
+        const readJson = response.json.bind(response)
+        response.json = () => readBody(readJson, 'json')
+      } else {
+        const readText = response.text.bind(response)
+        response.text = () => readBody(readText, 'text')
+      }
+    }
     return response
   } catch (error) {
-    if (!upstream?.aborted)
+    if (error instanceof Error) failedCatalogRequests.set(error, catalogRequestId)
+    if (upstream?.aborted && !timedOut)
+      diagnostic('catalog', 'http_cancelled', {
+        operation,
+        catalogSessionId,
+        catalogRequestId,
+        elapsedMs: Date.now() - started,
+      })
+    else
       diagnosticFailure(
         'catalog',
         'http_error',
@@ -208,6 +291,9 @@ const catalogFetch: typeof fetch = async (input, init) => {
         {
           operation,
           method,
+          catalogSessionId,
+          catalogRequestId,
+          stage: 'response_headers',
           timedOut,
           elapsedMs: Date.now() - started,
         },
@@ -220,20 +306,112 @@ const catalogFetch: typeof fetch = async (input, init) => {
   }
 }
 
-function createSession(retrievePlayer: boolean) {
+async function createSession(retrievePlayer: boolean) {
+  const catalogSessionId = ++nextCatalogSessionId
+  const startedAt = performance.now()
+  let playerBodyFinishedAt: number | undefined
   diagnostic('catalog', 'session_created', {
+    catalogSessionId,
     playback: retrievePlayer,
   })
   registerCatalogParsers()
-  return Innertube.create({
+  const created = await Innertube.create({
     lang: 'es',
     location: 'MX',
     device_category: 'mobile',
     retrieve_player: retrievePlayer,
     enable_session_cache: false,
     fail_fast: true,
-    fetch: catalogFetch,
+    fetch: (input, init) =>
+      catalogFetch(input, init, catalogSessionId, (finishedAt) => {
+        playerBodyFinishedAt = finishedAt
+      }),
+  }).catch((error: unknown) => {
+    diagnosticFailure(
+      'catalog',
+      'session_failed',
+      error,
+      {
+        catalogSessionId,
+        playback: retrievePlayer,
+        elapsedMs: performance.now() - startedAt,
+      },
+      'warn',
+    )
+    throw error
   })
+  const finishedAt = performance.now()
+  catalogSessionIds.set(created, catalogSessionId)
+  diagnostic('catalog', 'session_ready', {
+    catalogSessionId,
+    playback: retrievePlayer,
+    elapsedMs: finishedAt - startedAt,
+    afterBodyReadMs:
+      playerBodyFinishedAt === undefined ? undefined : finishedAt - playerBodyFinishedAt,
+  })
+  return created
+}
+
+let nextCatalogOperationId = 0
+
+async function measureCatalogPage<
+  T extends
+    | {
+        items: readonly unknown[]
+      }
+    | {
+        tracks: readonly unknown[]
+      }
+    | readonly unknown[],
+>(
+  operation: string,
+  signal: AbortSignal | undefined,
+  load: (linkSession: (session: Innertube) => void) => Promise<T>,
+  continuation = false,
+) {
+  const catalogOperationId = ++nextCatalogOperationId
+  const startedAt = performance.now()
+  const fields = {
+    catalogOperationId,
+    operation,
+    continuation,
+  }
+  let catalogSessionId: number | undefined
+  diagnostic('catalog', 'operation_started', fields)
+  try {
+    const result = await load((catalog) => {
+      catalogSessionId = catalogSessionIds.get(catalog)
+    })
+    const itemCount =
+      'items' in result
+        ? result.items.length
+        : 'tracks' in result
+          ? result.tracks.length
+          : result.length
+    diagnostic('catalog', 'operation_finished', {
+      ...fields,
+      catalogSessionId,
+      outcome: itemCount ? 'ready' : 'empty',
+      itemCount,
+      elapsedMs: performance.now() - startedAt,
+    })
+    return result
+  } catch (error) {
+    diagnosticFailure(
+      'catalog',
+      'operation_finished',
+      error,
+      {
+        ...fields,
+        catalogSessionId,
+        catalogRequestId: error instanceof Error ? failedCatalogRequests.get(error) : undefined,
+        outcome: signal?.aborted ? 'cancelled' : 'failed',
+        elapsedMs: performance.now() - startedAt,
+      },
+      signal?.aborted ? 'info' : 'warn',
+    )
+    throw error
+  }
 }
 
 function getSession(retrievePlayer = false) {
@@ -1005,6 +1183,21 @@ export class CatalogService {
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<CatalogPage> {
+    return measureCatalogPage(
+      'search_page',
+      signal,
+      (linkSession) => CatalogService.loadSearchPage(query, kind, linkSession, cursor, signal),
+      !!cursor,
+    )
+  }
+
+  private static async loadSearchPage(
+    query: string,
+    kind: CatalogSearchKind | 'video',
+    linkSession: (session: Innertube) => void,
+    cursor?: string,
+    signal?: AbortSignal,
+  ): Promise<CatalogPage> {
     const term = query.trim()
     const videoSearch = kind === 'video'
     const expectedKind = videoSearch ? 'song' : kind === 'all' ? undefined : kind
@@ -1014,6 +1207,7 @@ export class CatalogService {
       }
     signal?.throwIfAborted()
     const catalog = await getSession()
+    linkSession(catalog)
     signal?.throwIfAborted()
     if (cursor) {
       const response = await catalog.session.actions.execute('/search', {
@@ -1176,8 +1370,19 @@ export class CatalogService {
   }
 
   static async detail(item: CatalogItem, signal?: AbortSignal): Promise<CatalogDetail> {
+    return measureCatalogPage(`detail_${item.kind}`, signal, (linkSession) =>
+      CatalogService.loadDetail(item, linkSession, signal),
+    )
+  }
+
+  private static async loadDetail(
+    item: CatalogItem,
+    linkSession: (session: Innertube) => void,
+    signal?: AbortSignal,
+  ): Promise<CatalogDetail> {
     signal?.throwIfAborted()
     const catalog = await getSession(item.kind === 'song')
+    linkSession(catalog)
     signal?.throwIfAborted()
     let items: CatalogItem[] = []
     let providerStatus: string | undefined
@@ -1330,7 +1535,18 @@ export class CatalogService {
   }
 
   static async readPlaylistForImport(id: string, signal?: AbortSignal) {
+    return measureCatalogPage('playlist_import', signal, (linkSession) =>
+      CatalogService.loadPlaylistForImport(id, linkSession, signal),
+    )
+  }
+
+  private static async loadPlaylistForImport(
+    id: string,
+    linkSession: (session: Innertube) => void,
+    signal?: AbortSignal,
+  ) {
     const catalog = await getSession()
+    linkSession(catalog)
     signal?.throwIfAborted()
     try {
       let page = await catalog.music.getPlaylist(id)
@@ -1382,8 +1598,25 @@ export class CatalogService {
           artworkUri,
           tracks,
         }
-    } catch {
+      diagnostic('catalog', 'operation_fallback', {
+        catalogSessionId: catalogSessionIds.get(catalog),
+        operation: 'playlist_import',
+        fallback: 'youtube_playlist',
+        reason: 'music_playlist_empty',
+      })
+    } catch (error) {
       signal?.throwIfAborted()
+      diagnosticFailure(
+        'catalog',
+        'operation_fallback',
+        error,
+        {
+          catalogSessionId: catalogSessionIds.get(catalog),
+          operation: 'playlist_import',
+          fallback: 'youtube_playlist',
+        },
+        'info',
+      )
       // Standard YouTube playlists may not be available through the music client.
       if (__DEV__) console.log('[Import] Consultando playlist de YouTube')
     }
@@ -1437,8 +1670,23 @@ export class CatalogService {
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<CatalogPage> {
+    return measureCatalogPage(
+      'artist_songs',
+      signal,
+      (linkSession) => CatalogService.loadArtistSongsPage(item, linkSession, cursor, signal),
+      !!cursor,
+    )
+  }
+
+  private static async loadArtistSongsPage(
+    item: CatalogItem,
+    linkSession: (session: Innertube) => void,
+    cursor?: string,
+    signal?: AbortSignal,
+  ): Promise<CatalogPage> {
     signal?.throwIfAborted()
     const catalog = await getSession()
+    linkSession(catalog)
     signal?.throwIfAborted()
     if (cursor) {
       const response = await catalog.session.actions.execute('/browse', {
@@ -1489,8 +1737,26 @@ export class CatalogService {
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<CatalogPage> {
+    return measureCatalogPage(
+      'artist_releases',
+      signal,
+      (linkSession) =>
+        CatalogService.loadArtistReleasePage(artist, source, group, linkSession, cursor, signal),
+      !!cursor,
+    )
+  }
+
+  private static async loadArtistReleasePage(
+    artist: CatalogItem,
+    source: CatalogBrowseReference,
+    group: 'albums' | 'singles',
+    linkSession: (session: Innertube) => void,
+    cursor?: string,
+    signal?: AbortSignal,
+  ): Promise<CatalogPage> {
     signal?.throwIfAborted()
     const catalog = await getSession()
+    linkSession(catalog)
     signal?.throwIfAborted()
     const response = await catalog.session.actions.execute(
       '/browse',
@@ -1526,12 +1792,23 @@ export class CatalogService {
     audience: MusicReleaseAudience,
     signal?: AbortSignal,
   ): Promise<CatalogItem[]> {
+    return measureCatalogPage('new_releases', signal, (linkSession) =>
+      CatalogService.loadNewReleases(audience, linkSession, signal),
+    )
+  }
+
+  private static async loadNewReleases(
+    audience: MusicReleaseAudience,
+    linkSession: (session: Innertube) => void,
+    signal?: AbortSignal,
+  ): Promise<CatalogItem[]> {
     const artistIds = new Set(audience.artistIds)
     const artistNames = new Set(audience.artistNames)
     const unresolvedNames = new Set(audience.unresolvedArtistNames)
     if (!artistIds.size && !artistNames.size && !audience.albumIds.length) return []
     signal?.throwIfAborted()
     const catalog = await getSession()
+    linkSession(catalog)
     signal?.throwIfAborted()
     const releases: CatalogItem[] = []
     let exploreError: unknown

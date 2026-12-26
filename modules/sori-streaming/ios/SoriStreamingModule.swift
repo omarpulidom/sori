@@ -437,14 +437,22 @@ public final class SoriStreamingModule: Module {
     let probe = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
     healthConnection = probe
     let currentGeneration = generation
-    let finish: (Bool) -> Void = { [weak self, weak probe] healthy in
+    let startedAt = DispatchTime.now()
+    let finish: (String) -> Void = { [weak self, weak probe] outcome in
       guard let self, let probe, self.healthConnection === probe else { return }
       self.healthConnection = nil
       probe.cancel()
-      if healthy && self.generation == currentGeneration {
+      let healthy = outcome == "ready" && self.generation == currentGeneration
+      let fields: [String: Any] = [
+        "generation": currentGeneration,
+        "outcome": outcome == "ready" && !healthy ? "generation_changed" : outcome,
+        "elapsedMs": Double(DispatchTime.now().uptimeNanoseconds - startedAt.uptimeNanoseconds) / 1_000_000
+      ]
+      if healthy {
+        self.diagnostics.record("hls", "listener_probe_completed", fields: fields)
         self.resolveWaiters(.success(ServerEndpoint(address: address, generation: currentGeneration)))
       } else {
-        self.diagnostics.record("hls", "listener_unavailable", level: "warn", fields: ["generation": currentGeneration])
+        self.diagnostics.record("hls", "listener_unavailable", level: "warn", fields: fields)
         self.startServer()
       }
     }
@@ -454,18 +462,20 @@ public final class SoriStreamingModule: Module {
       case .ready:
         let request = Data("HEAD /\(self.prefix)/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".utf8)
         probe.send(content: request, completion: .contentProcessed { error in
-          if error != nil { finish(false); return }
+          if error != nil { finish("send_failed"); return }
           probe.receive(minimumIncompleteLength: 12, maximumLength: 4096) { data, _, _, error in
             let response = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            finish(error == nil && response.hasPrefix("HTTP/1.1 200"))
+            if error != nil { finish("receive_failed") }
+            else { finish(response.hasPrefix("HTTP/1.1 200") ? "ready" : "invalid_response") }
           }
         })
-      case .failed, .cancelled: finish(false)
+      case .failed: finish("connection_failed")
+      case .cancelled: finish("connection_cancelled")
       default: break
       }
     }
     probe.start(queue: queue)
-    queue.asyncAfter(deadline: .now() + 2.5) { finish(false) }
+    queue.asyncAfter(deadline: .now() + 2.5) { finish("timeout") }
   }
 
   private func fileURL(_ path: String) throws -> URL {

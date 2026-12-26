@@ -281,6 +281,7 @@ export async function openProgressiveSabrAudio(
     verifyBytes?: boolean
     transport?: 'native' | 'javascript'
     purpose?: SourcePurpose
+    audioAttemptId?: number
   } = {},
 ): Promise<ProgressiveSource> {
   if (nativeAudioRegistry) {

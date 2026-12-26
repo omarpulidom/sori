@@ -19,12 +19,19 @@ const legacySources = new Map<
     file: File
   }
 >()
-const pending = new Map<string, Promise<string | undefined>>()
+const pending = new Map<
+  string,
+  {
+    artworkAttemptId: number
+    result: Promise<string | undefined>
+  }
+>()
 let libraryUris = new Map<string, string>()
 let initialization: Promise<void> | undefined
 let libraryRevision = 0
 let libraryWorker: Promise<void> | undefined
 let fileSequence = 0
+let nextArtworkAttemptId = 0
 
 export function artworkKey(uri: string) {
   return `artwork-v2:${fullArtworkUri(uri)}`
@@ -64,16 +71,18 @@ let activeOptimizations = 0
 let nativeCleanup: Promise<boolean> | undefined
 let cleanupTimer: ReturnType<typeof setTimeout> | undefined
 
-async function optimizeArtwork(file: File): Promise<File> {
+async function optimizeArtwork(file: File, enterStage: (stage: string) => void): Promise<File> {
   clearTimeout(cleanupTimer)
   activeOptimizations++
   try {
     await nativeCleanup
+    enterStage('decode')
     const original = await ExpoImage.loadAsync(file.uri)
     const maxPixels = Math.max(original.width, original.height) * original.scale
     original.release()
     if (maxPixels <= ARTWORK_MAX_PIXELS) return file
 
+    enterStage('resize')
     const resized = await ExpoImage.loadAsync(file.uri, {
       maxWidth: ARTWORK_MAX_PIXELS,
       maxHeight: ARTWORK_MAX_PIXELS,
@@ -82,6 +91,7 @@ async function optimizeArtwork(file: File): Promise<File> {
     try {
       if (Math.max(resized.width, resized.height) * resized.scale > ARTWORK_MAX_PIXELS)
         throw new Error('Portada excede la resolución de caché')
+      enterStage('write_resized')
       await ExpoImage.writeToCacheAsync(resized, intermediateKey)
     } finally {
       resized.release()
@@ -110,8 +120,14 @@ async function optimizeArtwork(file: File): Promise<File> {
   }
 }
 
-async function persistArtwork(key: string, file: File, unpublished = false) {
+async function persistArtwork(
+  key: string,
+  file: File,
+  artworkAttemptId: number,
+  unpublished = false,
+) {
   if (!libraryUris.has(key) || persistentFile(key)?.exists) return
+  const startedAt = performance.now()
   libraryDirectory.create({
     idempotent: true,
     intermediates: true,
@@ -124,7 +140,22 @@ async function persistArtwork(key: string, file: File, unpublished = false) {
     if (!destination.size) throw new Error('Portada vacía')
     libraryIndex.set(key, destination.name)
     files.set(key, destination)
+    diagnostic('artwork', 'library_write_finished', {
+      artworkAttemptId,
+      outcome: 'ready',
+      elapsedMs: performance.now() - startedAt,
+    })
   } catch (error) {
+    diagnosticFailure(
+      'artwork',
+      'library_write_failed',
+      error,
+      {
+        artworkAttemptId,
+        elapsedMs: performance.now() - startedAt,
+      },
+      'warn',
+    )
     if (destination.exists) destination.delete()
     if (__DEV__)
       console.log(
@@ -154,28 +185,46 @@ async function persistArtwork(key: string, file: File, unpublished = false) {
 async function downloadArtwork(
   uri: string,
   key: string,
+  artworkAttemptId: number,
   useLegacy = true,
 ): Promise<string | undefined> {
-  const started = Date.now()
-  const existing = cachedFile(key)
-  if (existing) {
-    await persistArtwork(key, existing)
-    diagnostic('artwork', 'cache_hit')
-    return files.get(key)?.uri ?? existing.uri
+  const started = performance.now()
+  let stage = 'lookup'
+  let stageStartedAt = started
+  const stageTimes: Record<string, number> = {}
+  function enterStage(next: string) {
+    const now = performance.now()
+    stageTimes[`${stage}Ms`] = now - stageStartedAt
+    stage = next
+    stageStartedAt = now
   }
-  sessionDirectory.create({
-    idempotent: true,
-    intermediates: true,
-  })
-  const download = new File(sessionDirectory, fileName())
+  let download: File | undefined
   const legacy = useLegacy ? legacySources.get(key) : undefined
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 20000)
   let optimized: File | undefined
   try {
+    const existing = cachedFile(key)
+    if (existing) {
+      enterStage('library_write')
+      await persistArtwork(key, existing, artworkAttemptId)
+      diagnostic('artwork', 'cache_hit', {
+        artworkAttemptId,
+        elapsedMs: performance.now() - started,
+      })
+      return files.get(key)?.uri ?? existing.uri
+    }
+    enterStage('create_directory')
+    sessionDirectory.create({
+      idempotent: true,
+      intermediates: true,
+    })
+    download = new File(sessionDirectory, fileName())
     if (legacy?.file.exists) {
+      enterStage('legacy_copy')
       await legacy.file.copy(download)
     } else {
+      enterStage('download')
       const requestedUri = fullArtworkUri(uri)
       try {
         await File.downloadFileAsync(requestedUri, download, {
@@ -183,24 +232,41 @@ async function downloadArtwork(
         })
       } catch (error) {
         if (uri === requestedUri || controller.signal.aborted) throw error
+        diagnosticFailure(
+          'artwork',
+          'cache_retry',
+          error,
+          {
+            artworkAttemptId,
+            stage,
+            fallback: 'original_image',
+            stageMs: performance.now() - stageStartedAt,
+          },
+          'info',
+        )
         if (download.exists) download.delete()
+        enterStage('download_original')
         await File.downloadFileAsync(uri, download, {
           signal: controller.signal,
         })
       }
     }
     if (!download.size) throw new Error('Portada vacía')
-    optimized = await optimizeArtwork(download)
+    optimized = await optimizeArtwork(download, enterStage)
     if (optimized.uri !== download.uri && download.exists) download.delete()
     // The image is decoded and verified locally before we publish it.
-    await persistArtwork(key, optimized, true)
+    enterStage('library_write')
+    await persistArtwork(key, optimized, artworkAttemptId, true)
+    enterStage('publish')
     const stored = files.get(key) ?? optimized
     if (!stored.exists) throw new Error('Portada no disponible')
     files.set(key, stored)
     diagnostic('artwork', 'cached', {
+      artworkAttemptId,
       bytes: stored.size,
-      elapsedMs: Date.now() - started,
+      elapsedMs: performance.now() - started,
       legacy: !!legacy,
+      ...stageTimes,
     })
     return stored.uri
   } catch (error) {
@@ -209,28 +275,52 @@ async function downloadArtwork(
       'cache_failed',
       error,
       {
-        elapsedMs: Date.now() - started,
+        artworkAttemptId,
+        stage,
+        stageMs: performance.now() - stageStartedAt,
+        elapsedMs: performance.now() - started,
+        timedOut: controller.signal.aborted,
+        legacy: !!legacy,
+        ...stageTimes,
       },
       'warn',
     )
-    if (download.exists) download.delete()
-    if (optimized?.exists && optimized.uri !== download.uri) optimized.delete()
-    if (legacy) return downloadArtwork(uri, key, false)
+    if (download?.exists) download.delete()
+    if (optimized?.exists && optimized.uri !== download?.uri) optimized.delete()
+    if (legacy && download) return downloadArtwork(uri, key, artworkAttemptId, false)
     return undefined
   } finally {
     clearTimeout(timeout)
   }
 }
 
-export function cacheArtwork(uri: string): Promise<string | undefined> {
+export function requestArtwork(uri: string) {
   const key = artworkKey(uri)
   const existing = pending.get(key)
   if (existing) return existing
-  const request = downloadArtwork(uri, key)
+  const artworkAttemptId = ++nextArtworkAttemptId
+  const startedAt = performance.now()
+  const result = downloadArtwork(uri, key, artworkAttemptId)
     .catch(() => undefined)
+    .then((local) => {
+      diagnostic('artwork', 'cache_attempt_finished', {
+        artworkAttemptId,
+        outcome: local ? 'local_ready' : 'unavailable',
+        elapsedMs: performance.now() - startedAt,
+      })
+      return local
+    })
     .finally(() => pending.delete(key))
+  const request = {
+    artworkAttemptId,
+    result,
+  }
   pending.set(key, request)
   return request
+}
+
+export function cacheArtwork(uri: string): Promise<string | undefined> {
+  return requestArtwork(uri).result
 }
 
 export function discardArtwork(uri: string, localUri: string) {
@@ -290,6 +380,8 @@ export function refreshLibraryArtwork() {
 }
 
 export function initializeArtworkCache() {
+  const startedAt = performance.now()
+  let stage = 'session_cleanup'
   initialization ??= (async () => {
     try {
       if (sessionDirectory.exists) sessionDirectory.delete()
@@ -297,7 +389,9 @@ export function initializeArtworkCache() {
       // Temporary files have unique names and can be left for the OS to purge.
       diagnosticFailure('artwork', 'session_cleanup_failed', error, {}, 'warn')
     }
+    stage = 'read_library'
     libraryUris = readLibraryUris()
+    stage = 'reconcile_index'
     const retained = new Set<string>()
     for (const key of libraryIndex.getAllKeys()) {
       const file = persistentFile(key)
@@ -319,16 +413,32 @@ export function initializeArtworkCache() {
         } else libraryIndex.remove(key)
       } else libraryIndex.remove(key)
     }
+    stage = 'prune_files'
     if (libraryDirectory.exists) {
       for (const file of libraryDirectory.list()) {
         if (file instanceof File && !retained.has(file.name)) file.delete()
       }
     }
-    await Promise.allSettled([
+    stage = 'clear_image_cache'
+    const cleared = await Promise.allSettled([
       ExpoImage.clearMemoryCache(),
       ExpoImage.clearDiskCache(),
     ])
+    stage = 'schedule_library_refresh'
     refreshLibraryArtwork()
-  })()
+    diagnostic('artwork', 'cache_initialized', {
+      elapsedMs: performance.now() - startedAt,
+      entries: libraryUris.size,
+      retained: retained.size,
+      memoryCleared: cleared[0].status === 'fulfilled' && cleared[0].value,
+      diskCleared: cleared[1].status === 'fulfilled' && cleared[1].value,
+    })
+  })().catch((error: unknown) => {
+    diagnosticFailure('artwork', 'cache_initialization_error', error, {
+      stage,
+      elapsedMs: performance.now() - startedAt,
+    })
+    throw error
+  })
   return initialization
 }

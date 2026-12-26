@@ -149,3 +149,13 @@ Para recuperar todos los eventos de un incidente dividido, consulta las partes
 con la misma instalación, sesión, `revision`,
 `payload->'incident'->>'firstSequence'` y `payload->>'contextId'` de la parte 0.
 Ordénalas por `(payload->>'part')::int`. La parte 0 se confirma al final.
+
+El diario completo conserva también los intentos que terminan bien. Para
+investigar estos flujos dentro de una sesión, usa los siguientes campos:
+
+| Flujo | Campos y eventos |
+| --- | --- |
+| Error de JavaScript | `fingerprint` y `framePositions` agrupan errores de la misma compilación. En errores no capturados, `occurrenceId`, `positionMs` e `intent` dan el contexto del reproductor. |
+| Preparación de audio | `audioAttemptId` vincula la resolución en la cola con el productor SABR nativo. `jobId` y `transferId` identifican el trabajo y la transferencia. Los eventos de cierre incluyen el resultado, la etapa y el tiempo. |
+| Catálogo | `catalogRequestId` vincula la respuesta HTTP con la lectura del cuerpo. `catalogSessionId` vincula las solicitudes de configuración con el resultado de esa sesión. `catalogOperationId` vincula el inicio y el resultado de la operación de la app. Las operaciones simultáneas pueden compartir sesión. |
+| Portadas | `artworkAttemptId` vincula las etapas de caché, los reintentos y el resultado al mostrar la alternativa remota. Los errores de inicialización señalan la etapa de almacenamiento o de carga de la biblioteca. |

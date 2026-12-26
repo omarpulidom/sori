@@ -56,6 +56,7 @@ export function useWebPo() {
         const id = ++nextWebPoJob.current
         const queuedAt = Date.now()
         let startedAt = queuedAt
+        let challengeStartedAt: number | undefined
         diagnostic('webpo', 'job_queued', {
           jobId: id,
           providerId: trackId,
@@ -85,6 +86,8 @@ export function useWebPo() {
                 jobId: id,
                 providerId: trackId,
                 elapsedMs: Date.now() - startedAt,
+                afterChallengeMs:
+                  challengeStartedAt === undefined ? undefined : Date.now() - challengeStartedAt,
                 cancelled: signal.aborted,
               },
               signal.aborted ? 'info' : 'error',
@@ -101,11 +104,13 @@ export function useWebPo() {
           trackId,
           onStage: (stage) => {
             // The browser emits fixed stage strings. Store a stage code only.
-            if (stage === 'Solicitando acreditación WebPO')
+            if (stage === 'Solicitando acreditación WebPO') {
+              challengeStartedAt ??= Date.now()
               diagnostic('webpo', 'challenge_requested', {
                 jobId: id,
                 providerId: trackId,
               })
+            }
             onStage(stage)
           },
           start: () => {
@@ -122,10 +127,15 @@ export function useWebPo() {
           },
           onToken: (token, estimatedTtlSecs) => {
             if (finish()) {
+              const completedAt = Date.now()
               diagnostic('webpo', 'job_completed', {
                 jobId: id,
                 providerId: trackId,
-                elapsedMs: Date.now() - startedAt,
+                elapsedMs: completedAt - startedAt,
+                beforeChallengeMs:
+                  challengeStartedAt === undefined ? undefined : challengeStartedAt - startedAt,
+                afterChallengeMs:
+                  challengeStartedAt === undefined ? undefined : completedAt - challengeStartedAt,
               })
               rememberAttestation(token, estimatedTtlSecs)
               onStage('Acreditación WebPO recibida')

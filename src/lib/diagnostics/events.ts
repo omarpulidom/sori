@@ -39,7 +39,7 @@ export function sanitizeDiagnosticFields(fields: DiagnosticFields) {
 export function diagnosticError(error: unknown): DiagnosticFields {
   const message = error instanceof Error ? error.message : ''
   const name = error instanceof Error ? error.name : 'UnknownError'
-  const status = /(?:HTTP|status)\s*[:=]?\s*(\d{3})/i.exec(message)?.[1]
+  const status = /(?:HTTP|status(?: code)?)\s*[:=]?\s*(\d{3})/i.exec(message)?.[1]
   const categories: [
     RegExp,
     string,
@@ -101,5 +101,31 @@ export function diagnosticError(error: unknown): DiagnosticFields {
     errorName: /^[A-Za-z0-9_.-]{1,80}$/.test(name) ? name : 'Error',
     errorCategory: categories.find(([pattern]) => pattern.test(message))?.[1] ?? 'other',
     httpStatus: status ? Number(status) : undefined,
+  }
+}
+
+export function diagnosticCrash(error: unknown): DiagnosticFields {
+  const classification = diagnosticError(error)
+  const frames: string[] = []
+  if (error instanceof Error && typeof error.stack === 'string') {
+    for (const line of error.stack.slice(0, 8192).split('\n').slice(1)) {
+      // Record only bundle coordinates. Function names and source paths may contain private data.
+      const frame =
+        /(?:^|[(/\s])(?:[\w.-]+\.(?:bundle|jsbundle|hbc))(?:\?[^\s)]*?)?:([0-9]{1,9}):([0-9]{1,9})\)?\s*$/.exec(
+          line,
+        )
+      if (frame) frames.push(`${frame[1]}:${frame[2]}`)
+      if (frames.length === 5) break
+    }
+  }
+  const framePositions = frames.join(',')
+  let fingerprint = 2166136261
+  for (const character of `${classification.errorName}:${classification.errorCategory}:${framePositions}`)
+    fingerprint = Math.imul(fingerprint ^ character.charCodeAt(0), 16777619)
+  return {
+    ...classification,
+    fingerprint: (fingerprint >>> 0).toString(16).padStart(8, '0'),
+    framePositions: framePositions || undefined,
+    frameCount: frames.length,
   }
 }

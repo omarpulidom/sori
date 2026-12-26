@@ -140,12 +140,17 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     signal: AbortSignal,
     positionMs = 0,
     prefetch = false,
+    audioAttemptId?: number,
   ): Promise<Source> {
     const existing = getCachedPlaybackAudio(track.id)
     if (existing) return existing
     const providerId = providerTrackId(track)
     if (!providerId) throw new Error('Fuente musical no disponible')
     if (!prefetch && Date.now() - lastProviderUseAt >= 30 * 60 * 1000) {
+      diagnostic('playback', 'provider_context_reset', {
+        trigger: 'provider_idle',
+        idleMs: Date.now() - lastProviderUseAt,
+      })
       CatalogService.resetPlaybackSession()
       resetWebPo()
       resetPlayerScriptEvaluator()
@@ -165,6 +170,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       const source = await openProgressiveSabrAudio(providerId, positionMs, signal, mint, {
         catalogItem,
         purpose: prefetch ? 'prefetch' : 'playback',
+        audioAttemptId,
         report: __DEV__ ? (line) => console.log('[Playback]', line) : undefined,
       })
       if (source.uri.startsWith('file:')) {

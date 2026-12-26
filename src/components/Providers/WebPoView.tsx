@@ -26,6 +26,7 @@ export function WebPoView({
   const view = useRef<WebView<object>>(null)
   const running = useRef<number | null>(null)
   const injected = useRef(false)
+  const loadStartedAt = useRef<number | undefined>(undefined)
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const [generation, setGeneration] = useState(0)
@@ -52,6 +53,10 @@ export function WebPoView({
     running.current = job.id
     const script = injected.current ? '' : browserBundle.script
     injected.current = true
+    diagnostic('webpo', 'job_dispatched', {
+      jobId: job.id,
+      generation,
+    })
     view.current?.injectJavaScript(
       `${script}\nwindow.soriMintWebPo(${job.id}, ${JSON.stringify(job.trackId)}); true;`,
     )
@@ -59,6 +64,7 @@ export function WebPoView({
     job,
     loaded,
     failed,
+    generation,
   ])
 
   function onMessage(event: WebViewMessageEvent) {
@@ -90,18 +96,24 @@ export function WebPoView({
     } else if (parsed.data.stage) job.onStage(parsed.data.stage)
   }
 
-  function handleContextLoss() {
+  function handleContextLoss(reason: 'navigation_error' | 'content_terminated' | 'renderer_gone') {
     diagnostic(
       'webpo',
       'webview_context_lost',
       {
         jobId: job?.id,
         generation,
+        reason,
+        elapsedMs:
+          loadStartedAt.current === undefined
+            ? undefined
+            : performance.now() - loadStartedAt.current,
       },
       'warn',
     )
     running.current = null
     injected.current = false
+    loadStartedAt.current = undefined
     setLoaded(false)
     setFailed(true)
     job?.onError(new Error('No se pudo cargar el contexto WebPO'))
@@ -130,6 +142,7 @@ export function WebPoView({
           return request.url === 'about:blank' || new URL(request.url).origin === origin
         }}
         onLoadStart={() => {
+          loadStartedAt.current = performance.now()
           injected.current = false
           running.current = null
           setLoaded(false)
@@ -138,13 +151,19 @@ export function WebPoView({
           if (new URL(event.nativeEvent.url).origin === origin) {
             diagnostic('webpo', 'webview_loaded', {
               generation,
+              jobId: job?.id,
+              elapsedMs:
+                loadStartedAt.current === undefined
+                  ? undefined
+                  : performance.now() - loadStartedAt.current,
             })
+            loadStartedAt.current = undefined
             setLoaded(true)
           }
         }}
-        onError={handleContextLoss}
-        onContentProcessDidTerminate={handleContextLoss}
-        onRenderProcessGone={handleContextLoss}
+        onError={() => handleContextLoss('navigation_error')}
+        onContentProcessDidTerminate={() => handleContextLoss('content_terminated')}
+        onRenderProcessGone={() => handleContextLoss('renderer_gone')}
         onMessage={onMessage}
         javaScriptEnabled
         javaScriptCanOpenWindowsAutomatically={false}

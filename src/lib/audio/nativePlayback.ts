@@ -120,6 +120,7 @@ type Options = {
     signal: AbortSignal,
     positionMs?: number,
     prefetch?: boolean,
+    audioAttemptId?: number,
   ) => Promise<Source>
   cached: (trackId: string) => FileSource | undefined
   clearCached: (trackId: string, source: FileSource) => void
@@ -127,6 +128,8 @@ type Options = {
   resetTransport: (track: PlayerTrack) => void
   extendedReserve?: boolean
 }
+
+let nextAudioAttemptId = 0
 
 function streaming(source: Source): source is ProgressiveSource {
   return 'uri' in source
@@ -758,6 +761,19 @@ export function startNativePlayback(options: Options) {
     positionMs: number,
   ) {
     const controller = new AbortController()
+    const startedAt = performance.now()
+    const reason = snapshot?.reason
+    const audioAttemptId = ++nextAudioAttemptId
+    const attempt = {
+      audioAttemptId,
+      occurrenceId,
+      revision,
+      request,
+      reason,
+      purpose: current ? 'playback' : 'prefetch',
+    }
+    let stage = 'resolve'
+    let outcome = 'superseded'
     const work: Job = {
       occurrenceId,
       controller,
@@ -773,6 +789,11 @@ export function startNativePlayback(options: Options) {
       timedOut = true
       controller.abort()
     }, 150000)
+    diagnostic('queue', 'source_resolution_started', {
+      ...attempt,
+      positionMs,
+      background: work.background,
+    })
     try {
       if (
         current &&
@@ -783,11 +804,23 @@ export function startNativePlayback(options: Options) {
             snapshot?.reason !== 'seek' &&
             snapshot?.reason !== 'next' &&
             snapshot?.reason !== 'previous'))
-      )
+      ) {
+        diagnostic('queue', 'source_transport_reset', {
+          ...attempt,
+          trigger: deferredSource?.request === request ? 'foreground_retry' : 'native_recovery',
+        })
         options.resetTransport(track)
+      }
       if (current && AppState.currentState === 'active') deferredSource = undefined
-      source = await options.resolve(track, controller.signal, current ? positionMs : 0, !current)
+      source = await options.resolve(
+        track,
+        controller.signal,
+        current ? positionMs : 0,
+        !current,
+        audioAttemptId,
+      )
       if (!current && streaming(source)) {
+        stage = 'prefetch_completion'
         const complete = await source.completed
         source.dispose()
         source = complete?.exists ? options.cached(track.id) : undefined
@@ -820,17 +853,26 @@ export function startNativePlayback(options: Options) {
       work.handedOff = true
       clearTimeout(timeout)
       if (current && deferredSource?.request === request) deferredSource = undefined
-      await supply(lease, current, request)
+      if (current)
+        diagnostic('queue', 'source_resolution_ready', {
+          ...attempt,
+          sourceId: lease.id,
+          elapsedMs: performance.now() - startedAt,
+        })
+      stage = 'native_handoff'
+      outcome = (await supply(lease, current, request)) ? 'accepted' : 'rejected'
     } catch (error) {
+      outcome = timedOut ? 'timeout' : controller.signal.aborted ? 'cancelled' : 'failed'
       if (!controller.signal.aborted || timedOut) {
         diagnosticFailure(
           'queue',
           'source_preparation_failed',
           error,
           {
-            occurrenceId,
-            revision,
-            request,
+            ...attempt,
+            stage,
+            outcome,
+            elapsedMs: performance.now() - startedAt,
           },
           'warn',
         )
@@ -861,6 +903,12 @@ export function startNativePlayback(options: Options) {
       }
     } finally {
       clearTimeout(timeout)
+      diagnostic('queue', 'source_resolution_finished', {
+        ...attempt,
+        stage,
+        outcome,
+        elapsedMs: performance.now() - startedAt,
+      })
       if (source && !work.handedOff) {
         if (streaming(source)) source.dispose()
         else if ('local' in source) source.release()
@@ -1041,6 +1089,13 @@ export function startNativePlayback(options: Options) {
             request: job.request,
             retryAt: 0,
           }
+          diagnostic('queue', 'source_resolution_restarted', {
+            occurrenceId: job.occurrenceId,
+            revision: before.revision,
+            request: job.request,
+            reason: before.reason,
+            trigger: 'foreground',
+          })
           cancelJob()
         }
         schedulePump()
@@ -1052,10 +1107,18 @@ export function startNativePlayback(options: Options) {
           !(await verifyProgressiveTransport(active.source)) &&
           snapshot?.sourceId === before.sourceId &&
           snapshot.request === before.request
-        )
+        ) {
+          diagnostic('queue', 'source_recovery_requested', {
+            occurrenceId: before.occurrenceId,
+            revision: before.revision,
+            request: before.request,
+            sourceId: before.sourceId,
+            trigger: 'foreground_listener_check_failed',
+          })
           await enqueue(() =>
             native.soriSourceFailed(before.occurrenceId, before.request, before.sourceId),
           )
+        }
       })
       .catch(() => undefined)
   })
