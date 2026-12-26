@@ -64,6 +64,10 @@ import {
   ReorderableTrackList,
 } from '@/components/Elements/ReorderableTrackList'
 import {
+  LIST_EDGE_BACKDROP_HEIGHT,
+  ScrollEdgeBackdrop,
+} from '@/components/Elements/ScrollEdgeBackdrop'
+import {
   DOCK_HEIGHT,
   DockProvider,
   getDockBottomOffset,
@@ -1509,22 +1513,14 @@ function CollectionContent({
                   ),
               }}
             />
-            {!showListHero && (
-              <View
-                pointerEvents='none'
-                className='absolute inset-x-0 top-0 h-[12px]'
-                style={{
-                  backgroundImage: `linear-gradient(to bottom, ${Colors.background}, ${Colors.background}00)`,
-                }}
-              />
+            {collectionFocused && (
+              <>
+                {!showListHero && (
+                  <ScrollEdgeBackdrop edge='top' height={LIST_EDGE_BACKDROP_HEIGHT} />
+                )}
+                <ScrollEdgeBackdrop edge='bottom' height={LIST_EDGE_BACKDROP_HEIGHT} />
+              </>
             )}
-            <View
-              pointerEvents='none'
-              className='absolute inset-x-0 bottom-0 h-[12px]'
-              style={{
-                backgroundImage: `linear-gradient(to top, ${Colors.background}, ${Colors.background}00)`,
-              }}
-            />
           </View>
         ) : hasTracks ? (
           <>
@@ -1535,7 +1531,6 @@ function CollectionContent({
               initialIndex={initialIndex}
               scrollPosition={scrollPosition}
               leadingSpace={leadingSpace}
-              topEdgeFade={!wheelArtwork}
               focusRequest={focusRequest}
               playingTrackId={playingTrackId}
               trackMenuSource={trackMenuSource}

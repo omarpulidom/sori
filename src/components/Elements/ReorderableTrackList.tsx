@@ -26,6 +26,11 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 import {
+  LIST_EDGE_BACKDROP_HEIGHT,
+  ScrollEdgeBackdrop,
+} from '@/components/Elements/ScrollEdgeBackdrop'
+import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
+import {
   QUEUE_ROW_HEIGHT,
   QUEUE_SECONDARY_COLOR,
   TRACK_ROW_CLASS,
@@ -217,6 +222,20 @@ export function ReorderableTrackList({
   const dragTop = useSharedValue(0)
   const dragging = useSharedValue(false)
   const [dragEntry, setDragEntry] = useState<ReorderableTrackEntry | null>(null)
+  const [coveredEdges, setCoveredEdges] = useState(0)
+  useAnimatedReaction(
+    () => {
+      if (!dark || !rowCount || viewportHeight.value <= 0) return 0
+      const contentHeight =
+        headerHeight.value + rowCount * rowHeight + footerHeight.value + bottomPadding
+      const top = scrollOffset.value > 1
+      const bottom = contentHeight - scrollOffset.value - viewportHeight.value > 1
+      return Number(top) + Number(bottom) * 2
+    },
+    (edges, previous) => {
+      if (edges !== previous) scheduleOnRN(setCoveredEdges, edges)
+    },
+  )
   const dragSnapshot = useRef<{
     rows: ReorderableTrackEntry[]
     isCurrent: () => boolean
@@ -458,6 +477,64 @@ export function ReorderableTrackList({
     ],
   )
 
+  const list = (
+    <AnimatedLegendList
+      data={rows}
+      keyExtractor={keyExtractor}
+      renderItem={renderItem}
+      getFixedItemSize={fixedItemSize}
+      estimatedItemSize={rowHeight}
+      contentContainerStyle={{
+        paddingBottom: bottomPadding,
+      }}
+      drawDistance={180}
+      recycleItems
+      maintainVisibleContentPosition={false}
+      refScrollView={scrollRef}
+      sharedValues={sharedValues}
+      scrollEnabled={dragEntry === null}
+      showsVerticalScrollIndicator={false}
+      contentInsetAdjustmentBehavior={header ? 'never' : undefined}
+      keyboardShouldPersistTaps='handled'
+      automaticallyAdjustKeyboardInsets={!!header}
+      ListHeaderComponent={
+        header ? (
+          <View
+            onLayout={(event) => {
+              headerHeight.value = event.nativeEvent.layout.height
+            }}
+          >
+            {header}
+          </View>
+        ) : undefined
+      }
+      ListFooterComponent={
+        footer ? (
+          <View
+            onLayout={(event) => {
+              footerHeight.value = event.nativeEvent.layout.height
+            }}
+          >
+            {footer}
+          </View>
+        ) : undefined
+      }
+      ListEmptyComponent={
+        <Text
+          className='font-inter-regular text-[13px] text-center py-[20px]'
+          style={{
+            color: dark ? secondaryColor : Colors.muted,
+          }}
+        >
+          {emptyMessage}
+        </Text>
+      }
+      style={{
+        flex: 1,
+      }}
+    />
+  )
+
   return (
     <View className='flex-1 min-h-0 self-stretch gap-[10px]' pointerEvents='box-none'>
       {toolbar?.(dragEntry !== null)}
@@ -467,61 +544,22 @@ export function ReorderableTrackList({
           viewportHeight.value = event.nativeEvent.layout.height
         }}
       >
-        <AnimatedLegendList
-          data={rows}
-          keyExtractor={keyExtractor}
-          renderItem={renderItem}
-          getFixedItemSize={fixedItemSize}
-          estimatedItemSize={rowHeight}
-          contentContainerStyle={{
-            paddingBottom: bottomPadding,
-          }}
-          drawDistance={180}
-          recycleItems
-          maintainVisibleContentPosition={false}
-          refScrollView={scrollRef}
-          sharedValues={sharedValues}
-          scrollEnabled={dragEntry === null}
-          showsVerticalScrollIndicator={false}
-          contentInsetAdjustmentBehavior={header ? 'never' : undefined}
-          keyboardShouldPersistTaps='handled'
-          automaticallyAdjustKeyboardInsets={!!header}
-          ListHeaderComponent={
-            header ? (
-              <View
-                onLayout={(event) => {
-                  headerHeight.value = event.nativeEvent.layout.height
-                }}
-              >
-                {header}
-              </View>
-            ) : undefined
-          }
-          ListFooterComponent={
-            footer ? (
-              <View
-                onLayout={(event) => {
-                  footerHeight.value = event.nativeEvent.layout.height
-                }}
-              >
-                {footer}
-              </View>
-            ) : undefined
-          }
-          ListEmptyComponent={
-            <Text
-              className='font-inter-regular text-[13px] text-center py-[20px]'
-              style={{
-                color: dark ? secondaryColor : Colors.muted,
-              }}
-            >
-              {emptyMessage}
-            </Text>
-          }
-          style={{
-            flex: 1,
-          }}
-        />
+        {dark ? (
+          <ScrollEdgeMask
+            fadeHeight={40}
+            top={(coveredEdges & 1) !== 0}
+            bottom={(coveredEdges & 2) !== 0}
+          >
+            {list}
+          </ScrollEdgeMask>
+        ) : (
+          <>
+            {list}
+            {rowCount > 0 && (
+              <ScrollEdgeBackdrop edge='bottom' height={LIST_EDGE_BACKDROP_HEIGHT} />
+            )}
+          </>
+        )}
         {dragEntry && (
           <Animated.View
             pointerEvents='none'

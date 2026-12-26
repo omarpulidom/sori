@@ -30,6 +30,7 @@ import {
   type TrackMenuSource,
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 import { GlossyStyles } from '@/components/glossyStyles'
 import type { PlayerTrack } from '@/lib/musicData'
 import { CollectionSummary } from './CollectionSummary'
@@ -339,7 +340,6 @@ export function TrackWheel({
   initialIndex = 0,
   scrollPosition: externalScrollPosition,
   leadingSpace,
-  topEdgeFade = true,
   focusRequest,
   playingTrackId,
   trackMenuSource,
@@ -351,7 +351,6 @@ export function TrackWheel({
   initialIndex?: number
   scrollPosition?: SharedValue<number>
   leadingSpace?: SharedValue<number>
-  topEdgeFade?: boolean
   focusRequest?: {
     index: number
   }
@@ -444,7 +443,6 @@ export function TrackWheel({
   )
   const measured = viewport.width > 0 && viewport.height > 0
   const artworkSize = wheelArtworkSize(metrics.rowHeight)
-  const fadeHeight = Math.min(metrics.rowHeight * 0.42, metrics.height * 0.12)
   const verticalPadding = Math.max(0, (metrics.height - metrics.rowHeight) / 2)
   const selectedIndex = selection.key === undefined ? -1 : keys.indexOf(selection.key)
   const focalIndex = selectedIndex >= 0 ? selectedIndex : wheelIndex(selection.index, tracks.length)
@@ -709,19 +707,21 @@ export function TrackWheel({
                   },
                 ]}
               />
-              <WheelRows
-                key={sequenceKey}
-                tracks={tracks}
-                keys={keys}
-                metrics={metrics}
-                position={position}
-                transitionIndex={startIndex}
-                preparationIndex={transitioning || ready ? startIndex : focalIndex}
-                targetArtwork={targetArtwork}
-                transitioning={transitioning}
-                onInitialReady={onInitialReady}
-                onPrepared={onPrepared}
-              />
+              <ScrollEdgeMask fadeHeight={28}>
+                <WheelRows
+                  key={sequenceKey}
+                  tracks={tracks}
+                  keys={keys}
+                  metrics={metrics}
+                  position={position}
+                  transitionIndex={startIndex}
+                  preparationIndex={transitioning || ready ? startIndex : focalIndex}
+                  targetArtwork={targetArtwork}
+                  transitioning={transitioning}
+                  onInitialReady={onInitialReady}
+                  onPrepared={onPrepared}
+                />
+              </ScrollEdgeMask>
               <View
                 className='absolute rounded-full bg-surface items-center justify-center'
                 style={[
@@ -812,24 +812,6 @@ export function TrackWheel({
           )}
         </View>
       </GestureDetector>
-      {topEdgeFade && (
-        <View
-          pointerEvents='none'
-          className='absolute inset-x-0 top-0 z-20'
-          style={{
-            height: fadeHeight,
-            backgroundImage: `linear-gradient(to bottom, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
-          }}
-        />
-      )}
-      <View
-        pointerEvents='none'
-        className='absolute inset-x-0 bottom-0 z-20'
-        style={{
-          height: fadeHeight,
-          backgroundImage: `linear-gradient(to top, ${Colors.background} 0%, ${Colors.background}e6 18%, ${Colors.background}00 100%)`,
-        }}
-      />
       <TrackOptionsMenu
         track={menuTrack}
         source={trackMenuSource}
