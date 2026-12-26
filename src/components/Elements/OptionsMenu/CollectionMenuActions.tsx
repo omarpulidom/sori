@@ -1,4 +1,5 @@
-import { ScrollView, Text } from 'react-native'
+import { LegendList } from '@legendapp/list/react-native'
+import { Text } from 'react-native'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
@@ -149,14 +150,15 @@ export function AddToPlaylistOptions({
           }
         }}
       />
-      <ScrollView
+      <LegendList
         style={{
           maxHeight: 250,
         }}
-      >
-        {destinations.map((playlist) => (
+        data={destinations}
+        keyExtractor={(playlist) => playlist.id}
+        estimatedItemSize={42}
+        renderItem={({ item: playlist }) => (
           <MenuAction
-            key={playlist.id}
             icon='musical-notes-outline'
             label={playlist.title}
             onPress={() => {
@@ -174,13 +176,13 @@ export function AddToPlaylistOptions({
               onClose()
             }}
           />
-        ))}
-        {!destinations.length && (
+        )}
+        ListEmptyComponent={
           <Text className='font-inter-regular text-[13px] text-muted px-[12px] py-[10px]'>
             {sourcePlaylistId ? 'No hay otras playlists.' : 'Aún no tienes playlists.'}
           </Text>
-        )}
-      </ScrollView>
+        }
+      />
     </>
   )
 }

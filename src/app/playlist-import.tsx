@@ -3,15 +3,7 @@ import { LegendList } from '@legendapp/list/react-native'
 import { File } from 'expo-file-system'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
+import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
@@ -213,15 +205,17 @@ function PlaylistMatchReview({
           </Pressable>
         </View>
       </View>
-      <ScrollView
+      <LegendList
         style={{
           maxHeight: 320,
         }}
         keyboardShouldPersistTaps='handled'
-      >
-        {candidates.map((item) => (
+        data={candidates}
+        keyExtractor={(item) => item.id}
+        estimatedItemSize={59}
+        maintainVisibleContentPosition={false}
+        renderItem={({ item }) => (
           <Pressable
-            key={item.id}
             className='flex-row items-center gap-[10px] p-[10px]'
             accessibilityRole='button'
             onPress={() => onSelect(item)}
@@ -245,27 +239,34 @@ function PlaylistMatchReview({
               </Text>
             </View>
           </Pressable>
-        ))}
-        {!!term && !searching && searchFailed ? (
-          <CatalogStatus message='No se pudieron cargar algunos resultados' onRetry={retrySearch} />
-        ) : !!term && searching && !candidates.length ? (
-          <CatalogStatus message='Buscando…' />
-        ) : !!term && !candidates.length ? (
-          <CatalogStatus message='Sin resultados' />
-        ) : null}
-        {!!term && !searching && (canLoadMore || canLoadMoreVideos) && (
-          <Pressable
-            className='self-center rounded-full px-[14px] py-[8px] my-[10px]'
-            style={GlossyStyles.button}
-            accessibilityRole='button'
-            onPress={loadMore}
-          >
-            <Text className='font-inter-medium text-[13px] text-primary'>
-              Cargar más resultados
-            </Text>
-          </Pressable>
         )}
-      </ScrollView>
+        ListFooterComponent={
+          <>
+            {!!term && !searching && searchFailed ? (
+              <CatalogStatus
+                message='No se pudieron cargar algunos resultados'
+                onRetry={retrySearch}
+              />
+            ) : !!term && searching && !candidates.length ? (
+              <CatalogStatus message='Buscando…' />
+            ) : !!term && !candidates.length ? (
+              <CatalogStatus message='Sin resultados' />
+            ) : null}
+            {!!term && !searching && (canLoadMore || canLoadMoreVideos) && (
+              <Pressable
+                className='self-center rounded-full px-[14px] py-[8px] my-[10px]'
+                style={GlossyStyles.button}
+                accessibilityRole='button'
+                onPress={loadMore}
+              >
+                <Text className='font-inter-medium text-[13px] text-primary'>
+                  Cargar más resultados
+                </Text>
+              </Pressable>
+            )}
+          </>
+        }
+      />
       <MenuDivider />
       <MenuAction icon='close-circle-outline' label='Omitir canción' onPress={() => onSelect()} />
     </OptionsMenu>
@@ -673,108 +674,111 @@ export default function PlaylistImportScreen() {
           </View>
         </>
       ) : (
-        <ScrollView
+        <LegendList
+          data={drafts}
+          keyExtractor={(draft) => draft.id}
+          estimatedItemSize={60}
+          extraData={busy}
           contentContainerStyle={{
             padding: 22,
-            gap: 16,
           }}
           keyboardShouldPersistTaps='handled'
-        >
-          <View className='gap-[8px]'>
-            {sources.map((option) => (
-              <Pressable
-                key={option.id}
-                className='flex-row items-center gap-[12px] rounded-[14px] p-[12px]'
-                style={source === option.id ? GlossyStyles.selected : GlossyStyles.button}
-                accessibilityRole='button'
-                accessibilityState={{
-                  selected: source === option.id,
-                }}
-                disabled={busy}
-                onPress={() => selectSource(option.id)}
-              >
-                <Ionicons name={option.icon} size={23} color={Colors.primary} />
-                <Text className='font-inter-semibold text-[15px] text-primary flex-1'>
-                  {option.title}
-                </Text>
-                {source === option.id && (
-                  <Ionicons name='checkmark' size={20} color={Colors.primary} />
-                )}
-              </Pressable>
-            ))}
-          </View>
-          {source === 'file' ? (
-            <ActionButton
-              label='Seleccionar archivo'
-              disabled={busy}
-              onPress={() => void pickFile()}
-            />
-          ) : (
-            source && (
-              <>
-                <TextInput
-                  value={link}
-                  onChangeText={setLink}
-                  placeholder='Pega el enlace de la playlist'
-                  placeholderTextColor={Colors.muted}
-                  autoCapitalize='none'
-                  autoCorrect={false}
-                  editable={!busy}
-                  keyboardType='url'
-                  className='rounded-[14px] bg-surface px-[14px] py-[14px] font-inter-regular text-primary'
-                  accessibilityLabel='Enlace de playlist'
-                />
-                <ActionButton
-                  label={busy ? 'Leyendo playlist…' : 'Importar playlist'}
-                  disabled={busy || !link.trim()}
-                  onPress={() =>
-                    void run((signal) => PlaylistImportService.fromLink(source, link, signal))
-                  }
-                />
-              </>
-            )
-          )}
-          {!!error && <Text className='font-inter-regular text-[13px] text-muted'>{error}</Text>}
-          {!!drafts.length && (
-            <View className='gap-[8px]'>
-              <Text className='font-inter-bold text-[16px] text-primary'>
-                Importaciones pendientes
-              </Text>
-              {drafts.map((value) => (
-                <View
-                  key={value.id}
-                  className='flex-row items-center gap-[8px] border-b-hairline border-border py-[8px]'
-                >
+          ListHeaderComponent={
+            <View className='gap-[16px]'>
+              <View className='gap-[8px]'>
+                {sources.map((option) => (
                   <Pressable
-                    className='flex-1 min-h-[44px] justify-center'
-                    disabled={busy}
+                    key={option.id}
+                    className='flex-row items-center gap-[12px] rounded-[14px] p-[12px]'
+                    style={source === option.id ? GlossyStyles.selected : GlossyStyles.button}
                     accessibilityRole='button'
-                    onPress={() => void run(async () => value)}
-                  >
-                    <Text className='font-inter-medium text-[14px] text-primary' numberOfLines={1}>
-                      {value.title}
-                    </Text>
-                    <Text className='font-inter-regular text-[12px] text-muted'>
-                      {value.tracks.filter((track) => track.match).length} / {value.tracks.length}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    className='w-[44px] h-[44px] items-center justify-center'
-                    accessibilityRole='button'
-                    accessibilityLabel={`Eliminar borrador ${value.title}`}
-                    disabled={busy}
-                    onPress={() => {
-                      getMusicRepository().removePlaylistImport(value.id)
-                      setDrafts(readDrafts())
+                    accessibilityState={{
+                      selected: source === option.id,
                     }}
+                    disabled={busy}
+                    onPress={() => selectSource(option.id)}
                   >
-                    <Ionicons name='close' size={23} color={Colors.muted} />
+                    <Ionicons name={option.icon} size={23} color={Colors.primary} />
+                    <Text className='font-inter-semibold text-[15px] text-primary flex-1'>
+                      {option.title}
+                    </Text>
+                    {source === option.id && (
+                      <Ionicons name='checkmark' size={20} color={Colors.primary} />
+                    )}
                   </Pressable>
-                </View>
-              ))}
+                ))}
+              </View>
+              {source === 'file' ? (
+                <ActionButton
+                  label='Seleccionar archivo'
+                  disabled={busy}
+                  onPress={() => void pickFile()}
+                />
+              ) : (
+                source && (
+                  <>
+                    <TextInput
+                      value={link}
+                      onChangeText={setLink}
+                      placeholder='Pega el enlace de la playlist'
+                      placeholderTextColor={Colors.muted}
+                      autoCapitalize='none'
+                      autoCorrect={false}
+                      editable={!busy}
+                      keyboardType='url'
+                      className='rounded-[14px] bg-surface px-[14px] py-[14px] font-inter-regular text-primary'
+                      accessibilityLabel='Enlace de playlist'
+                    />
+                    <ActionButton
+                      label={busy ? 'Leyendo playlist…' : 'Importar playlist'}
+                      disabled={busy || !link.trim()}
+                      onPress={() =>
+                        void run((signal) => PlaylistImportService.fromLink(source, link, signal))
+                      }
+                    />
+                  </>
+                )
+              )}
+              {!!error && (
+                <Text className='font-inter-regular text-[13px] text-muted'>{error}</Text>
+              )}
+              {!!drafts.length && (
+                <Text className='font-inter-bold text-[16px] text-primary mb-[8px]'>
+                  Importaciones pendientes
+                </Text>
+              )}
+            </View>
+          }
+          renderItem={({ item: value }) => (
+            <View className='flex-row items-center gap-[8px] border-b-hairline border-border py-[8px]'>
+              <Pressable
+                className='flex-1 min-h-[44px] justify-center'
+                disabled={busy}
+                accessibilityRole='button'
+                onPress={() => void run(async () => value)}
+              >
+                <Text className='font-inter-medium text-[14px] text-primary' numberOfLines={1}>
+                  {value.title}
+                </Text>
+                <Text className='font-inter-regular text-[12px] text-muted'>
+                  {value.tracks.filter((track) => track.match).length} / {value.tracks.length}
+                </Text>
+              </Pressable>
+              <Pressable
+                className='w-[44px] h-[44px] items-center justify-center'
+                accessibilityRole='button'
+                accessibilityLabel={`Eliminar borrador ${value.title}`}
+                disabled={busy}
+                onPress={() => {
+                  getMusicRepository().removePlaylistImport(value.id)
+                  setDrafts(readDrafts())
+                }}
+              >
+                <Ionicons name='close' size={23} color={Colors.muted} />
+              </Pressable>
             </View>
           )}
-        </ScrollView>
+        />
       )}
       <PlaylistMatchReview
         track={reviewIndex === undefined ? undefined : draft?.tracks[reviewIndex]}

@@ -1,3 +1,4 @@
+import { LegendList } from '@legendapp/list/react-native'
 import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
@@ -355,57 +356,61 @@ export function TrackOptionsMenu({
             onClose={onClose}
           />
         ) : panel === 'artwork' && artwork ? (
-          <ScrollView
+          <LegendList
             style={{
               maxHeight: height * 0.8,
             }}
-          >
-            <MenuAction
-              icon='chevron-back'
-              label='Portada de la canción'
-              onPress={() => setPanel(undefined)}
-            />
-            <MenuDivider />
-            <MenuAction
-              icon='albums-outline'
-              label='Portada predeterminada'
-              selected={!artworkOverride}
-              trailing={
-                artwork.defaultUri ? (
+            data={artwork.choices.filter(
+              (choice) => choice.uri !== artwork.defaultUri || choice.uri === artwork.selectedUri,
+            )}
+            keyExtractor={(choice) => choice.uri}
+            estimatedItemSize={60}
+            extraData={artwork.selectedUri}
+            ListHeaderComponent={
+              <>
+                <MenuAction
+                  icon='chevron-back'
+                  label='Portada de la canción'
+                  onPress={() => setPanel(undefined)}
+                />
+                <MenuDivider />
+                <MenuAction
+                  icon='albums-outline'
+                  label='Portada predeterminada'
+                  selected={!artworkOverride}
+                  trailing={
+                    artwork.defaultUri ? (
+                      <Artwork
+                        source={{
+                          uri: artwork.defaultUri,
+                        }}
+                        size={40}
+                        className='w-[40px] h-[40px] rounded-[6px]'
+                      />
+                    ) : undefined
+                  }
+                  onPress={() => chooseArtwork()}
+                />
+              </>
+            }
+            renderItem={({ item: choice }) => (
+              <MenuAction
+                icon={choice.uri === artwork.selectedUri ? 'checkmark' : undefined}
+                label={choice.label}
+                selected={choice.uri === artwork.selectedUri}
+                trailing={
                   <Artwork
                     source={{
-                      uri: artwork.defaultUri,
+                      uri: choice.uri,
                     }}
                     size={40}
                     className='w-[40px] h-[40px] rounded-[6px]'
                   />
-                ) : undefined
-              }
-              onPress={() => chooseArtwork()}
-            />
-            {artwork.choices
-              .filter(
-                (choice) => choice.uri !== artwork.defaultUri || choice.uri === artwork.selectedUri,
-              )
-              .map((choice) => (
-                <MenuAction
-                  key={choice.uri}
-                  icon={choice.uri === artwork.selectedUri ? 'checkmark' : undefined}
-                  label={choice.label}
-                  selected={choice.uri === artwork.selectedUri}
-                  trailing={
-                    <Artwork
-                      source={{
-                        uri: choice.uri,
-                      }}
-                      size={40}
-                      className='w-[40px] h-[40px] rounded-[6px]'
-                    />
-                  }
-                  onPress={() => chooseArtwork(choice.uri)}
-                />
-              ))}
-          </ScrollView>
+                }
+                onPress={() => chooseArtwork(choice.uri)}
+              />
+            )}
+          />
         ) : (
           <ScrollView
             style={{
