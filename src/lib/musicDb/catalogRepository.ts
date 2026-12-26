@@ -245,13 +245,18 @@ export class CatalogRepository {
     }
     for (const entry of preferred) {
       const track = byId.get(entry.id) ?? entry
+      const album = {
+        id: item.id,
+        title: item.title,
+      }
+      const single = [
+        track.album,
+        this.get('song', track.id)?.album,
+      ].find((release) => release && this.get('album', release.id)?.releaseType === 'single')
       if (
         this.put({
           ...track,
-          album: {
-            id: item.id,
-            title: item.title,
-          },
+          album: item.releaseType === 'single' ? album : (single ?? album),
         })
       )
         changed = true

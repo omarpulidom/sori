@@ -356,17 +356,12 @@ export function getLibraryRecordingIndex(
   return index
 }
 
-type SongArtworkPreference = 'album' | 'single'
-
-export const DEFAULT_SONG_ARTWORK_PREFERENCE: SongArtworkPreference = 'album'
-
 export function getLibraryTracks(
   albumDates: Record<string, number>,
   library: TrackLibraryData,
   favoriteOnly: boolean,
   playlists: readonly MusicPlaylist[] = emptyPlaylists,
   downloadedIds: ReadonlySet<string> = emptyDownloadedIds,
-  artworkPreference: SongArtworkPreference = DEFAULT_SONG_ARTWORK_PREFERENCE,
 ) {
   const albums = new Map<string, CatalogItem | undefined>()
   function readRelease(id: string) {
@@ -402,32 +397,23 @@ export function getLibraryTracks(
         group.find((entry) => entry.savedAlbumId)
       const savedAlbumId = albumEntry?.savedAlbumId
       const album = savedAlbumId ? readRelease(savedAlbumId) : undefined
+      const albumCover =
+        album?.releaseType === 'album' && album.artworkUri
+          ? album
+          : group
+              .flatMap((entry) => entry.savedReleaseIds ?? [])
+              .map(readRelease)
+              .find((release) => release?.releaseType === 'album' && release.artworkUri)
       const track = catalogAlbumTrack(displayed, album)
-      const releaseIds = new Set(
-        group.flatMap((entry) => [
-          ...(entry.savedReleaseIds ?? []),
-          ...(entry.item?.album
-            ? [
-                entry.item.album.id,
-              ]
-            : []),
-        ]),
-      )
-      const preferredArtworkUri =
-        album?.releaseType === artworkPreference && album.artworkUri
-          ? album.artworkUri
-          : Array.from(releaseIds, readRelease).find(
-              (release) => release?.releaseType === artworkPreference && release.artworkUri,
-            )?.artworkUri
       const addedAt =
         oldest(group.map((entry) => entry.addedAt)) ??
         (status.excluded ? undefined : oldest(group.map((entry) => entry.albumDate)))
       return [
         {
           ...track,
-          artwork: preferredArtworkUri
+          artwork: albumCover?.artworkUri
             ? {
-                uri: preferredArtworkUri,
+                uri: albumCover.artworkUri,
               }
             : track.artwork,
           id: representative.id,

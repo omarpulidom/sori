@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import { Image as ExpoImage } from 'expo-image'
 import { createMMKV } from 'react-native-mmkv'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { readSongArtworkUris } from '@/store/songArtwork'
 import { ARTWORK_MAX_PIXELS, fullArtworkUri } from './artworkUrl'
 import { getMusicRepository } from './musicDb/database'
 
@@ -245,7 +246,10 @@ export function discardArtwork(uri: string, localUri: string) {
 }
 
 function readLibraryUris() {
-  const uris = getMusicRepository().readLibraryArtworkUris()
+  const uris = [
+    ...getMusicRepository().readLibraryArtworkUris(),
+    ...readSongArtworkUris(),
+  ]
   return new Map(
     uris.filter(isRemoteArtwork).map((uri) => [
       artworkKey(uri),

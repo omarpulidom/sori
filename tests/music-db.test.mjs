@@ -445,7 +445,7 @@ test('refreshing a saved album promotes its audio and retains saved video occurr
   expect(repository.getCatalogVersion()).toBe(version)
 })
 
-test('one saved recording can prefer the artwork of its album or single', async () => {
+test('the song artwork picker offers release covers and excludes linked video thumbnails', async () => {
   const { repository } = connect()
   const album = {
     ...remoteAlbum,
@@ -453,42 +453,87 @@ test('one saved recording can prefer the artwork of its album or single', async 
     artworkUri: 'https://example.com/album.jpg',
   }
   const single = {
-    ...remoteAlbum,
+    ...album,
     id: 'MPREsingle',
     title: remoteTrack.title,
     releaseType: 'single',
     artworkUri: 'https://example.com/single.jpg',
   }
-  repository.rememberAlbum(album, [
-    remoteTrack,
-  ])
-  repository.rememberAlbum(single, [
-    remoteTrack,
-  ])
-  const albumDates = {
-    [single.id]: 10,
-    [album.id]: 20,
+  const audio = {
+    ...remoteTrack,
+    equivalentSongIds: [
+      'video',
+    ],
+    artworkUri: album.artworkUri,
   }
+  const video = {
+    ...audio,
+    id: 'video',
+    title: `${audio.title} (Official Video)`,
+    musicVideoType: 'MUSIC_VIDEO_TYPE_OMV',
+    artworkUri: 'https://example.com/video.jpg',
+  }
+  repository.rememberAlbum(single, [
+    audio,
+  ])
+  repository.rememberAlbum(album, [
+    audio,
+  ])
   const library = repository.readTrackLibrary()
-
   mock.module('../src/lib/musicDb/database', () => ({
     getMusicRepository: () => repository,
   }))
   const { getLibraryTracks } = await import('../src/lib/musicData')
-  const albumArtwork = getLibraryTracks(albumDates, library, false)
-  const singleArtwork = getLibraryTracks(albumDates, library, false, [], new Set(), 'single')
-  expect(albumArtwork).toHaveLength(1)
-  expect(albumArtwork[0].artwork).toEqual({
-    uri: album.artworkUri,
-  })
-  expect(singleArtwork).toEqual([
+  const { songArtworkChoices } = await import('../src/lib/songArtworkChoices')
+  const [song] = getLibraryTracks(
     {
-      ...albumArtwork[0],
-      artwork: {
-        uri: single.artworkUri,
-      },
+      [single.id]: 10,
+      [album.id]: 20,
     },
+    library,
+    false,
+  )
+  const unrelated = {
+    ...single,
+    id: 'other',
+    artists: [
+      {
+        id: 'UCother',
+        title: 'Otro',
+      },
+    ],
+  }
+  const options = songArtworkChoices(
+    song,
+    [
+      album,
+      single,
+      video,
+      unrelated,
+    ],
+    single.artworkUri,
+  )
+  expect(options.defaultUri).toBe(album.artworkUri)
+  expect(options.selectedUri).toBe(single.artworkUri)
+  expect(options.choices.map((item) => item.uri)).toEqual([
+    album.artworkUri,
+    single.artworkUri,
   ])
+  expect(options.confirmedIds).toContain('youtube-music:video')
+  const previousVideoOverride = songArtworkChoices(
+    song,
+    [
+      album,
+      video,
+    ],
+    video.artworkUri,
+  )
+  expect(previousVideoOverride.choices.map((item) => item.uri)).toEqual([
+    album.artworkUri,
+  ])
+  expect(previousVideoOverride.selectedUri).toBeUndefined()
+  expect(previousVideoOverride.hasVideoOverride).toBe(true)
+  expect(repository.getCatalogItem('song', audio.id)?.album?.id).toBe(single.id)
 })
 
 test('incomplete later metadata retains available metadata', () => {

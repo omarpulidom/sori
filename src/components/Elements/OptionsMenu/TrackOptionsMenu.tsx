@@ -1,12 +1,19 @@
+import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Platform, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { albumTrackTitle } from '@/api/Catalog/Catalog.AlbumTracks'
+import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
+import { refreshLibraryArtwork } from '@/lib/artworkCache'
 import { getPlaylistTracks, type PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
+import { songArtworkChoices } from '@/lib/songArtworkChoices'
 import { usePlaylistStore } from '@/store/playlists'
+import { setSongArtwork, trackArtworkIds, useSongArtworkUri } from '@/store/songArtwork'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
 import {
@@ -27,6 +34,7 @@ function TrackOptions({
   showFavorite,
   showAddToLibrary,
   onChoosePlaylist,
+  onChooseArtwork,
   onClose,
   onNavigate,
 }: {
@@ -35,6 +43,7 @@ function TrackOptions({
   showFavorite: boolean
   showAddToLibrary: boolean
   onChoosePlaylist: () => void
+  onChooseArtwork?: () => void
   onClose: () => void
   onNavigate?: (collection: Collection) => void
 }) {
@@ -126,6 +135,9 @@ function TrackOptions({
         />
       )}
       <MenuAction icon='list-outline' label='Agregar a playlist' onPress={onChoosePlaylist} />
+      {onChooseArtwork && (
+        <MenuAction icon='image-outline' label='Cambiar portada' onPress={onChooseArtwork} />
+      )}
       <MenuDivider />
       <CollectionQueueActions
         tracks={[
@@ -214,11 +226,92 @@ export function TrackOptionsMenu({
   onNavigate?: (collection: Collection) => void
   additionalActions?: ReactNode
 }) {
-  const [choosingPlaylist, setChoosingPlaylist] = useState(false)
+  const [panel, setPanel] = useState<'playlist' | 'artwork'>()
+  const artworkOverride = useSongArtworkUri(track)
+  const song = track?.catalogItem
+  const localArtworkItems = useMemo(() => {
+    if (!track) return []
+    const repository = getMusicRepository()
+    return [
+      ...repository.readCatalogItems('album'),
+      ...repository.readCatalogItems('song'),
+    ]
+  }, [
+    track,
+  ])
+  const { data: remoteArtworkItems } = useQuery({
+    queryKey: [
+      'song-artwork-options',
+      song?.id,
+    ],
+    enabled: !!song,
+    staleTime: 10 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!song) return []
+      const query = `${albumTrackTitle(song)} ${song.artists?.map((artist) => artist.title).join(' ') || song.subtitle || ''}`
+      const responses = await Promise.allSettled([
+        CatalogService.search(query, 'song', signal),
+        CatalogService.search(query, 'album', signal),
+        CatalogService.trackArtworkVariants(song, signal),
+      ])
+      signal.throwIfAborted()
+      if (responses.every((response) => response.status === 'rejected'))
+        throw new Error('No se pudieron buscar portadas')
+      return responses.flatMap((response) =>
+        response.status === 'fulfilled' ? response.value : [],
+      )
+    },
+  })
+  const artwork = useMemo(
+    () =>
+      track &&
+      songArtworkChoices(
+        track,
+        [
+          ...localArtworkItems,
+          ...(remoteArtworkItems ?? []),
+        ],
+        artworkOverride,
+      ),
+    [
+      track,
+      localArtworkItems,
+      remoteArtworkItems,
+      artworkOverride,
+    ],
+  )
+  const canChangeArtwork =
+    !!artworkOverride || !!artwork?.choices.some((choice) => choice.uri !== artwork.defaultUri)
   const { height } = useWindowDimensions()
   const trackId = track?.id
   const openPlaylistCreation = usePlaylistCreation()
   const pendingCreation = useRef<PlayerTrack[] | undefined>(undefined)
+
+  useEffect(() => {
+    if (!track || !artwork?.hasVideoOverride) return
+    setSongArtwork([
+      ...trackArtworkIds(track),
+      ...artwork.confirmedIds,
+    ])
+    refreshLibraryArtwork()
+  }, [
+    track,
+    artwork,
+  ])
+
+  function chooseArtwork(uri?: string) {
+    if (!track || !artwork) return
+    setSongArtwork(
+      [
+        ...trackArtworkIds(track),
+        ...artwork.confirmedIds,
+      ],
+      uri,
+    )
+    refreshLibraryArtwork()
+    onClose()
+  }
 
   function createPlaylist(tracks: PlayerTrack[]) {
     if (Platform.OS === 'ios') {
@@ -241,9 +334,9 @@ export function TrackOptionsMenu({
       })
   }
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Clear the nested playlist picker whenever the selected track changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Clear the nested picker whenever the selected track changes.
   useEffect(() => {
-    setChoosingPlaylist(false)
+    setPanel(undefined)
   }, [
     trackId,
   ])
@@ -251,16 +344,68 @@ export function TrackOptionsMenu({
   return (
     <OptionsMenu visible={track !== undefined} onClose={onClose} onDismiss={handleDismiss}>
       {track &&
-        (choosingPlaylist ? (
+        (panel === 'playlist' ? (
           <AddToPlaylistOptions
             tracks={[
               track,
             ]}
             sourcePlaylistId={source?.kind === 'playlist' ? source.id : undefined}
-            onBack={() => setChoosingPlaylist(false)}
+            onBack={() => setPanel(undefined)}
             onCreatePlaylist={createPlaylist}
             onClose={onClose}
           />
+        ) : panel === 'artwork' && artwork ? (
+          <ScrollView
+            style={{
+              maxHeight: height * 0.8,
+            }}
+          >
+            <MenuAction
+              icon='chevron-back'
+              label='Portada de la canción'
+              onPress={() => setPanel(undefined)}
+            />
+            <MenuDivider />
+            <MenuAction
+              icon='albums-outline'
+              label='Portada predeterminada'
+              selected={!artworkOverride}
+              trailing={
+                artwork.defaultUri ? (
+                  <Artwork
+                    source={{
+                      uri: artwork.defaultUri,
+                    }}
+                    size={40}
+                    className='w-[40px] h-[40px] rounded-[6px]'
+                  />
+                ) : undefined
+              }
+              onPress={() => chooseArtwork()}
+            />
+            {artwork.choices
+              .filter(
+                (choice) => choice.uri !== artwork.defaultUri || choice.uri === artwork.selectedUri,
+              )
+              .map((choice) => (
+                <MenuAction
+                  key={choice.uri}
+                  icon={choice.uri === artwork.selectedUri ? 'checkmark' : undefined}
+                  label={choice.label}
+                  selected={choice.uri === artwork.selectedUri}
+                  trailing={
+                    <Artwork
+                      source={{
+                        uri: choice.uri,
+                      }}
+                      size={40}
+                      className='w-[40px] h-[40px] rounded-[6px]'
+                    />
+                  }
+                  onPress={() => chooseArtwork(choice.uri)}
+                />
+              ))}
+          </ScrollView>
         ) : (
           <ScrollView
             style={{
@@ -282,7 +427,8 @@ export function TrackOptionsMenu({
               source={source}
               showFavorite={showFavorite}
               showAddToLibrary={showAddToLibrary}
-              onChoosePlaylist={() => setChoosingPlaylist(true)}
+              onChoosePlaylist={() => setPanel('playlist')}
+              onChooseArtwork={canChangeArtwork ? () => setPanel('artwork') : undefined}
               onClose={onClose}
               onNavigate={onNavigate}
             />

@@ -24,7 +24,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
-import { Artwork, preloadArtwork } from '@/components/Elements/Artwork/Artwork'
+import { Artwork, preloadArtwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionTransition } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import {
   type TrackMenuSource,
@@ -96,6 +96,7 @@ const WheelRow = memo(function WheelRow({
   onLayout,
 }: WheelRowProps) {
   const artworkSize = wheelArtworkSize(metrics.rowHeight)
+  const artwork = useTrackArtwork(track)
   // Rows outside the curve publish a constant distance. Their animated style
   // stays unchanged until they get close to the viewport again.
   const distance = useDerivedValue(() => wheelDistance(index, position.value))
@@ -148,7 +149,7 @@ const WheelRow = memo(function WheelRow({
         }}
       >
         <Artwork
-          source={track.artwork}
+          source={artwork}
           size={artworkSize}
           resizeMode='cover'
           className='w-full h-full rounded-full'

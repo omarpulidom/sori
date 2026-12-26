@@ -10,12 +10,18 @@ import {
 
 import { cacheArtwork, discardArtwork, getCachedArtwork, isRemoteArtwork } from '@/lib/artworkCache'
 import type { PlayerTrack } from '@/lib/musicData'
+import { useSongArtworkUri } from '@/store/songArtwork'
 import { findDownload, useTrackDownloads } from '@/store/trackDownloads'
 
 export function useTrackArtwork(track?: PlayerTrack): ImageSourcePropType {
   const downloaded = useTrackDownloads(
     (state) => !!track && !!findDownload(state.readyRecords, track.id, track.catalogItem),
   )
+  const override = useSongArtworkUri(track)
+  if (override)
+    return {
+      uri: override,
+    }
   const artwork = track?.artwork ?? require('../../../assets/images/vinyl-record.png')
   if (!downloaded || typeof artwork === 'number' || Array.isArray(artwork)) return artwork
   const uri = (artwork as ImageURISource).uri

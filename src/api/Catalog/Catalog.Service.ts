@@ -883,6 +883,43 @@ export class CatalogService {
     }
   }
 
+  static async trackArtworkVariants(song: CatalogItem, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const catalog = await getSession()
+    signal?.throwIfAborted()
+    const info = await catalog.music.getInfo(song.id)
+    signal?.throwIfAborted()
+    return linkedRecordingVariants(info, song.id).flatMap((variant) => {
+      const type = musicVideoType(variant?.endpoint)
+      if (!variant?.video_id || !type) return []
+      const album = albumFromTrackInfo(info, variant.video_id)
+      const item = CatalogItemSchema.safeParse({
+        ...song,
+        id: variant.video_id,
+        title: variant.title.toString() || song.title,
+        artworkUri: bestArtwork(variant.thumbnail),
+        musicVideoType: type,
+        album: album
+          ? {
+              id: album.id,
+              title: album.title,
+            }
+          : undefined,
+        equivalentSongIds:
+          variant.video_id !== song.id
+            ? [
+                song.id,
+              ]
+            : song.equivalentSongIds,
+      })
+      return item.success
+        ? [
+            item.data,
+          ]
+        : []
+    })
+  }
+
   static async search(query: string, kind: CatalogKind, signal?: AbortSignal) {
     return (await CatalogService.searchPage(query, kind, undefined, signal)).items
   }
