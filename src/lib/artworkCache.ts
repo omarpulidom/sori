@@ -291,7 +291,12 @@ export function refreshLibraryArtwork() {
 
 export function initializeArtworkCache() {
   initialization ??= (async () => {
-    if (sessionDirectory.exists) sessionDirectory.delete()
+    try {
+      if (sessionDirectory.exists) sessionDirectory.delete()
+    } catch (error) {
+      // Temporary files have unique names and can be left for the OS to purge.
+      diagnosticFailure('artwork', 'session_cleanup_failed', error, {}, 'warn')
+    }
     libraryUris = readLibraryUris()
     const retained = new Set<string>()
     for (const key of libraryIndex.getAllKeys()) {
