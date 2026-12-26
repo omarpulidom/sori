@@ -11,7 +11,6 @@ import {
   playlistCoverRadius,
 } from '@/components/Elements/RecentPlaylists/PlaylistCover'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
-import { GlossyStyles } from '@/components/glossyStyles'
 
 export function AlbumRow({ album, gridSize }: { album: VinylAlbum; gridSize?: number }) {
   return (
@@ -131,10 +130,7 @@ export function CollectionRow({
         </Text>
       </View>
       {!gridSize && (
-        <View
-          className='w-[34px] h-[34px] rounded-full items-center justify-center'
-          style={GlossyStyles.translucentButton}
-        >
+        <View className='w-[34px] h-[34px] items-center justify-center'>
           <Ionicons name='chevron-forward' size={19} color={Colors.muted} />
         </View>
       )}
