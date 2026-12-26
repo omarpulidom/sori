@@ -1,60 +1,20 @@
 import { Ionicons } from '@expo/vector-icons'
-import MaskedView from '@react-native-masked-view/masked-view'
-import {
-  type ComponentRef,
-  type ComponentType,
-  type ReactElement,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type ViewProps,
-} from 'react-native'
+import { LegendList, type LegendListRef } from '@legendapp/list/react-native'
+import { useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 import type { LyricsHooks } from '@/api/Lyrics/Lyrics.Hooks'
 import { activeLyricIndex } from '@/api/Lyrics/Lyrics.Parser'
 import type { TimedLyric } from '@/api/Lyrics/Lyrics.Schemas'
 import { Colors } from '@/components/colors'
+import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 import { GlossyStyles } from '@/components/glossyStyles'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 
 const foreground = '#ffffff'
 const secondary = Colors.onPrimaryMuted
-const FADE_HEIGHT = 28
-
-// MaskedView's declarations reference the removed React Native NativeMethods type.
-const LyricsMask = MaskedView as unknown as ComponentType<
-  ViewProps & {
-    maskElement: ReactElement
-  }
->
-
-function FadedLyrics({ children }: { children: ReactNode }) {
-  return (
-    <LyricsMask
-      style={styles.scroll}
-      maskElement={
-        <View style={styles.scroll}>
-          <View style={styles.topFade} />
-          <View style={styles.maskCenter} />
-          <View style={styles.bottomFade} />
-        </View>
-      }
-    >
-      {children}
-    </LyricsMask>
-  )
-}
+const FADE_HEIGHT = 52
 
 function LyricsSource({ source }: { source: string }) {
   return (
@@ -83,72 +43,51 @@ function SyncedLyrics({
   const durationMs = usePlayerStore((state) => state.durationMs)
   const reducedMotion = useReducedMotion()
   const [height, setHeight] = useState(0)
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
-  const layouts = useRef(
-    new Map<
-      number,
-      {
-        y: number
-        height: number
-      }
-    >(),
-  )
-  const centerLine = useCallback(
-    (index: number) => {
-      if (!following || !height) return
-      if (index < 0) {
-        scroll.current?.scrollTo({
-          y: 0,
-          animated: !reducedMotion,
-        })
-        return
-      }
-      const layout = layouts.current.get(index)
-      if (layout) {
-        scroll.current?.scrollTo({
-          y: Math.max(0, layout.y + layout.height / 2 - height / 2),
-          animated: !reducedMotion,
-        })
-      }
-    },
-    [
-      following,
-      height,
-      reducedMotion,
-    ],
-  )
-
+  const scroll = useRef<LegendListRef>(null)
   useEffect(() => {
-    centerLine(activeIndex)
+    if (!following || !height || !lines.length || !scroll.current) return
+    const animated = !reducedMotion
+    const position =
+      activeIndex < 0
+        ? scroll.current.scrollToOffset({
+            offset: 0,
+            animated,
+          })
+        : scroll.current.scrollToIndex({
+            index: activeIndex,
+            viewPosition: 0.5,
+            animated,
+          })
+    void position.catch(() => undefined)
   }, [
     activeIndex,
-    centerLine,
+    following,
+    height,
+    lines,
+    reducedMotion,
   ])
 
   return (
-    <FadedLyrics>
-      <ScrollView
+    <ScrollEdgeMask fadeHeight={FADE_HEIGHT}>
+      <LegendList
         ref={scroll}
         style={styles.scroll}
+        data={lines}
+        keyExtractor={(line, index) => `${line.startMs}:${index}`}
+        estimatedItemSize={54}
+        experimental_hideItemsUntilMeasured
+        maintainVisibleContentPosition={false}
+        extraData={`${activeIndex}:${durationMs}:${playbackId}`}
         showsVerticalScrollIndicator={false}
         onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
         onScrollBeginDrag={() => onFollowingChange(false)}
         contentContainerStyle={{
           paddingVertical: Math.max(FADE_HEIGHT, height / 2 - 24),
         }}
-      >
-        {lines.map((line, index) => (
+        ListFooterComponent={<LyricsSource source={source} />}
+        renderItem={({ item: line, index }) => (
           <Pressable
-            key={`${line.startMs}:${index}`}
             style={styles.line}
-            onLayout={(event) => {
-              const { y, height: lineHeight } = event.nativeEvent.layout
-              layouts.current.set(index, {
-                y,
-                height: lineHeight,
-              })
-              if (index === activeIndex) centerLine(index)
-            }}
             accessibilityRole='button'
             accessibilityLabel={line.text || 'Pausa instrumental'}
             accessibilityState={{
@@ -170,10 +109,9 @@ function SyncedLyrics({
               {line.text || '♪'}
             </Text>
           </Pressable>
-        ))}
-        <LyricsSource source={source} />
-      </ScrollView>
-    </FadedLyrics>
+        )}
+      />
+    </ScrollEdgeMask>
   )
 }
 
@@ -226,7 +164,7 @@ export function PlayerLyrics({
           onFollowingChange={onFollowingChange}
         />
       ) : lyrics?.kind === 'plain' ? (
-        <FadedLyrics>
+        <ScrollEdgeMask fadeHeight={FADE_HEIGHT}>
           <ScrollView
             style={styles.scroll}
             showsVerticalScrollIndicator={false}
@@ -240,7 +178,7 @@ export function PlayerLyrics({
             </Text>
             <LyricsSource source={lyrics.source} />
           </ScrollView>
-        </FadedLyrics>
+        </ScrollEdgeMask>
       ) : (
         <View style={styles.center}>
           <Ionicons name='musical-notes-outline' size={32} color={secondary} />
@@ -269,18 +207,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     minHeight: 48,
     justifyContent: 'center',
-  },
-  topFade: {
-    height: FADE_HEIGHT,
-    backgroundImage: 'linear-gradient(to bottom, transparent 0%, #000000 100%)',
-  },
-  maskCenter: {
-    flex: 1,
-    backgroundColor: '#000000',
-  },
-  bottomFade: {
-    height: FADE_HEIGHT,
-    backgroundImage: 'linear-gradient(to bottom, #000000 0%, transparent 100%)',
   },
   plainContent: {
     paddingVertical: FADE_HEIGHT,
