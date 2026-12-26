@@ -25,6 +25,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
+import { preferAlbumTrackAudio } from '@/api/Catalog/Catalog.AlbumTracks'
 import { CatalogHooks, mergeCatalogItems } from '@/api/Catalog/Catalog.Hooks'
 import {
   type CatalogDetail,
@@ -77,8 +78,10 @@ import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOp
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
+import { preferKnownAlbumAudio } from '@/lib/knownAlbumAudio'
 import {
   catalogAlbum,
+  catalogAlbumTrack,
   catalogTrack,
   getAlbumTracks,
   getPlaylistTracks,
@@ -99,7 +102,7 @@ import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useLibraryAlbumTracks } from '@/store/trackLibrary'
+import { useCatalogVersion, useLibraryAlbumTracks } from '@/store/trackLibrary'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const ACTION_GAP = 12
@@ -165,6 +168,18 @@ function CollectionScreenContent() {
   return <CollectionContent key={`${params.kind}:${params.id}:${params.view ?? ''}`} {...params} />
 }
 
+function reconcileAlbumTracks(albumId: string, remoteTracks?: readonly CatalogItem[]) {
+  const savedTracks = getMusicRepository().readAlbumCatalogTracks(albumId)
+  const tracks = remoteTracks?.some((track) => track.kind === 'song') ? remoteTracks : savedTracks
+  const items = tracks.map((track) =>
+    preferKnownAlbumAudio(preferAlbumTrackAudio(track, savedTracks)),
+  )
+  return {
+    items,
+    updated: items.some((track, index) => track !== tracks[index]),
+  }
+}
+
 function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: string }) {
   const detail = CatalogHooks.useDetail(item)
   const albumSaved = useAlbumLibrary(
@@ -179,15 +194,38 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
       item.kind === 'artist' &&
       (state.addedAtById[item.id] !== undefined || state.favoriteIds.includes(item.id)),
   )
-  const resolvedItem = detail.data?.item
+  const resolvedDetail = detail.data
+  const catalogVersion = useCatalogVersion()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A newly cached album recording can replace a video in an open detail.
+  const albumTrackList = useMemo(
+    () =>
+      item.kind === 'album' ? reconcileAlbumTracks(item.id, resolvedDetail?.items) : undefined,
+    [
+      item.id,
+      item.kind,
+      resolvedDetail?.items,
+      catalogVersion,
+    ],
+  )
   useEffect(() => {
-    if (!resolvedItem || (!albumSaved && !artistSaved)) return
-    getMusicRepository().rememberCatalogItem(resolvedItem)
-    refreshLibraryArtwork()
+    if (item.kind === 'album' && albumSaved) {
+      const { items, updated } = reconcileAlbumTracks(item.id, resolvedDetail?.items)
+      const repository = getMusicRepository()
+      if (items.length && (resolvedDetail || updated)) {
+        if (repository.rememberAlbum(resolvedDetail?.item ?? item, items)) refreshLibraryArtwork()
+      } else if (resolvedDetail) {
+        repository.rememberCatalogItem(resolvedDetail.item)
+        refreshLibraryArtwork()
+      }
+    } else if (resolvedDetail && artistSaved) {
+      getMusicRepository().rememberCatalogItem(resolvedDetail.item)
+      refreshLibraryArtwork()
+    }
   }, [
-    resolvedItem,
+    resolvedDetail,
     albumSaved,
     artistSaved,
+    item,
   ])
   const songs = CatalogHooks.useArtistSongs(
     item.kind === 'artist' && view === 'songs' ? item : null,
@@ -198,13 +236,13 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
       item: detail.data?.item ?? item,
       items: songs.data
         ? mergeCatalogItems(songs.data.pages.flatMap((page) => page.items))
-        : (detail.data?.items ??
-          (item.kind === 'album' ? getMusicRepository().readAlbumCatalogTracks(item.id) : [])),
+        : (albumTrackList?.items ?? detail.data?.items ?? []),
     }),
     [
       detail.data,
       item,
       songs.data,
+      albumTrackList,
     ],
   )
   const viewingSongs = item.kind === 'artist' && view === 'songs'
@@ -318,7 +356,14 @@ function CollectionContent({
       : undefined,
   )
   const remoteTracks = useMemo(
-    () => remote?.items.filter((item) => item.kind === 'song').map(catalogTrack),
+    () =>
+      remote?.items
+        .filter((item) => item.kind === 'song')
+        .map((track) =>
+          remote.item.kind === 'album'
+            ? catalogAlbumTrack(track, remote.item)
+            : catalogTrack(track),
+        ),
     [
       remote,
     ],
@@ -1028,7 +1073,7 @@ function CollectionContent({
       addAlbum(
         album.id,
         album.catalogItem,
-        baseTracks.flatMap((track) =>
+        (remoteTracks?.length ? remoteTracks : baseTracks).flatMap((track) =>
           track.catalogItem
             ? [
                 track.catalogItem,
@@ -1575,6 +1620,7 @@ function CollectionContent({
                 showFavorite={!showListHero && !actionsVisible}
                 showAddToLibrary={!showListHero && !actionsVisible && !libraryAlbumView}
                 libraryView={libraryAlbumView}
+                onAddToLibrary={saveCollection}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onClose={() => setMenu(null)}
               />

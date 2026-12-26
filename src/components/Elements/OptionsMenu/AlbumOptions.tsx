@@ -16,6 +16,7 @@ export function AlbumOptions({
   showFavorite = true,
   showAddToLibrary = true,
   libraryView = false,
+  onAddToLibrary,
   onChoosePlaylist,
   onClose,
 }: {
@@ -25,13 +26,13 @@ export function AlbumOptions({
   showFavorite?: boolean
   showAddToLibrary?: boolean
   libraryView?: boolean
+  onAddToLibrary: () => void
   onChoosePlaylist: () => void
   onClose: () => void
 }) {
   const inLibrary = useAlbumLibrary((state) => state.addedAtById[albumId] !== undefined)
   const canAddToLibrary = showAddToLibrary && !inLibrary
   const favorite = useAlbumLibrary((state) => state.favoriteIds.includes(albumId))
-  const addAlbum = useAlbumLibrary((state) => state.addAlbum)
   const removeAlbum = useAlbumLibrary((state) => state.removeAlbum)
   const toggleFavorite = useAlbumLibrary((state) => state.toggleFavorite)
 
@@ -54,19 +55,7 @@ export function AlbumOptions({
               icon='add-circle-outline'
               label='Agregar a biblioteca'
               disabled={!!catalogItem && !tracks.length}
-              onPress={() => {
-                addAlbum(
-                  albumId,
-                  catalogItem,
-                  tracks.flatMap((track) =>
-                    track.catalogItem
-                      ? [
-                          track.catalogItem,
-                        ]
-                      : [],
-                  ),
-                )
-              }}
+              onPress={onAddToLibrary}
             />
           )}
         </View>

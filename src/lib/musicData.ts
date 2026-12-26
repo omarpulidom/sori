@@ -1,5 +1,7 @@
+import { preferAlbumTrackAudio } from '@/api/Catalog/Catalog.AlbumTracks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
+import { preferKnownAlbumAudio } from '@/lib/knownAlbumAudio'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import {
   MUSIC_TRACK_PREFIX,
@@ -63,6 +65,21 @@ export function catalogTrack(item: CatalogItem): PlayerTrack {
   }
 }
 
+export function catalogAlbumTrack(item: CatalogItem, album: CatalogItem | undefined): PlayerTrack {
+  const track = catalogTrack(item)
+  if (!album) return track
+  return {
+    ...track,
+    albumId: album.id,
+    albumTitle: album.title,
+    artwork: album.artworkUri
+      ? {
+          uri: album.artworkUri,
+        }
+      : track.artwork,
+  }
+}
+
 export function catalogMusicItem(item: CatalogItem): VinylAlbum | PlayerTrack {
   return item.kind === 'song' ? catalogTrack(item) : catalogAlbum(item)
 }
@@ -82,13 +99,19 @@ export function readTrackItem(id: string) {
 }
 
 export function getAlbumTracks(albumId: string): PlayerTrack[] {
-  return getMusicRepository().readAlbumCatalogTracks(albumId).map(catalogTrack)
+  const repository = getMusicRepository()
+  const album = readAlbumItem(albumId)
+  return repository
+    .readAlbumCatalogTracks(albumId)
+    .map((track) => catalogAlbumTrack(preferKnownAlbumAudio(track), album))
 }
 
 type RecordingEntry = {
   id: string
   item?: CatalogItem
   albumDate?: number
+  savedAlbumId?: string
+  savedReleaseIds?: string[]
   membership?: boolean
   addedAt?: number
   favorite: boolean
@@ -156,8 +179,11 @@ function buildRecordingIndex(
   }
   // Prefer the saved album recording as the representative, while retaining every source ID.
   for (const [albumId, date] of Object.entries(albumDates)) {
-    for (const track of getAlbumTracks(albumId)) {
-      const value = entry(track.id, track.catalogItem)
+    for (const track of getMusicRepository().readAlbumCatalogTracks(albumId)) {
+      const value = entry(catalogTrackId(track), track)
+      if (value.albumDate === undefined || date < value.albumDate) value.savedAlbumId = albumId
+      value.savedReleaseIds ??= []
+      if (value.savedReleaseIds.at(-1) !== albumId) value.savedReleaseIds.push(albumId)
       value.albumDate = oldest([
         value.albumDate,
         date,
@@ -330,13 +356,23 @@ export function getLibraryRecordingIndex(
   return index
 }
 
+type SongArtworkPreference = 'album' | 'single'
+
+export const DEFAULT_SONG_ARTWORK_PREFERENCE: SongArtworkPreference = 'album'
+
 export function getLibraryTracks(
   albumDates: Record<string, number>,
   library: TrackLibraryData,
   favoriteOnly: boolean,
   playlists: readonly MusicPlaylist[] = emptyPlaylists,
   downloadedIds: ReadonlySet<string> = emptyDownloadedIds,
+  artworkPreference: SongArtworkPreference = DEFAULT_SONG_ARTWORK_PREFERENCE,
 ) {
+  const albums = new Map<string, CatalogItem | undefined>()
+  function readRelease(id: string) {
+    if (!albums.has(id)) albums.set(id, readAlbumItem(id))
+    return albums.get(id)
+  }
   return getLibraryRecordingIndex(albumDates, library, playlists, downloadedIds).groups.flatMap(
     (group) => {
       const status = recordingStatus(group)
@@ -349,12 +385,53 @@ export function getLibraryTracks(
         group.find((entry) => entry.item && entry.membership === true) ??
         group.find((entry) => entry.item)
       if (!representative?.item) return []
+      const groupedAudio = preferAlbumTrackAudio(
+        representative.item,
+        group.flatMap((entry) =>
+          entry.item
+            ? [
+                entry.item,
+              ]
+            : [],
+        ),
+      )
+      const displayed =
+        groupedAudio === representative.item ? preferKnownAlbumAudio(groupedAudio) : groupedAudio
+      const albumEntry =
+        group.find((entry) => entry.savedAlbumId && entry.savedAlbumId === displayed.album?.id) ??
+        group.find((entry) => entry.savedAlbumId)
+      const savedAlbumId = albumEntry?.savedAlbumId
+      const album = savedAlbumId ? readRelease(savedAlbumId) : undefined
+      const track = catalogAlbumTrack(displayed, album)
+      const releaseIds = new Set(
+        group.flatMap((entry) => [
+          ...(entry.savedReleaseIds ?? []),
+          ...(entry.item?.album
+            ? [
+                entry.item.album.id,
+              ]
+            : []),
+        ]),
+      )
+      const preferredArtworkUri =
+        album?.releaseType === artworkPreference && album.artworkUri
+          ? album.artworkUri
+          : Array.from(releaseIds, readRelease).find(
+              (release) => release?.releaseType === artworkPreference && release.artworkUri,
+            )?.artworkUri
       const addedAt =
         oldest(group.map((entry) => entry.addedAt)) ??
         (status.excluded ? undefined : oldest(group.map((entry) => entry.albumDate)))
       return [
         {
-          ...catalogTrack(representative.item),
+          ...track,
+          artwork: preferredArtworkUri
+            ? {
+                uri: preferredArtworkUri,
+              }
+            : track.artwork,
+          id: representative.id,
+          catalogItem: representative.item,
           addedAt,
         },
       ]
@@ -644,6 +721,7 @@ export function libraryAlbumTracksFromIndex(
     if (group) represented.add(group)
   }
 
+  const album = readAlbumItem(albumId)
   // A song saved individually has no ordered album_tracks row until the album
   // has been fetched or saved. Keep those recordings visible even offline.
   for (const group of index.groups) {
@@ -653,7 +731,10 @@ export function libraryAlbumTracksFromIndex(
         value.item?.album?.id && albumIds.has(value.item.album.id) && primarilySaved(value, group),
     )
     if (!entry?.item || seenIds.has(entry.id)) continue
-    tracks.push(catalogTrack(entry.item))
+    const track = catalogAlbumTrack(preferKnownAlbumAudio(entry.item), album)
+    if (seenIds.has(track.id)) continue
+    tracks.push(track)
+    seenIds.add(track.id)
     seenIds.add(entry.id)
     represented.add(group)
   }

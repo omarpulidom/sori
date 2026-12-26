@@ -174,8 +174,12 @@ export class MusicRepository {
   }
 
   rememberAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
-    this.db.withTransactionSync(() => this.catalog.putAlbum(item, tracks))
-    this.catalogChanged()
+    let changed = false
+    this.db.withTransactionSync(() => {
+      changed = this.catalog.putAlbum(item, tracks)
+    })
+    if (changed) this.catalogChanged()
+    return changed
   }
 
   rememberCatalogItems(items: readonly CatalogItem[]) {

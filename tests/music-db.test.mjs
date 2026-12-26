@@ -341,6 +341,156 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
   expect(reopened.readPlaylists().playlists[0].artworkUri).toBeUndefined()
 })
 
+test('refreshing a saved album promotes its audio and retains saved video occurrences', async () => {
+  const { repository } = connect()
+  const album = {
+    ...remoteAlbum,
+    artworkUri: 'https://example.com/album.jpg',
+  }
+  const video = {
+    ...remoteTrack,
+    title: `${remoteTrack.title} (Official Lyric Video)`,
+    musicVideoType: 'MUSIC_VIDEO_TYPE_OMV',
+  }
+  const audio = {
+    ...remoteTrack,
+    id: 'album-audio',
+    artworkUri: 'https://example.com/audio.jpg',
+    musicVideoType: 'MUSIC_VIDEO_TYPE_ATV',
+  }
+  repository.rememberAlbum(album, [
+    video,
+  ])
+  repository.writeAlbumLibrary({
+    addedAtById: {
+      [remoteAlbum.id]: 100,
+    },
+    favoriteIds: [],
+  })
+  repository.writePlaylists(
+    {
+      playlists: [
+        {
+          id: 'local',
+          title: 'Local',
+          trackIds: [
+            remoteTrackId,
+            remoteTrackId,
+          ],
+          addedAt: 1,
+          updatedAt: 1,
+          lastPlayedAt: 0,
+        },
+      ],
+    },
+    {
+      playlists: [],
+    },
+  )
+  const occurrences = repository.readPlaylistEntries('local')
+
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { catalogTrack, getAlbumTracks, getLibraryTracks } = await import('../src/lib/musicData')
+  const libraryTracks = () =>
+    getLibraryTracks(
+      repository.readAlbumLibrary().addedAtById,
+      repository.readTrackLibrary(),
+      false,
+    )
+  expect(libraryTracks()[0].title).toBe(video.title)
+  repository.rememberCatalogItem(audio)
+  expect(libraryTracks()[0]).toMatchObject({
+    id: remoteTrackId,
+    title: audio.title,
+    artwork: {
+      uri: album.artworkUri,
+    },
+  })
+  expect(getAlbumTracks(album.id)[0]).toMatchObject({
+    id: 'youtube-music:album-audio',
+    title: audio.title,
+    artwork: {
+      uri: album.artworkUri,
+    },
+  })
+  expect(catalogTrack(audio).artwork).toEqual({
+    uri: audio.artworkUri,
+  })
+
+  repository.rememberAlbum(album, [
+    audio,
+  ])
+  expect(repository.readAlbumCatalogTracks(remoteAlbum.id)).toEqual([
+    {
+      ...audio,
+      equivalentSongIds: [
+        video.id,
+      ],
+    },
+  ])
+  expect(repository.readPlaylists().playlists[0].trackIds).toEqual([
+    remoteTrackId,
+    remoteTrackId,
+  ])
+  expect(repository.readPlaylistEntries('local')).toEqual(occurrences)
+  expect(repository.readAlbumLibrary().addedAtById[remoteAlbum.id]).toBe(100)
+
+  const version = repository.getCatalogVersion()
+  repository.rememberAlbum(album, [
+    video,
+  ])
+  expect(repository.readAlbumCatalogTracks(remoteAlbum.id)[0].id).toBe(audio.id)
+  expect(repository.getCatalogVersion()).toBe(version)
+})
+
+test('one saved recording can prefer the artwork of its album or single', async () => {
+  const { repository } = connect()
+  const album = {
+    ...remoteAlbum,
+    releaseType: 'album',
+    artworkUri: 'https://example.com/album.jpg',
+  }
+  const single = {
+    ...remoteAlbum,
+    id: 'MPREsingle',
+    title: remoteTrack.title,
+    releaseType: 'single',
+    artworkUri: 'https://example.com/single.jpg',
+  }
+  repository.rememberAlbum(album, [
+    remoteTrack,
+  ])
+  repository.rememberAlbum(single, [
+    remoteTrack,
+  ])
+  const albumDates = {
+    [single.id]: 10,
+    [album.id]: 20,
+  }
+  const library = repository.readTrackLibrary()
+
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { getLibraryTracks } = await import('../src/lib/musicData')
+  const albumArtwork = getLibraryTracks(albumDates, library, false)
+  const singleArtwork = getLibraryTracks(albumDates, library, false, [], new Set(), 'single')
+  expect(albumArtwork).toHaveLength(1)
+  expect(albumArtwork[0].artwork).toEqual({
+    uri: album.artworkUri,
+  })
+  expect(singleArtwork).toEqual([
+    {
+      ...albumArtwork[0],
+      artwork: {
+        uri: single.artworkUri,
+      },
+    },
+  ])
+})
+
 test('incomplete later metadata retains available metadata', () => {
   const { repository } = connect()
   repository.rememberAlbum(remoteAlbum, [

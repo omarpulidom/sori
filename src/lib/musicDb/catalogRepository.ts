@@ -1,3 +1,4 @@
+import { preferAlbumTrackAudio } from '@/api/Catalog/Catalog.AlbumTracks'
 import {
   type CatalogItem,
   CatalogItemSchema,
@@ -215,17 +216,54 @@ export class CatalogRepository {
 
   putAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
     if (item.kind !== 'album') throw new Error('Selecciona un álbum')
-    this.put(item)
-    this.db.runSync('DELETE FROM album_tracks WHERE album_id = ?', item.id)
-    tracks.forEach((track, position) => {
-      if (track.kind !== 'song') return
-      this.put({
-        ...track,
-        album: {
-          id: item.id,
-          title: item.title,
-        },
+    let changed = this.put(item)
+    const previous = this.readAlbumTracks(item.id)
+    const preferred = tracks
+      .filter((track) => track.kind === 'song')
+      .map((track) => preferAlbumTrackAudio(track, previous))
+    if (!preferred.length) return changed
+
+    const byId = new Map(
+      preferred.map((track) => [
+        track.id,
+        track,
+      ]),
+    )
+    for (const track of previous) {
+      const replacement = preferAlbumTrackAudio(track, preferred)
+      const current = byId.get(replacement.id)
+      if (replacement === track || !current) continue
+      byId.set(replacement.id, {
+        ...current,
+        equivalentSongIds: [
+          ...new Set([
+            ...(current.equivalentSongIds ?? []),
+            ...(replacement.equivalentSongIds ?? []),
+          ]),
+        ],
       })
+    }
+    for (const entry of preferred) {
+      const track = byId.get(entry.id) ?? entry
+      if (
+        this.put({
+          ...track,
+          album: {
+            id: item.id,
+            title: item.title,
+          },
+        })
+      )
+        changed = true
+    }
+    if (
+      previous.length === preferred.length &&
+      previous.every((track, index) => track.id === preferred[index].id)
+    )
+      return changed
+
+    this.db.runSync('DELETE FROM album_tracks WHERE album_id = ?', item.id)
+    preferred.forEach((track, position) => {
       this.db.runSync(
         'INSERT INTO album_tracks (album_id, position, track_id) VALUES (?, ?, ?)',
         item.id,
@@ -233,6 +271,7 @@ export class CatalogRepository {
         musicTrackId(track.id),
       )
     })
+    return true
   }
 
   // Only call inside a repository transaction. The canonical fields and the
