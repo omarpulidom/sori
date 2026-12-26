@@ -15,6 +15,7 @@ import { usePlayerStore } from '@/store/player'
 const foreground = '#ffffff'
 const secondary = Colors.onPrimaryMuted
 const FADE_HEIGHT = 52
+const SYNCED_ROW_HEIGHT = 54
 
 function LyricsSource({ source }: { source: string }) {
   return (
@@ -74,7 +75,7 @@ function SyncedLyrics({
         style={styles.scroll}
         data={lines}
         keyExtractor={(line, index) => `${line.startMs}:${index}`}
-        estimatedItemSize={54}
+        estimatedItemSize={SYNCED_ROW_HEIGHT}
         experimental_hideItemsUntilMeasured
         maintainVisibleContentPosition={false}
         extraData={`${activeIndex}:${durationMs}:${playbackId}`}
@@ -82,7 +83,7 @@ function SyncedLyrics({
         onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
         onScrollBeginDrag={() => onFollowingChange(false)}
         contentContainerStyle={{
-          paddingVertical: Math.max(FADE_HEIGHT, height / 2 - 24),
+          paddingVertical: Math.max(FADE_HEIGHT, (height - SYNCED_ROW_HEIGHT) / 2),
         }}
         ListFooterComponent={<LyricsSource source={source} />}
         renderItem={({ item: line, index }) => (
@@ -101,7 +102,7 @@ function SyncedLyrics({
             }}
           >
             <Text
-              className='font-inter-bold text-[24px] leading-[32px]'
+              className='font-inter-bold text-[30px] leading-[38px]'
               style={{
                 color: index === activeIndex ? foreground : secondary,
               }}
@@ -171,7 +172,7 @@ export function PlayerLyrics({
             contentContainerStyle={styles.plainContent}
           >
             <Text
-              className='font-inter-semibold text-[22px] leading-[32px]'
+              className='font-inter-semibold text-[28px] leading-[38px]'
               style={styles.foreground}
             >
               {lyrics.text}
@@ -205,7 +206,7 @@ const styles = StyleSheet.create({
   },
   line: {
     paddingVertical: 8,
-    minHeight: 48,
+    minHeight: SYNCED_ROW_HEIGHT,
     justifyContent: 'center',
   },
   plainContent: {
