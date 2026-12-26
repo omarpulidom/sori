@@ -1,9 +1,24 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import {
+  memo,
+  type ReactElement,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogSearchKind } from '@/api/Catalog/Catalog.Schemas'
 import { appendSearchResults } from '@/api/Catalog/Catalog.VideoFallback'
@@ -11,6 +26,7 @@ import { Colors } from '@/components/colors'
 import { catalogLabels } from '@/components/Elements/Catalog/CatalogRow'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { VideoSearchToggle } from '@/components/Elements/Catalog/VideoSearchToggle'
+import { ScrollEdgeBackdrop } from '@/components/Elements/ScrollEdgeBackdrop'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { diagnostic } from '@/lib/diagnostics'
@@ -24,7 +40,8 @@ const filters: CatalogSearchKind[] = [
   'artist',
   'playlist',
 ]
-const searchTransition = LinearTransition.duration(180)
+const HEADER_TOP_PADDING = 16
+const BACKDROP_EXTENSION = 64
 
 export default function SearchScreen() {
   const { query: initialQuery } = useLocalSearchParams<{
@@ -34,6 +51,47 @@ export default function SearchScreen() {
   const [kind, setKind] = useState<CatalogSearchKind>('all')
   const [videoSearchEnabled, setVideoSearchEnabled] = useState(false)
   const [searching, setSearching] = useState(!!initialQuery)
+  const { top } = useSafeAreaInsets()
+  const focusProgress = useSharedValue(initialQuery ? 1 : 0)
+  const measuredTitleHeight = useSharedValue(54)
+  const measuredBarHeight = useSharedValue(initialQuery ? 108 : 54)
+
+  useEffect(() => {
+    focusProgress.value = withTiming(searching ? 1 : 0, {
+      duration: 220,
+      easing: Easing.inOut(Easing.cubic),
+      reduceMotion: ReduceMotion.System,
+    })
+  }, [
+    focusProgress,
+    searching,
+  ])
+
+  const titleHeight = useDerivedValue(() => measuredTitleHeight.value * (1 - focusProgress.value))
+  const headerHeight = useDerivedValue(
+    () => top + HEADER_TOP_PADDING + titleHeight.value + measuredBarHeight.value,
+  )
+  const titleStyle = useAnimatedStyle(() => ({
+    height: titleHeight.value,
+    opacity: 1 - focusProgress.value,
+  }))
+  const spacerStyle = useAnimatedStyle(() => ({
+    height: headerHeight.value,
+  }))
+  const backdropStyle = useAnimatedStyle(() => ({
+    height: headerHeight.value + BACKDROP_EXTENSION,
+  }))
+  const inputRowStyle = useAnimatedStyle(() => ({
+    paddingRight: 54 * focusProgress.value,
+  }))
+  const closeStyle = useAnimatedStyle(() => ({
+    opacity: focusProgress.value,
+    transform: [
+      {
+        translateX: 8 * (1 - focusProgress.value),
+      },
+    ],
+  }))
   useEffect(() => {
     if (!initialQuery) return
     setQuery(initialQuery)
@@ -78,117 +136,147 @@ export default function SearchScreen() {
   return (
     <SafeAreaView
       edges={[
-        'top',
         'left',
         'right',
       ]}
       className='flex-1 bg-background'
     >
-      <View className={`px-[22px] pt-[16px] ${term ? 'pb-0' : 'pb-[4px]'}`}>
-        {!searching && (
-          <Animated.View
-            className='mb-[18px]'
-            entering={FadeIn.duration(180)}
-            exiting={FadeOut.duration(180)}
-          >
-            <Text
-              className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary'
-              accessibilityRole='header'
-            >
-              buscar
-            </Text>
-          </Animated.View>
-        )}
-        <Animated.View className='flex-row items-center' layout={searchTransition}>
-          <Animated.View
-            layout={searchTransition}
-            className='flex-1 flex-row items-center gap-[10px] pl-[14px] pr-[3px] py-[3px] rounded-full'
-            style={GlossyStyles.button}
-          >
-            <Ionicons name='search-outline' size={23} color={Colors.muted} />
-            <TextInput
-              accessibilityLabel='Buscar música'
-              autoCorrect={false}
-              placeholder='Canciones, artistas y álbumes'
-              placeholderTextColor={Colors.muted}
-              value={query}
-              onChangeText={setQuery}
-              onFocus={() => setSearching(true)}
-              onSubmitEditing={() => submitSearch()}
-              returnKeyType='search'
-              className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
-            />
-            <VideoSearchToggle
-              enabled={videoToggleActive}
-              disabled={!supportsVideoSearch}
-              onPress={() => setVideoSearchEnabled((enabled) => !enabled)}
-            />
-          </Animated.View>
-          {searching && (
-            <Animated.View
-              className='ml-[10px]'
-              entering={FadeIn.duration(180)}
-              exiting={FadeOut.duration(120)}
-            >
-              <Pressable
-                className='w-[44px] h-[44px] rounded-full items-center justify-center'
-                style={GlossyStyles.translucentButton}
-                accessibilityRole='button'
-                accessibilityLabel='Cerrar búsqueda'
-                onPress={closeSearch}
-              >
-                <Ionicons name='close' size={24} color={Colors.primary} />
-              </Pressable>
-            </Animated.View>
-          )}
+      <View className='flex-1 relative'>
+        <SearchResults
+          term={term}
+          debounced={debounced}
+          kind={kind}
+          videoSearchEnabled={supportsVideoSearch && deferredVideoSearch}
+          header={<Animated.View style={spacerStyle} />}
+        />
+        <Animated.View
+          className='absolute inset-x-0 top-0'
+          style={backdropStyle}
+          pointerEvents='none'
+        >
+          <ScrollEdgeBackdrop edge='top' height='100%' />
         </Animated.View>
-        {!!term && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps='handled'
-            className='mt-[7px] mx-[-22px]'
-            contentContainerStyle={{
-              gap: 8,
-              paddingHorizontal: 22,
-              paddingTop: 5,
-              paddingBottom: 8,
+        <View
+          className='absolute inset-x-0 z-30 px-[22px]'
+          style={{
+            top,
+            paddingTop: HEADER_TOP_PADDING,
+          }}
+          pointerEvents='box-none'
+        >
+          <Animated.View
+            className='overflow-hidden'
+            style={titleStyle}
+            pointerEvents='none'
+            accessibilityElementsHidden={searching}
+            importantForAccessibility={searching ? 'no-hide-descendants' : 'auto'}
+          >
+            <View
+              className='absolute inset-x-0 top-0 pb-[18px]'
+              onLayout={(event) => {
+                measuredTitleHeight.value = event.nativeEvent.layout.height
+              }}
+            >
+              <Text
+                className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary'
+                accessibilityRole='header'
+              >
+                buscar
+              </Text>
+            </View>
+          </Animated.View>
+          <View
+            className={term ? undefined : 'pb-[4px]'}
+            pointerEvents='box-none'
+            onLayout={(event) => {
+              measuredBarHeight.value = event.nativeEvent.layout.height
             }}
           >
-            {filters.map((filter) => (
-              <Pressable
-                key={filter}
-                className='h-[38px] px-[14px] rounded-full justify-center'
-                style={kind === filter ? GlossyStyles.darkButton : GlossyStyles.button}
-                accessibilityRole='button'
-                accessibilityState={{
-                  selected: kind === filter,
-                }}
-                onPress={() => {
-                  setKind(filter)
-                  submitSearch(filter)
+            <Animated.View className='flex-row items-center' style={inputRowStyle}>
+              <View
+                className='flex-1 flex-row items-center gap-[10px] pl-[14px] pr-[3px] py-[3px] rounded-full'
+                style={GlossyStyles.button}
+              >
+                <Ionicons name='search-outline' size={23} color={Colors.muted} />
+                <TextInput
+                  accessibilityLabel='Buscar música'
+                  autoCorrect={false}
+                  placeholder='Canciones, artistas y álbumes'
+                  placeholderTextColor={Colors.muted}
+                  value={query}
+                  onChangeText={setQuery}
+                  onFocus={() => setSearching(true)}
+                  onSubmitEditing={() => submitSearch()}
+                  returnKeyType='search'
+                  className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
+                />
+                <VideoSearchToggle
+                  enabled={videoToggleActive}
+                  disabled={!supportsVideoSearch}
+                  onPress={() => setVideoSearchEnabled((enabled) => !enabled)}
+                />
+              </View>
+              <Animated.View
+                className='absolute right-0'
+                style={closeStyle}
+                pointerEvents={searching ? 'auto' : 'none'}
+                accessibilityElementsHidden={!searching}
+                importantForAccessibility={searching ? 'auto' : 'no-hide-descendants'}
+              >
+                <Pressable
+                  className='w-[44px] h-[44px] rounded-full items-center justify-center'
+                  style={GlossyStyles.translucentButton}
+                  accessibilityRole='button'
+                  accessibilityLabel='Cerrar búsqueda'
+                  onPress={closeSearch}
+                >
+                  <Ionicons name='close' size={24} color={Colors.primary} />
+                </Pressable>
+              </Animated.View>
+            </Animated.View>
+            {!!term && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps='handled'
+                className='mt-[7px] mx-[-22px]'
+                contentContainerStyle={{
+                  gap: 8,
+                  paddingHorizontal: 22,
+                  paddingTop: 5,
+                  paddingBottom: 8,
                 }}
               >
-                <Text
-                  className={
-                    kind === filter
-                      ? 'font-inter-semibold text-[13px] text-onPrimary'
-                      : 'font-inter-medium text-[13px] text-primary'
-                  }
-                >
-                  {filter === 'all' ? 'Todo' : catalogLabels[filter]}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        )}
+                {filters.map((filter) => (
+                  <Pressable
+                    key={filter}
+                    className='h-[38px] px-[14px] rounded-full justify-center'
+                    style={kind === filter ? GlossyStyles.darkButton : GlossyStyles.button}
+                    accessibilityRole='button'
+                    accessibilityState={{
+                      selected: kind === filter,
+                    }}
+                    onPress={() => {
+                      setKind(filter)
+                      submitSearch(filter)
+                    }}
+                  >
+                    <Text
+                      className={
+                        kind === filter
+                          ? 'font-inter-semibold text-[13px] text-onPrimary'
+                          : 'font-inter-medium text-[13px] text-primary'
+                      }
+                    >
+                      {filter === 'all' ? 'Todo' : catalogLabels[filter]}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
       </View>
-      <SearchResults
-        term={term}
-        debounced={debounced}
-        kind={kind}
-        videoSearchEnabled={supportsVideoSearch && deferredVideoSearch}
-      />
     </SafeAreaView>
   )
 }
@@ -198,11 +286,13 @@ const SearchResults = memo(function SearchResults({
   debounced,
   kind,
   videoSearchEnabled,
+  header,
 }: {
   term: string
   debounced: string
   kind: CatalogSearchKind
   videoSearchEnabled: boolean
+  header: ReactElement
 }) {
   const clearRecent = useSearchHistory((state) => state.clear)
   const catalogRecent = useSearchHistory((state) => state.catalogRecent)
@@ -291,7 +381,7 @@ const SearchResults = memo(function SearchResults({
       key={searchKey}
       items={items}
       recycleItems={!!term}
-      topFadeHeight={6}
+      header={header}
       emptyContent={
         term && !waiting && !results.isPending && !videosPending && searchFailed ? (
           <CatalogStatus message='No se pudieron cargar los resultados' onRetry={retrySearch} />
