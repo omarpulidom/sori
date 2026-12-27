@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { usePlaylistStore } from '@/store/playlists'
@@ -12,6 +12,7 @@ import { CatalogBrowser } from './CatalogBrowser'
 
 export function PlaylistAddMusic({ id }: { id: string }) {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const playlist = usePlaylistStore((state) =>
     state.playlists.find((item) => item.id === id && !item.removedFromLibrary),
@@ -47,9 +48,9 @@ export function PlaylistAddMusic({ id }: { id: string }) {
           onPress={() => router.back()}
           accessibilityRole='button'
           className='px-[14px] h-[44px] justify-center rounded-full'
-          style={GlossyStyles.button}
+          style={accent.styles.button}
         >
-          <Text className='font-inter-semibold text-[14px] text-primary'>{t('Listo')}</Text>
+          <Text className='font-inter-semibold text-[14px] text-white'>{t('Listo')}</Text>
         </Pressable>
       </View>
       {playlist && (

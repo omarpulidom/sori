@@ -1374,6 +1374,7 @@ function CollectionContent({
                 ? {
                     label: t('Listo'),
                     icon: 'checkmark',
+                    confirmation: true,
                     disabled: editBusy,
                     onPress: () => void finishPlaylistEdit(),
                   }

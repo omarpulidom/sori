@@ -22,7 +22,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { COLLECTION_ARTWORK_FADE } from '@/components/Elements/CollectionTransition/CollectionTransition'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 
 // MaskedView's declarations reference the removed React Native NativeMethods type.
@@ -356,10 +356,12 @@ export function CollectionHeroToolbar({
     label: string
     icon?: React.ComponentProps<typeof Ionicons>['name']
     disabled?: boolean
+    confirmation?: boolean
     onPress: () => void
   }
 }) {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const color = motion.toolbarOnArtwork ? Colors.onPrimary : Colors.primary
 
@@ -410,14 +412,18 @@ export function CollectionHeroToolbar({
         </Pressable>
         {options && (
           <Pressable
-            className='w-[44px] h-[44px] items-center justify-center rounded-full'
-            style={GlossyStyles.translucentButton}
+            className='w-[44px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
+            style={options.confirmation ? accent.styles.button : GlossyStyles.translucentButton}
             accessibilityRole='button'
             accessibilityLabel={options.label}
             disabled={options.disabled}
             onPress={options.onPress}
           >
-            <Ionicons name={options.icon ?? 'ellipsis-horizontal'} size={23} color={color} />
+            <Ionicons
+              name={options.icon ?? 'ellipsis-horizontal'}
+              size={23}
+              color={options.confirmation ? '#fff' : color}
+            />
           </Pressable>
         )}
       </View>

@@ -34,7 +34,7 @@ import {
   PlaylistCover,
   PlaylistCoverEditButton,
 } from '@/components/Elements/RecentPlaylists/PlaylistCover'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { knownMessage, type Message, translateNow, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import {
@@ -89,6 +89,7 @@ function CreationBackdrop(props: BottomSheetBackdropProps) {
 
 export function PlaylistCreationProvider({ children }: { children: ReactNode }) {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const sheet = useRef<BottomSheetModal>(null)
   const input = useRef<ComponentRef<typeof BottomSheetTextInput>>(null)
@@ -360,12 +361,12 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
             )}
             <Pressable
               className='min-h-[44px] rounded-full px-[32px] items-center justify-center disabled:opacity-40'
-              style={GlossyStyles.button}
+              style={accent.styles.button}
               accessibilityRole='button'
               disabled={busy || !title.trim()}
               onPress={() => void create()}
             >
-              <Text className='font-inter-semibold text-[16px] text-primary'>
+              <Text className='font-inter-semibold text-[16px] text-white'>
                 {busy ? t('Guardando…') : t('Crear')}
               </Text>
             </Pressable>

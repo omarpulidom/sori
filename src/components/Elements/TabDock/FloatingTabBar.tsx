@@ -16,8 +16,7 @@ import { type EdgeInsets, useSafeAreaInsets } from 'react-native-safe-area-conte
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 import { Pressable } from '@/components/Elements/Pressable'
-import { GlossyStyles } from '@/components/glossyStyles'
-import { cn } from '@/lib/cn'
+import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 import { usePlayerStore } from '@/store/player'
 import {
@@ -107,6 +106,7 @@ function FloatingDock({
   insets: EdgeInsets
 }) {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const { width } = useWindowDimensions()
   const availableWidth = width - insets.left - insets.right
@@ -117,6 +117,7 @@ function FloatingDock({
   const [isCompact, setIsCompact] = useState(false)
   const activeTab = TABS.find((tab) => tab.name === activeName) ?? TABS[0]
   const compactTab = activeTab.name === 'search' ? TABS[0] : activeTab
+  const searchSelected = activeTab.name === 'search'
   const activeIndex = TABS.indexOf(activeTab)
   const tabWidth = useSharedValue((dockWidth - 11) / TABS.length)
   const selectedPosition = useDerivedValue(() =>
@@ -280,7 +281,7 @@ function FloatingDock({
               pointerEvents='none'
               className='absolute top-0 bottom-0 left-0 rounded-full'
               style={[
-                GlossyStyles.selected,
+                accent.styles.selectedFilter,
                 selectionStyle,
               ]}
             />
@@ -296,16 +297,13 @@ function FloatingDock({
                   onPress={() => selectTab(tab.name)}
                   className='flex-1 rounded-full items-center justify-center gap-[3px]'
                 >
-                  <Ionicons
-                    name={tab.icon}
-                    size={23}
-                    color={selected ? Colors.primary : Colors.muted}
-                  />
+                  <Ionicons name={tab.icon} size={23} color={selected ? '#fff' : Colors.muted} />
                   <Text
-                    className={cn(
-                      'font-inter-medium text-[10px] text-muted',
-                      selected && 'font-inter-semibold text-primary',
-                    )}
+                    className={
+                      selected
+                        ? 'font-inter-semibold text-[10px] text-white'
+                        : 'font-inter-medium text-[10px] text-muted'
+                    }
                   >
                     {t(tab.label)}
                   </Text>
@@ -340,7 +338,18 @@ function FloatingDock({
             compact.value = 0
           }}
         >
-          <Ionicons name={compactTab.icon} size={26} color={Colors.primary} />
+          {!searchSelected && (
+            <View
+              pointerEvents='none'
+              className='absolute inset-0 rounded-full'
+              style={accent.styles.selectedFilter}
+            />
+          )}
+          <Ionicons
+            name={compactTab.icon}
+            size={26}
+            color={searchSelected ? Colors.primary : '#fff'}
+          />
         </Pressable>
       </Animated.View>
       <Animated.View
@@ -365,10 +374,17 @@ function FloatingDock({
           accessibilityLabel={t('Buscar')}
           onPress={() => selectTab('search')}
         >
+          {searchSelected && (
+            <View
+              pointerEvents='none'
+              className='absolute inset-0 rounded-full'
+              style={accent.styles.selectedFilter}
+            />
+          )}
           <Ionicons
             name='search-outline'
             size={27}
-            color={activeTab.name === 'search' ? Colors.primary : Colors.muted}
+            color={searchSelected ? '#fff' : Colors.muted}
           />
         </Pressable>
       </Animated.View>
