@@ -14,11 +14,11 @@ test('premature native end notifications preserve the actual song and position',
   expect(isExpectedPlaybackEnd(Number.NaN, 174000, true)).toBe(false)
 })
 
-test('a complete file is promoted during playback or after 2.5 seconds of no progress', () => {
-  expect(completedSourceReason(true, 100, true)).toBe('complete')
-  expect(completedSourceReason(false, 2499, true)).toBeUndefined()
-  expect(completedSourceReason(false, 2500, true)).toBe('stall')
-  expect(completedSourceReason(false, 3000, false)).toBeUndefined()
+test('a complete file is reserved for recovery after 2.5 seconds of no progress', () => {
+  expect(completedSourceReason(100, true)).toBeUndefined()
+  expect(completedSourceReason(2499, true)).toBeUndefined()
+  expect(completedSourceReason(2500, true)).toBe('stall')
+  expect(completedSourceReason(3000, false)).toBeUndefined()
 })
 
 test('a complete HLS suffix cannot be promoted to a full file', () => {

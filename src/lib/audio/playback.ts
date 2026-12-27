@@ -564,7 +564,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     }
   }
 
-  function promoteCompleted(session: Active, reason: 'complete' | 'stall' | 'resume') {
+  function promoteCompleted(session: Active, reason: 'stall') {
     if (
       !current(session) ||
       !session.ready ||
@@ -607,8 +607,15 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     }
     session.promotion = candidate
     const started = Date.now()
+    const lastProgressAt = session.lastProgressAt
     const check = () => {
       if (!current(session) || session.promotion !== candidate) return
+      if (!usePlayerStore.getState().playRequested || session.lastProgressAt > lastProgressAt) {
+        session.promotion = undefined
+        session.promotionAttempted = false
+        retirePlayer(candidate)
+        return
+      }
       const status = candidate.currentStatus
       if (status.error || status.playbackState === 'failed' || Date.now() - started > 10000) {
         session.promotion = undefined
@@ -911,11 +918,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       if (!usePlayerStore.getState().playRequested) cancelUpcoming()
       return
     }
-    const promotionReason = completedSourceReason(
-      status.playing,
-      now - session.lastProgressAt,
-      state.playRequested,
-    )
+    const promotionReason = completedSourceReason(now - session.lastProgressAt, state.playRequested)
     if (streaming && promotionReason) promoteCompleted(session, promotionReason)
     const waitingForStart =
       session.commanded === true &&
@@ -1239,7 +1242,6 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         void verifyProgressiveTransport(session.source).then((valid) => {
           if (!valid && current(session)) fail(session, new Error('Conexión local no disponible'))
         })
-        promoteCompleted(session, 'resume')
       }
     }
   })

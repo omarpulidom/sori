@@ -1183,7 +1183,7 @@ index 3194a8e..f75d662 100644
    audioSampleUpdate(data: AudioSample): void;
  };
 diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
-index 38e158f..1005c6b 100644
+index 38e158f..08491dc 100644
 --- a/ios/AudioPlaylist.swift
 +++ b/ios/AudioPlaylist.swift
 @@ -1,14 +1,45 @@
@@ -1299,7 +1299,7 @@ index 38e158f..1005c6b 100644
      ref.currentItem?.cancelPendingSeeks()
      owningRegistry?.remove(self)
      cancellables.removeAll()
-@@ -433,3 +475,1056 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -433,3 +475,1078 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
      ref.removeAllItems()
    }
  }
@@ -1382,6 +1382,8 @@ index 38e158f..1005c6b 100644
 +  private var waitingForStartupLogged = false
 +  private var naturalTransition: SoriNaturalTransition?
 +  private var promotionHandoffAt: Double?
++  private var promotionPreviousSourceId: String?
++  private var promotionReleaseAfter: Double?
 +  private var recoveryCount = 0
 +  private var stallObserved = false
 +  private var generation = 0
@@ -1467,6 +1469,7 @@ index 38e158f..1005c6b 100644
 +  func snapshot() -> String {
 +    var retained = Set(descriptors.values.map(\.id))
 +    if let source = currentSource { retained.insert(source.id) }
++    if let promotionPreviousSourceId { retained.insert(promotionPreviousSourceId) }
 +    if let promotion { retained.insert(promotion.id) }
 +    let history = starts.map { ["generation": $0.generation, "occurrenceId": $0.occurrenceId, "sourceId": $0.sourceId] as [String: Any] }
 +    var data: [String: Any] = [
@@ -1500,6 +1503,7 @@ index 38e158f..1005c6b 100644
 +  private func releaseUnusedRegisteredSources() {
 +    var retained = Set(descriptors.values.map(\.id))
 +    if let currentSource { retained.insert(currentSource.id) }
++    if let promotionPreviousSourceId { retained.insert(promotionPreviousSourceId) }
 +    if let promotion { retained.insert(promotion.id) }
 +    for id in registryReferences.subtracting(retained) {
 +      SoriAudioRegistry.shared.release(token: referenceToken(id))
@@ -1647,6 +1651,8 @@ index 38e158f..1005c6b 100644
 +    futureItems.removeAll()
 +    player.removeAllItems()
 +    items.forEach { $0.asset.cancelLoading() }
++    promotionPreviousSourceId = nil
++    promotionReleaseAfter = nil
 +  }
 +
 +  private func removeFutureItems() {
@@ -1720,6 +1726,8 @@ index 38e158f..1005c6b 100644
 +      currentSource = nextSource
 +      player.advanceToNextItem()
 +      previousItem?.asset.cancelLoading()
++      promotionPreviousSourceId = nil
++      promotionReleaseAfter = nil
 +      prepareAttached()
 +    } else {
 +      detachItems()
@@ -1812,23 +1820,27 @@ index 38e158f..1005c6b 100644
 +          self.publish()
 +          return
 +        }
-+        self.promoteIfReady()
++        self.publish()
 +      }
 +    }
 +    publish()
 +    return true
 +  }
 +
-+  private func promoteIfReady(force: Bool = false) {
-+    guard promotionTask == nil, let source = promotion, let occurrenceId,
-+          (force || (!seeking && !pendingSeek)), !interrupted else { return }
++  private func promoteForRecovery() {
++    guard promotionTask == nil, let source = promotion, let occurrenceId, !interrupted else { return }
 +    let realPosition = positionMs
-+    let position = pendingSeek || seeking || realPosition >= lastPositionMs - 1500 ? realPosition : lastPositionMs
-+    let old = currentSource?.id ?? ""
++    let position = pendingSeek || seeking ? targetMs : max(realPosition, lastPositionMs)
++    let previousSource = currentSource
++    let old = previousSource?.id ?? ""
 +    promotion = nil
 +    descriptors[occurrenceId] = source
-+    reason = ProcessInfo.processInfo.systemUptime - lastProgressAt >= 2.5 ? "stall" : "complete"
++    reason = ProcessInfo.processInfo.systemUptime - lastProgressAt >= 2.5 ? "stall" : "recovery"
 +    attach(source, position: position)
++    if currentSource?.id == source.id, previousSource?.kind == "hls" {
++      // AVFoundation can still request old fragments after the item is removed.
++      promotionPreviousSourceId = previousSource?.id
++    }
 +    promotionHandoffAt = intent ? ProcessInfo.processInfo.systemUptime : nil
 +    log("source_promoted", fields: ["previousSourceId": old, "positionBeforeMs": realPosition, "resumePositionMs": position])
 +    publish()
@@ -1841,7 +1853,7 @@ index 38e158f..1005c6b 100644
 +    if targetMs < source.startMs - (initial ? 2000 : 150) || (source.kind == "hls" && targetMs >= source.bufferedUntilMs - 100 && !source.complete) {
 +      if promotionTask == nil && promotion != nil {
 +        pendingSeek = true
-+        promoteIfReady(force: true)
++        promoteForRecovery()
 +      } else {
 +        requestSource(position: targetMs, cause: "seek", retry: false)
 +      }
@@ -2098,7 +2110,7 @@ index 38e158f..1005c6b 100644
 +    guard real.isFinite, real >= durationMs - 1500, currentSource?.complete == true else {
 +      log("premature_finish", level: "warn", fields: ["nativePositionMs": real.isFinite ? real : -1])
 +      if intent {
-+        if promotionTask == nil && promotion != nil { promoteIfReady(force: true) }
++        if promotionTask == nil && promotion != nil { promoteForRecovery() }
 +        else if promotionTask != nil {
 +          lastPositionMs = real.isFinite ? max(lastPositionMs, real) : lastPositionMs
 +          state = "buffering"
@@ -2161,15 +2173,11 @@ index 38e158f..1005c6b 100644
 +    if item.status == .failed {
 +      let error = item.error as NSError?
 +      log("item_failed", level: "error", fields: ["errorDomain": error?.domain ?? "", "errorCode": error?.code ?? 0])
-+      if promotionTask == nil && promotion != nil { promoteIfReady(force: true) }
++      if promotionTask == nil && promotion != nil { promoteForRecovery() }
 +      else if promotionTask == nil { requestSource(position: pendingSeek || seeking ? targetMs : max(positionMs, lastPositionMs), cause: "engine_failed", retry: true) }
 +      return
 +    }
 +    if pendingSeek {
-+      if promotionTask == nil && promotion != nil {
-+        promoteIfReady(force: true)
-+        return
-+      }
 +      if item.status == .readyToPlay {
 +        let nativeDuration = item.duration.seconds * 1000
 +        if source.kind != "hls", (!nativeDuration.isFinite || abs(nativeDuration - source.durationMs) > 2000) {
@@ -2178,13 +2186,14 @@ index 38e158f..1005c6b 100644
 +          seekNative(targetMs, initial: true)
 +        }
 +      } else if now - attachedAt > 30 {
-+        requestSource(position: targetMs, cause: "load_timeout", retry: true)
++        if promotionTask == nil && promotion != nil { promoteForRecovery() }
++        else { requestSource(position: targetMs, cause: "load_timeout", retry: true) }
 +      }
 +      return
 +    }
 +    if seeking {
 +      if now - attachedAt > 10 {
-+        if promotionTask == nil && promotion != nil { promoteIfReady(force: true) }
++        if promotionTask == nil && promotion != nil { promoteForRecovery() }
 +        else { requestSource(position: targetMs, cause: "seek_timeout", retry: true) }
 +      }
 +      return
@@ -2195,6 +2204,16 @@ index 38e158f..1005c6b 100644
 +      if let handoff = promotionHandoffAt {
 +        promotionHandoffAt = nil
 +        log("promotion_resumed", fields: ["elapsedMs": (now - handoff) * 1000])
++      }
++      if let previous = promotionPreviousSourceId, position >= targetMs + 100 {
++        let releaseAfter = promotionReleaseAfter ?? now + 0.25
++        promotionReleaseAfter = releaseAfter
++        if now >= releaseAfter {
++          promotionPreviousSourceId = nil
++          promotionReleaseAfter = nil
++          log("promotion_previous_source_released", fields: ["previousSourceId": previous])
++          publish()
++        }
 +      }
 +      if startedGeneration != generation, let occurrenceId {
 +        startedGeneration = generation
@@ -2225,7 +2244,10 @@ index 38e158f..1005c6b 100644
 +      stallObserved = true
 +      log("progress_stalled", level: "warn", fields: ["elapsedMs": (now - lastProgressAt) * 1000])
 +    }
-+    if promotionTask == nil && promotion != nil { promoteIfReady(); return }
++    if intent && !interrupted && now - lastProgressAt >= 2.5 && promotionTask == nil && promotion != nil {
++      promoteForRecovery()
++      return
++    }
 +    if intent && now - lastProgressAt > 30 {
 +      requestSource(position: lastPositionMs, cause: "stall", retry: true)
 +      return

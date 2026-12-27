@@ -13,14 +13,9 @@ export function isExpectedPlaybackEnd(
   )
 }
 
-export function completedSourceReason(
-  playing: boolean,
-  elapsedWithoutProgressMs: number,
-  playRequested: boolean,
-) {
+export function completedSourceReason(elapsedWithoutProgressMs: number, playRequested: boolean) {
   if (!playRequested) return undefined
   if (elapsedWithoutProgressMs >= 2500) return 'stall'
-  if (playing) return 'complete'
 }
 
 export function coversCompleteAudio(startMs: number, endMs: number, durationMs: number) {
