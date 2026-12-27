@@ -81,7 +81,8 @@ sesión anónima puede generar otro ID.
 
 ### Retención y consulta
 
-Sori reintenta los envíos cuando la aplicación está en primer plano. Envía los
+Sori inicia el envío al entrar en primer plano y registra los tiempos, las
+confirmaciones y los reintentos como eventos `diagnostics_sync`. Envía los
 incidentes con su ventana de contexto y actualiza un resumen por sesión. También
 sincroniza todos los eventos del diario en bloques gzip por sesión y secuencia.
 Supabase devuelve la última secuencia confirmada y Sori conserva ese dato entre
