@@ -14,6 +14,35 @@
       "expo-dev-client",
       "expo-router",
       "expo-font",
+      [
+        "expo-alternate-app-icons",
+        [
+          {
+            "name": "Blue",
+            "ios": "./src/assets/appIcons/icon-blue.png",
+            "android": {
+              "foregroundImage": "./src/assets/appIcons/adaptive-icon-blue.png",
+              "backgroundColor": "#fefefe"
+            }
+          },
+          {
+            "name": "Lavender",
+            "ios": "./src/assets/appIcons/icon-lavender.png",
+            "android": {
+              "foregroundImage": "./src/assets/appIcons/adaptive-icon-lavender.png",
+              "backgroundColor": "#fefefe"
+            }
+          },
+          {
+            "name": "Pink",
+            "ios": "./src/assets/appIcons/icon-pink.png",
+            "android": {
+              "foregroundImage": "./src/assets/appIcons/adaptive-icon-pink.png",
+              "backgroundColor": "#fefefe"
+            }
+          }
+        ]
+      ],
       "@rbayuokt/expo-adaptive-status-bar",
       [
         "expo-image-picker",
@@ -35,8 +64,9 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#f5f5f5",
-          "image": "./src/assets/appIcons/adaptive-icon.png",
-          "imageWidth": 150
+          "image": "./src/assets/appIcons/adaptive-icon-gray.png",
+          "imageWidth": 150,
+          "resizeMode": "contain"
         }
       ]
     ],
@@ -45,7 +75,7 @@
       "reactCompiler": true
     },
     "orientation": "portrait",
-    "icon": "./src/assets/appIcons/icon.png",
+    "icon": "./src/assets/appIcons/icon-gray.png",
     "userInterfaceStyle": "light",
     "assetBundlePatterns": ["**/*"],
     "ios": {
@@ -60,8 +90,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./src/assets/appIcons/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./src/assets/appIcons/adaptive-icon-gray.png",
+        "backgroundColor": "#fefefe"
       },
       "package": "com.pm.sori",
       "versionCode": 6

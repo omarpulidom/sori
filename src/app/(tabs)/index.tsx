@@ -94,16 +94,16 @@ function HomeContent() {
               accessibilityRole='button'
               accessibilityLabel={t('Diagnósticos')}
               onPress={() => router.push('/observability')}
-              style={GlossyStyles.button}
+              style={GlossyStyles.translucentButton}
               className='w-[44px] h-[44px] items-center justify-center rounded-full'
             >
-              <Ionicons name='pulse-outline' color={Colors.muted} size={20} />
+              <Ionicons name='pulse-outline' color={Colors.primary} size={20} />
             </Pressable>
             <Pressable
               accessibilityRole='button'
               accessibilityLabel={t('Preferencias')}
               onPress={() => router.push('/preferences')}
-              style={GlossyStyles.button}
+              style={GlossyStyles.translucentButton}
               className='w-[44px] h-[44px] items-center justify-center rounded-full'
             >
               <Ionicons name='settings-outline' color={Colors.primary} size={20} />

@@ -7,13 +7,14 @@ import {
   PreferenceRow,
   PreferenceScreen,
 } from '@/components/Elements/Preferences/PreferenceControls'
-import { Colors } from '@/components/colors'
+import { useAppAccent } from '@/components/glossyStyles'
 import { useLanguage, useTranslation } from '@/lib/i18n'
 import { useTrackDownloads } from '@/store/trackDownloads'
 
 export default function DownloadPreferences() {
   const t = useTranslation()
   const language = useLanguage()
+  const accent = useAppAccent()
   const records = useTrackDownloads((state) => state.records)
   const ready = useTrackDownloads((state) => state.readyRecords)
   const [capacity, setCapacity] = useState(0)
@@ -76,7 +77,7 @@ export default function DownloadPreferences() {
               <View
                 className='h-2 min-w-[2px] rounded-full'
                 style={{
-                  backgroundColor: Colors.primary,
+                  backgroundColor: accent.color,
                   width: `${Math.min(100, (bytes * 100) / capacity)}%`,
                 }}
               />

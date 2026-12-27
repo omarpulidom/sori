@@ -29,7 +29,7 @@ import { LibraryEmptyState } from '@/components/Elements/TabDock/LibraryEmptySta
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { FilterStyles, GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 import {
   catalogAlbum,
@@ -140,6 +140,7 @@ const LAYOUTS = [
 
 export default function LibraryScreen() {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const [headerContentHeight, setHeaderContentHeight] = useState(120)
   const { section: requestedSection } = useLocalSearchParams<{
@@ -805,7 +806,7 @@ export default function LibraryScreen() {
                 selected: favoriteOnly,
               }}
               className='rounded-full px-[14px] py-[9px] flex-row items-center gap-[6px]'
-              style={favoriteOnly ? GlossyStyles.darkButton : GlossyStyles.button}
+              style={favoriteOnly ? accent.styles.selectedFilter : FilterStyles.button}
               onPress={toggleFavorites}
             >
               <Ionicons
@@ -838,7 +839,7 @@ export default function LibraryScreen() {
                 <Pressable
                   key={item.key}
                   className='rounded-full px-[15px] py-[9px] items-center justify-center'
-                  style={selected ? GlossyStyles.darkButton : GlossyStyles.button}
+                  style={selected ? accent.styles.selectedFilter : FilterStyles.button}
                   accessibilityRole='button'
                   accessibilityState={{
                     selected,

@@ -28,7 +28,7 @@ import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { VideoSearchToggle } from '@/components/Elements/Catalog/VideoSearchToggle'
 import { ScrollEdgeBackdrop } from '@/components/Elements/ScrollEdgeBackdrop'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { FilterStyles, GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { diagnostic } from '@/lib/diagnostics'
 import { useTranslation } from '@/lib/i18n'
 import { catalogMusicItem } from '@/lib/musicData'
@@ -46,6 +46,7 @@ const BACKDROP_EXTENSION = 64
 
 export default function SearchScreen() {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const { query: initialQuery } = useLocalSearchParams<{
     query?: string
@@ -254,7 +255,7 @@ export default function SearchScreen() {
                   <Pressable
                     key={filter}
                     className='h-[38px] px-[14px] rounded-full justify-center'
-                    style={kind === filter ? GlossyStyles.darkButton : GlossyStyles.button}
+                    style={kind === filter ? accent.styles.selectedFilter : FilterStyles.button}
                     accessibilityRole='button'
                     accessibilityState={{
                       selected: kind === filter,

@@ -15,6 +15,7 @@ import { diagnosticCrash } from '@/lib/diagnostics/events'
 import { startDiagnosticsSync } from '@/lib/diagnostics/sync'
 import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
+import { startAppIconSync } from '@/store/appIcon'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
@@ -31,6 +32,7 @@ export default function RootLayout() {
   const [loaded, error] = useFonts(AppFonts)
   const pathname = usePathname()
   useEffect(startDiagnosticsSync, [])
+  useEffect(startAppIconSync, [])
   useEffect(() => {
     void initializeDiagnostics().catch(() => undefined)
     const errorUtils = (

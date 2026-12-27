@@ -38,6 +38,14 @@ Las consultas usan el cliente común definido en `src/lib/qc.ts` y pueden persis
 
 `bun prebuild` genera los proyectos nativos. Los scripts `build:dev:*`, `build:prev:*` y `build:prod:*` permiten usar EAS Build local después de configurar los perfiles en `eas.json`.
 
+### Pantalla de arranque
+
+El plugin `expo-splash-screen` en `app.json` define el fondo, la imagen y el ancho del splash nativo de iOS y Android. `android.adaptiveIcon` define el icono predeterminado del lanzador Android. `src/app/_layout.tsx` mantiene el splash visible hasta que Sori termina de preparar las fuentes y la caché de portadas.
+
+1. Guarda el nuevo diseño de arranque como un PNG cuadrado con transparencia y el logo centrado. Configura `image`, `backgroundColor` e `imageWidth` en el plugin. Sori usa actualmente `adaptive-icon-gray.png` como imagen de arranque.
+2. Aplica la configuración con `bun run prebuild --no-install` y recompila con `bun ios` o `bun android`.
+3. Comprueba un arranque en frío en una compilación de distribución. El cliente de desarrollo y Expo Go pueden presentar diferencias. [Documentación de Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/splash-screen/)
+
 ## Diagnósticos automáticos en Supabase
 
 Sori usa una sesión anónima de Supabase para identificar cada instalación sin pedir

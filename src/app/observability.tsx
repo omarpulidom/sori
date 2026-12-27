@@ -14,7 +14,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import {
   clearDiagnostics,
   diagnostic,
@@ -99,6 +99,7 @@ function Action({
 export default function ObservabilityScreen() {
   const t = useTranslation()
   const language = useLanguage()
+  const accent = useAppAccent()
   const [enabled, setEnabled] = useState(diagnosticsEnabled)
   const [summary, setSummary] = useState<Summary>(emptySummary)
   const [busy, setBusy] = useState(false)
@@ -189,7 +190,7 @@ export default function ObservabilityScreen() {
               disabled={busy || !diagnosticsAvailable}
               value={enabled}
               trackColor={{
-                true: Colors.primary,
+                true: accent.color,
                 false: Colors.border,
               }}
               onValueChange={(value) =>

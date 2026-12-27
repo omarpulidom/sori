@@ -6,7 +6,7 @@ import {
   DownloadProgress,
   useDownloadSummary,
 } from '@/components/Elements/Downloads/DownloadControls'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { useTrackDownloads } from '@/store/trackDownloads'
@@ -34,12 +34,13 @@ function HeroActionButton({
   grouped?: boolean
 }) {
   const { icon, selectedIcon, label, onPress, disabled, selected, translucent } = action
+  const accent = useAppAccent()
   const highlighted = translucent && selected
-  const color = highlighted ? Colors.onPrimary : grouped && disabled ? Colors.muted : Colors.primary
+  const color = highlighted ? '#fff' : grouped && disabled ? Colors.muted : Colors.primary
   const style = grouped
     ? undefined
     : highlighted
-      ? GlossyStyles.translucentDarkButton
+      ? accent.styles.button
       : translucent
         ? GlossyStyles.translucentButton
         : GlossyStyles.button

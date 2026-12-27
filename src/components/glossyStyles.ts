@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native'
+import { type AlternateAppIcon, useAppIcon } from '@/store/appIcon'
 import { Colors } from './colors'
 
 export const GlossyStyles = StyleSheet.create({
@@ -38,15 +39,6 @@ export const GlossyStyles = StyleSheet.create({
     boxShadow:
       '0px 5px 14px rgba(24, 28, 39, 0.22), inset 0px 1px 2px rgba(255, 255, 255, 0.16), inset 0px -1px 3px rgba(0, 0, 0, 0.24)',
   },
-  darkButton: {
-    backgroundColor: Colors.primary,
-    borderWidth: 1,
-    borderColor: '#343c4a',
-    borderTopColor: '#616c7c',
-    backgroundImage: 'linear-gradient(to bottom, #454e5c 0%, #2c3442 42%, #181c27 100%)',
-    boxShadow:
-      '0px 2px 5px rgba(24, 28, 39, 0.22), inset 0px 1px 2px rgba(255, 255, 255, 0.20), inset 0px -1px 2px rgba(0, 0, 0, 0.32)',
-  },
   translucentButton: {
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,
@@ -58,7 +50,7 @@ export const GlossyStyles = StyleSheet.create({
       '0px 3px 7px rgba(0, 0, 0, 0.22), inset 0px 1px 3px rgba(0, 0, 0, 0.12), inset 0px -1px 2px rgba(255, 255, 255, 0.30)',
   },
   translucentDarkButton: {
-    backgroundColor: 'rgba(24, 28, 39, 0.82)',
+    backgroundColor: 'rgba(24, 28, 39, 0.88)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
     borderTopColor: 'rgba(255, 255, 255, 0.40)',
@@ -78,3 +70,44 @@ export const GlossyStyles = StyleSheet.create({
       '0px 3px 7px rgba(0, 0, 0, 0.18), inset 0px 1px 3px rgba(0, 0, 0, 0.14), inset 0px -1px 2px rgba(255, 255, 255, 0.30)',
   },
 })
+
+export const FilterStyles = StyleSheet.create({
+  button: {
+    ...GlossyStyles.translucentButton,
+    backgroundColor: 'rgba(255, 255, 255, 0.54)',
+  },
+})
+
+function createAppAccent(rgb: string, highlight: string, color: string) {
+  const button = {
+    ...GlossyStyles.translucentButton,
+    backgroundColor: `rgba(${rgb}, 0.88)`,
+    borderColor: 'rgba(255, 255, 255, 0.42)',
+    borderTopColor: 'rgba(255, 255, 255, 0.82)',
+    backgroundImage: `linear-gradient(to bottom, rgba(255, 255, 255, 0.64) 0%, rgba(${highlight}, 0.77) 12%, rgba(${highlight}, 0.24) 22%, rgba(${highlight}, 0) 33%, rgba(${highlight}, 0) 84%, rgba(${highlight}, 0.64) 100%)`,
+    boxShadow: '0px 1px 5px rgba(24, 28, 39, 0.06), inset 0px 1px 2px rgba(255, 255, 255, 0.70)',
+  }
+  return {
+    color,
+    styles: StyleSheet.create({
+      button,
+      selectedFilter: {
+        ...button,
+        backgroundColor: `rgba(${rgb}, 0.85)`,
+      },
+    }),
+  }
+}
+
+const grayAccent = createAppAccent('101, 115, 143', '184, 203, 230', '#3a4251')
+const iconAccents: Record<AlternateAppIcon, ReturnType<typeof createAppAccent>> = {
+  Blue: createAppAccent('43, 115, 216', '94, 189, 255', '#2a476f'),
+  Lavender: createAppAccent('134, 91, 215', '193, 158, 255', '#523975'),
+  Pink: createAppAccent('196, 73, 143', '255, 154, 211', '#743653'),
+}
+
+export function useAppAccent() {
+  return useAppIcon(({ name }) =>
+    name && Object.hasOwn(iconAccents, name) ? iconAccents[name as AlternateAppIcon] : grayAccent,
+  )
+}

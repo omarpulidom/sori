@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
-import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 import { getPlaylistTracks } from '@/lib/musicData'
 import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
@@ -16,6 +15,7 @@ const RECENT_PLAYLIST_LIMIT = 3
 
 export function RecentPlaylists() {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const { width } = useWindowDimensions()
@@ -126,10 +126,10 @@ export function RecentPlaylists() {
                   })}
                   hitSlop={5}
                   className='w-[24px] h-[24px] items-center justify-center rounded-full'
-                  style={GlossyStyles.translucentDarkButton}
+                  style={accent.styles.button}
                   onPress={() => playPlaylist(playlist)}
                 >
-                  <Ionicons name='play' size={13} color={Colors.onPrimary} />
+                  <Ionicons name='play' size={13} color='#fff' />
                 </Pressable>
               </View>
             </View>

@@ -2,6 +2,10 @@ import MaskedView from '@react-native-masked-view/masked-view'
 import { Image } from 'expo-image'
 import type { ComponentType, ReactElement } from 'react'
 import { StyleSheet, View, type ViewProps } from 'react-native'
+import {
+  type AlternateIconOption,
+  AppIconPreferences,
+} from '@/components/Elements/Preferences/AppIconPreferences'
 import { PreferenceChoices } from '@/components/Elements/Preferences/PreferenceChoices'
 import {
   PreferenceHeading,
@@ -49,6 +53,23 @@ function FocusedArtworkPreview({ height }: { height: number }) {
 
 export default function AppearancePreferences() {
   const t = useTranslation()
+  const alternateIcons: readonly AlternateIconOption[] = [
+    {
+      name: 'Blue',
+      label: t('Azul'),
+      image: require('../../assets/appIcons/icon-blue.png'),
+    },
+    {
+      name: 'Lavender',
+      label: t('Lavanda'),
+      image: require('../../assets/appIcons/icon-lavender.png'),
+    },
+    {
+      name: 'Pink',
+      label: t('Rosa'),
+      image: require('../../assets/appIcons/icon-pink.png'),
+    },
+  ]
   const layout = useViewPreferences((state) => state.playerLayout)
   const setLayout = useViewPreferences((state) => state.setPlayerLayout)
 
@@ -75,6 +96,7 @@ export default function AppearancePreferences() {
           ]}
         />
       </View>
+      <AppIconPreferences options={alternateIcons} />
     </PreferenceScreen>
   )
 }

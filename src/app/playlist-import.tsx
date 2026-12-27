@@ -21,7 +21,7 @@ import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { VideoSearchToggle } from '@/components/Elements/Catalog/VideoSearchToggle'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { knownMessage, type Message, useTranslation } from '@/lib/i18n'
 import { catalogTrack } from '@/lib/musicData'
@@ -80,15 +80,16 @@ function ActionButton({
   onPress: () => void
   disabled?: boolean
 }) {
+  const accent = useAppAccent()
   return (
     <Pressable
       className='rounded-full min-h-[44px] items-center justify-center px-[18px] disabled:opacity-40'
-      style={GlossyStyles.darkButton}
+      style={accent.styles.button}
       accessibilityRole='button'
       disabled={disabled}
       onPress={onPress}
     >
-      <Text className='font-inter-semibold text-onPrimary text-[14px]'>{label}</Text>
+      <Text className='font-inter-semibold text-white text-[14px]'>{label}</Text>
     </Pressable>
   )
 }
@@ -282,6 +283,7 @@ function PlaylistMatchReview({
 
 export default function PlaylistImportScreen() {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const params = useLocalSearchParams<{
     source?: string
@@ -603,8 +605,9 @@ export default function PlaylistImportScreen() {
             )}
             <View className='h-[4px] bg-border rounded-full overflow-hidden'>
               <View
-                className='h-full bg-primary rounded-full'
+                className='h-full rounded-full'
                 style={{
+                  backgroundColor: accent.color,
                   width: `${Math.round(((draft.tracks.length - remaining) / Math.max(1, draft.tracks.length)) * 100)}%`,
                 }}
               />
