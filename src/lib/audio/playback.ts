@@ -147,7 +147,11 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     if (existing) return existing
     const providerId = providerTrackId(track)
     if (!providerId) throw new Error('Fuente musical no disponible')
-    if (!prefetch && Date.now() - lastProviderUseAt >= 30 * 60 * 1000) {
+    if (
+      audioAttemptId === undefined &&
+      !prefetch &&
+      Date.now() - lastProviderUseAt >= 30 * 60 * 1000
+    ) {
       diagnostic('playback', 'provider_context_reset', {
         trigger: 'provider_idle',
         idleMs: Date.now() - lastProviderUseAt,
@@ -214,12 +218,6 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
               source,
             }
           : undefined
-    },
-    resetTransport: (track) => {
-      CatalogService.resetPlaybackSession(providerTrackId(track))
-      resetWebPo()
-      resetPlayerScriptEvaluator()
-      void resetProgressiveTransport()
     },
   })
   if (native) return native

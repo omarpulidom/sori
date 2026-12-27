@@ -439,32 +439,39 @@ function createProducer(
     }
   }
 
-  async function produce(sessionId: string) {
+  function resolveDescriptor(resolutionSignal: AbortSignal) {
+    return options.purpose
+      ? CatalogService.resolvePreparedSabrDescriptor(
+          trackId,
+          resolutionSignal,
+          options.purpose,
+          mintToken,
+          options.catalogItem,
+          options.report,
+        )
+      : CatalogService.resolveSabrDescriptor(
+          trackId,
+          resolutionSignal,
+          options.report ?? (() => undefined),
+          mintToken,
+          options.catalogItem,
+        )
+  }
+
+  async function produce(sessionId: string, initialDescriptor?: Promise<ResolvedSabr>) {
     const forceNative = options.transport === 'native'
     const wantsReference = options.verifyBytes || options.transport === 'javascript'
     if (forceNative && !nativeSabrAvailable) throw new Error('Recompila el cliente para probar N04')
     let useNative =
       nativeSabrAvailable && !wantsReference && (forceNative || !referenceFallbacks.has(trackId))
     let renewed = false
+    let pendingDescriptor = initialDescriptor
     while (true) {
       signal.throwIfAborted()
       enterStage('descriptor')
-      const resolution = options.purpose
-        ? await CatalogService.resolvePreparedSabrDescriptor(
-            trackId,
-            signal,
-            options.purpose,
-            mintToken,
-            options.catalogItem,
-            options.report,
-          )
-        : await CatalogService.resolveSabrDescriptor(
-            trackId,
-            signal,
-            options.report ?? (() => undefined),
-            mintToken,
-            options.catalogItem,
-          )
+      const resolution = await (pendingDescriptor ?? resolveDescriptor(signal))
+      pendingDescriptor = undefined
+      signal.throwIfAborted()
       rememberResolution(resolution)
       if (!useNative) {
         enterStage('reference_transfer')
@@ -526,18 +533,30 @@ function createProducer(
   async function transfer(): Promise<RegisteredAudioFile | undefined> {
     let result: RegisteredAudioFile | undefined
     let outcome = 'failed'
+    const descriptorController =
+      publish && options.purpose === 'playback' ? new AbortController() : undefined
+    const cancelDescriptor = () => descriptorController?.abort()
     try {
       signal.throwIfAborted()
-      applySnapshot(
-        await registry.openAudioSupply(audioCacheDirectory.uri, trackId, positionMs, publish),
-      )
+      const supply = registry.openAudioSupply(audioCacheDirectory.uri, trackId, positionMs, publish)
+      // Resolve metadata in parallel with the listener probe. The registry still
+      // confirms its cached coverage before a transfer can start.
+      signal.addEventListener('abort', cancelDescriptor, {
+        once: true,
+      })
+      const descriptor = descriptorController && resolveDescriptor(descriptorController.signal)
+      // A failed descriptor is observed by produce after the registry opens.
+      void descriptor?.catch(() => undefined)
+      applySnapshot(await supply)
       signal.throwIfAborted()
       if (!snapshot) throw new Error('Sesión de audio no disponible')
       const sessionId = snapshot.sessionId
       if (snapshot.completeFile) {
+        cancelDescriptor()
         enterStage('cached_file')
         result = registeredAudioFile(snapshot.completeFile)
       } else if (snapshot.rangeComplete) {
+        cancelDescriptor()
         enterStage('assemble_cached_range')
         applySnapshot(await registry.finishAudioSupply(sessionId, 0, null))
         result = await assemble(sessionId)
@@ -551,7 +570,7 @@ function createProducer(
           sourceId: snapshot.sourceId,
           prefetch: !!options.prefetch,
         })
-        result = await produce(sessionId)
+        result = await produce(sessionId, descriptor)
       }
       signal.throwIfAborted()
       enterStage('publish')
@@ -596,6 +615,8 @@ function createProducer(
       if (publish && !ready) rejectReady(failure)
       return undefined
     } finally {
+      signal.removeEventListener('abort', cancelDescriptor)
+      cancelDescriptor()
       diagnostic('sabr', 'native_supply_finished', {
         ...attempt,
         transferId: snapshot?.sessionId,

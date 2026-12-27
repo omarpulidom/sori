@@ -27,11 +27,13 @@ export function WebPoView({
   const running = useRef<number | null>(null)
   const injected = useRef(false)
   const loadStartedAt = useRef<number | undefined>(undefined)
+  const currentGeneration = useRef(0)
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const [generation, setGeneration] = useState(0)
 
   useEffect(() => {
+    if (currentGeneration.current !== generation) return
     if (running.current !== null && running.current !== job?.id) {
       // A canceled challenge must not interfere with a newer song.
       running.current = null
@@ -46,7 +48,7 @@ export function WebPoView({
       setLoaded(false)
       running.current = null
       injected.current = false
-      setGeneration((value) => value + 1)
+      setGeneration(++currentGeneration.current)
       return
     }
     if (!loaded || running.current !== null) return
@@ -68,6 +70,7 @@ export function WebPoView({
   ])
 
   function onMessage(event: WebViewMessageEvent) {
+    if (currentGeneration.current !== generation) return
     if (new URL(event.nativeEvent.url).origin !== origin) return
     let value: unknown
     try {
@@ -97,6 +100,7 @@ export function WebPoView({
   }
 
   function handleContextLoss(reason: 'navigation_error' | 'content_terminated' | 'renderer_gone') {
+    if (currentGeneration.current !== generation) return
     diagnostic(
       'webpo',
       'webview_context_lost',
@@ -115,7 +119,16 @@ export function WebPoView({
     injected.current = false
     loadStartedAt.current = undefined
     setLoaded(false)
-    setFailed(true)
+    const reloadImmediately = reason === 'content_terminated'
+    setFailed(!reloadImmediately)
+    if (reloadImmediately) {
+      const nextGeneration = ++currentGeneration.current
+      setGeneration(nextGeneration)
+      diagnostic('webpo', 'webview_reloading', {
+        reason,
+        generation: nextGeneration,
+      })
+    }
     job?.onError(new Error('No se pudo cargar el contexto WebPO'))
     onContextLost?.()
   }
@@ -142,12 +155,14 @@ export function WebPoView({
           return request.url === 'about:blank' || new URL(request.url).origin === origin
         }}
         onLoadStart={() => {
+          if (currentGeneration.current !== generation) return
           loadStartedAt.current = performance.now()
           injected.current = false
           running.current = null
           setLoaded(false)
         }}
         onLoadEnd={(event) => {
+          if (currentGeneration.current !== generation) return
           if (new URL(event.nativeEvent.url).origin === origin) {
             diagnostic('webpo', 'webview_loaded', {
               generation,
