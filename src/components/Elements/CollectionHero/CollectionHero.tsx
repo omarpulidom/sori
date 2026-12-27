@@ -158,10 +158,12 @@ export function CollectionHeroTitle({
   title,
   compact,
   align = 'center',
+  numberOfLines = compact ? 1 : 2,
 }: {
   title: string
   compact: boolean
   align?: 'center' | 'left'
+  numberOfLines?: number
 }) {
   return (
     <Text
@@ -171,7 +173,8 @@ export function CollectionHeroTitle({
         fontSize: compact ? 26 : 34,
         textAlign: align,
       }}
-      numberOfLines={compact ? 1 : 2}
+      numberOfLines={numberOfLines}
+      ellipsizeMode='tail'
     >
       {title}
     </Text>

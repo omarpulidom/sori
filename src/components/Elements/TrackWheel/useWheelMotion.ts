@@ -10,10 +10,10 @@ import {
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
 import {
   clampWheelPosition,
+  type WheelMetrics,
   wheelIndex,
   wheelOptionsHit,
   wheelTrackHit,
-  type WheelMetrics,
 } from './wheelGeometry'
 
 type WheelMotionOptions = {
@@ -231,6 +231,7 @@ export function useWheelMotion({
       enabled &&
       (previous.width !== metrics.width ||
         previous.height !== metrics.height ||
+        previous.centerY !== metrics.centerY ||
         previous.rowHeight !== metrics.rowHeight)
     ) {
       scheduleOnUI(() => {

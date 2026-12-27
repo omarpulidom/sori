@@ -130,7 +130,7 @@ const WheelRow = memo(function WheelRow({
       onLayout={onLayout}
       style={[
         {
-          top: '50%',
+          top: metrics.centerY,
           marginTop: -metrics.rowHeight / 2,
           left: WHEEL_MARGIN,
           right: WHEEL_MARGIN + WHEEL_OPTIONS_WIDTH,
@@ -342,8 +342,8 @@ export function TrackWheel({
   initialIndex = 0,
   scrollPosition: externalScrollPosition,
   leadingSpace,
+  topOverlap = 0,
   focusRequest,
-  playingTrackId,
   trackMenuSource,
   onPlay,
 }: {
@@ -353,6 +353,7 @@ export function TrackWheel({
   initialIndex?: number
   scrollPosition?: SharedValue<number>
   leadingSpace?: SharedValue<number>
+  topOverlap?: number
   focusRequest?: {
     index: number
   }
@@ -410,6 +411,7 @@ export function TrackWheel({
   )
   // A rapid change back to a previously prepared order must still wait
   // for the new mounted row batch, rather than trusting the old ready key.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset readiness when the mounted track order changes.
   useLayoutEffect(() => {
     setFirstBatchKey(null)
     setPreparedKey(null)
@@ -427,6 +429,8 @@ export function TrackWheel({
     () => ({
       width: viewport.width || Math.min(540, windowWidth - insets.left - insets.right),
       height: viewport.height || windowHeight,
+      // Keep the selection stationary while rows extend behind the header.
+      centerY: ((viewport.height || windowHeight) + topOverlap) / 2,
       rowHeight: Math.round(
         Math.min(
           156,
@@ -439,6 +443,7 @@ export function TrackWheel({
     }),
     [
       viewport,
+      topOverlap,
       windowWidth,
       windowHeight,
       insets.left,
@@ -447,7 +452,7 @@ export function TrackWheel({
   )
   const measured = viewport.width > 0 && viewport.height > 0
   const artworkSize = wheelArtworkSize(metrics.rowHeight)
-  const verticalPadding = Math.max(0, (metrics.height - metrics.rowHeight) / 2)
+  const verticalPadding = Math.max(0, metrics.centerY - topOverlap - metrics.rowHeight / 2)
   const selectedIndex = selection.key === undefined ? -1 : keys.indexOf(selection.key)
   const focalIndex = selectedIndex >= 0 ? selectedIndex : wheelIndex(selection.index, tracks.length)
   const selectedTrack = tracks[focalIndex]
@@ -682,6 +687,9 @@ export function TrackWheel({
   return (
     <View
       className='flex-1 self-center w-full max-w-[540px] overflow-hidden'
+      style={{
+        marginTop: -topOverlap,
+      }}
       onLayout={(event) => {
         const { width, height } = event.nativeEvent.layout
         setViewport((previous) =>
@@ -705,7 +713,7 @@ export function TrackWheel({
                   {
                     left: WHEEL_MARGIN + artworkSize / 2,
                     right: WHEEL_MARGIN,
-                    top: '50%',
+                    top: metrics.centerY,
                     marginTop: -(artworkSize * 0.8) / 2,
                     height: artworkSize * 0.8,
                   },
@@ -732,7 +740,7 @@ export function TrackWheel({
                   GlossyStyles.button,
                   {
                     right: WHEEL_MARGIN + (WHEEL_OPTIONS_WIDTH - TRACK_ACTION_WIDTH) / 2,
-                    top: '50%',
+                    top: metrics.centerY,
                     marginTop: -TRACK_ACTION_HEIGHT / 2,
                     width: TRACK_ACTION_WIDTH,
                     height: TRACK_ACTION_HEIGHT,
@@ -745,7 +753,7 @@ export function TrackWheel({
                 className='absolute inset-x-[24px]'
                 style={[
                   {
-                    top: '50%',
+                    top: metrics.centerY,
                     marginTop: metrics.rowHeight / 2 + 8,
                   },
                   summaryStyle,
@@ -778,7 +786,7 @@ export function TrackWheel({
               pointerEvents='box-none'
               style={{
                 position: 'absolute',
-                top: '50%',
+                top: metrics.centerY,
                 marginTop: -metrics.rowHeight / 2,
                 left: WHEEL_MARGIN,
                 right: WHEEL_MARGIN + WHEEL_OPTIONS_WIDTH,
@@ -812,7 +820,7 @@ export function TrackWheel({
               style={{
                 position: 'absolute',
                 right: WHEEL_MARGIN + (WHEEL_OPTIONS_WIDTH - TRACK_ACTION_WIDTH) / 2,
-                top: '50%',
+                top: metrics.centerY,
                 marginTop: -TRACK_ACTION_HEIGHT / 2,
                 width: TRACK_ACTION_WIDTH,
                 height: TRACK_ACTION_HEIGHT,

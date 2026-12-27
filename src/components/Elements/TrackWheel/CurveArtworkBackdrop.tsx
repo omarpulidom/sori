@@ -1,4 +1,5 @@
-import { type ImageSourcePropType, StyleSheet, View } from 'react-native'
+import { type ImageSourcePropType, StyleSheet, View, type ViewStyle } from 'react-native'
+import Animated, { type AnimatedStyle } from 'react-native-reanimated'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 
@@ -6,10 +7,12 @@ export function CurveArtworkBackdrop({
   artwork,
   width,
   topInset,
+  artworkStyle,
 }: {
   artwork: ImageSourcePropType
   width: number
   topInset: number
+  artworkStyle: AnimatedStyle<ViewStyle>
 }) {
   return (
     <View
@@ -21,13 +24,20 @@ export function CurveArtworkBackdrop({
         },
       ]}
     >
-      <Artwork
-        source={artwork}
-        size={width}
-        blurRadius={48}
-        transition={120}
-        style={styles.artwork}
-      />
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          artworkStyle,
+        ]}
+      >
+        <Artwork
+          source={artwork}
+          size={width}
+          blurRadius={48}
+          transition={120}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
       <View style={styles.fade} />
     </View>
   )
@@ -41,10 +51,6 @@ const styles = StyleSheet.create({
     // The wheel starts below the toolbar, so this ends above its selection.
     bottom: '50%',
     overflow: 'hidden',
-  },
-  artwork: {
-    ...StyleSheet.absoluteFill,
-    opacity: 0.52,
   },
   fade: {
     ...StyleSheet.absoluteFill,

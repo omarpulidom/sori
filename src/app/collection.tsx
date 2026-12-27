@@ -65,6 +65,7 @@ import {
 } from '@/components/Elements/ReorderableTrackList'
 import {
   LIST_EDGE_BACKDROP_HEIGHT,
+  MUSIC_LIST_HEADER_CONTENT_HEIGHT,
   MUSIC_LIST_HEADER_FADE_HEIGHT,
   ScrollEdgeBackdrop,
 } from '@/components/Elements/ScrollEdgeBackdrop'
@@ -685,12 +686,15 @@ function CollectionContent({
   const [compactHeaderHeight, setCompactHeaderHeight] = useState(72)
   const compactHeaderInset = insets.top + compactHeaderHeight
   const compactBackdropHeight = compactHeaderInset + MUSIC_LIST_HEADER_FADE_HEIGHT
+  const wheelBackdropHeight =
+    insets.top +
+    Math.max(compactHeaderHeight, MUSIC_LIST_HEADER_CONTENT_HEIGHT) +
+    MUSIC_LIST_HEADER_FADE_HEIGHT
   const titleLayout = useSharedValue({
     width: 0,
     height: 0,
   })
-  const yearHeight = useSharedValue(0)
-  const [yearVisible, setYearVisible] = useState(false)
+  const [wheelHeaderExpanded, setWheelHeaderExpanded] = useState(false)
   const hasTracks = tracks.length > 0
   const collectionFocused = useIsFocused()
   const canLoadWheelPage =
@@ -714,42 +718,27 @@ function CollectionContent({
       height > 0 &&
       headerHeight.value > 0 &&
       leadingSpace.value >= 0
-    const expandedScale =
-      !useHeroMetadataInCurve && width > 0 ? Math.min(1.2, (width + 80) / width) : 1
-    const expandedHeight = height * expandedScale
-    const blockHeight = expandedHeight + ACTION_GAP + COLLECTION_ACTION_SIZE
+    const blockHeight = height + ACTION_GAP + COLLECTION_ACTION_SIZE
     const canExpand = ready && hasTracks && leadingSpace.value >= blockHeight + 16
     const atStart = 1 - Math.min(1, Math.max(0, scrollPosition.value))
     const expansion = canExpand ? atStart : 0
     const actionsExpansion =
       ready && hasTracks && leadingSpace.value >= COLLECTION_ACTION_SIZE + 8 ? atStart : 0
     const expandedTop = headerHeight.value + Math.max(0, (leadingSpace.value - blockHeight) / 2)
-    const compactHeight = Math.max(1, height - yearHeight.value)
-    const compactScale =
-      useHeroMetadataInCurve && width > 0 && height > 0 && headerHeight.value > 0
-        ? Math.min(
-            1,
-            (headerHeight.value - CURVE_HEADER_TITLE_TOP * 2) / compactHeight,
-            (width - (CURVE_HEADER_TITLE_INSET - CURVE_HEADER_TRAILING_INSET)) / width,
-          )
-        : 1
-
     return {
       ready,
       expansion,
       canExpand,
       actionsExpansion,
       expandedTop,
-      scale: compactScale + (expandedScale - compactScale) * expansion,
       height,
     }
   })
 
   const titleStyle = useAnimatedStyle(() => {
-    const { ready, expansion, expandedTop, scale } = expandedLayout.value
+    const { ready, expansion, expandedTop } = expandedLayout.value
     return {
       opacity: layout === 'wheel' && hasTracks && scrollPosition.value === 0 && !ready ? 0 : 1,
-      transformOrigin: 'left top',
       transform: [
         {
           translateX: (CURVE_HEADER_TRAILING_INSET - CURVE_HEADER_TITLE_INSET) * expansion,
@@ -757,12 +746,21 @@ function CollectionContent({
         {
           translateY: (expandedTop - CURVE_HEADER_TITLE_TOP) * expansion,
         },
-        {
-          scale,
-        },
       ],
     }
   })
+
+  const wheelBackdropStyle = useAnimatedStyle(() => {
+    const { expansion, ready } = expandedLayout.value
+    const waitingForLayout = hasTracks && scrollPosition.value === 0 && !ready
+    return {
+      opacity: waitingForLayout ? 0 : 1 - expansion,
+    }
+  })
+
+  const wheelArtworkStyle = useAnimatedStyle(() => ({
+    opacity: 0.52 + 0.2 * expandedLayout.value.expansion,
+  }))
 
   const yearStyle = useAnimatedStyle(() => ({
     opacity: expandedLayout.value.expansion,
@@ -770,18 +768,17 @@ function CollectionContent({
   useAnimatedReaction(
     () => expandedLayout.value.expansion > 0,
     (visible, previous) => {
-      if (visible !== previous) scheduleOnRN(setYearVisible, visible)
+      if (visible !== previous) scheduleOnRN(setWheelHeaderExpanded, visible)
     },
   )
 
   const actionsStyle = useAnimatedStyle(() => {
-    const { expansion, expandedTop, scale, height, canExpand, actionsExpansion } =
-      expandedLayout.value
+    const { expansion, expandedTop, height, canExpand, actionsExpansion } = expandedLayout.value
     const titleTop = CURVE_HEADER_TITLE_TOP + (expandedTop - CURVE_HEADER_TITLE_TOP) * expansion
     return {
       transform: [
         {
-          translateY: canExpand ? titleTop + height * scale + ACTION_GAP : headerHeight.value + 8,
+          translateY: canExpand ? titleTop + height + ACTION_GAP : headerHeight.value + 8,
         },
       ],
       opacity: Math.max(0, (actionsExpansion - 0.2) / 0.8),
@@ -1006,7 +1003,7 @@ function CollectionContent({
   }
 
   const playingTrackId = isPlaying && sameQueue ? currentTrack?.id : undefined
-  const metadata = (
+  const metadata = (numberOfLines?: number) => (
     <>
       <Text
         accessibilityRole='header'
@@ -1015,6 +1012,8 @@ function CollectionContent({
             ? 'font-inter-extrabold text-3xl tracking-[-0.8px] text-primary'
             : 'font-inter-semibold text-[27px] tracking-[-1px] text-primary'
         }
+        numberOfLines={numberOfLines}
+        ellipsizeMode='tail'
       >
         {title}
       </Text>
@@ -1067,6 +1066,23 @@ function CollectionContent({
     album?.year !== undefined ? (
       <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
     ) : null
+  const wheelMetadata = (expanded: boolean) =>
+    useHeroMetadataInCurve ? (
+      <>
+        <CollectionHeroTitle
+          title={title}
+          compact={heroMotion.compact}
+          align='left'
+          numberOfLines={expanded ? 2 : 1}
+        />
+        {collectionSubtitle}
+        {expanded && collectionExtra && (
+          <Animated.View style={yearStyle}>{collectionExtra}</Animated.View>
+        )}
+      </>
+    ) : (
+      metadata(expanded ? 2 : 1)
+    )
   const songActions = {
     tracks,
     disabled: !hasPlayableTracks,
@@ -1342,7 +1358,12 @@ function CollectionContent({
         }}
       >
         {wheelArtwork && (
-          <CurveArtworkBackdrop artwork={wheelArtwork} width={safeWidth} topInset={insets.top} />
+          <CurveArtworkBackdrop
+            artwork={wheelArtwork}
+            width={safeWidth}
+            topInset={insets.top}
+            artworkStyle={wheelArtworkStyle}
+          />
         )}
         {showListHero && (
           <CollectionHeroToolbar
@@ -1428,25 +1449,41 @@ function CollectionContent({
                   titleStyle,
                 ]}
               >
-                {useHeroMetadataInCurve ? (
+                {layout === 'wheel' ? (
                   <>
-                    <CollectionHeroTitle title={title} compact={heroMotion.compact} align='left' />
-                    {collectionSubtitle}
-                    {collectionExtra && (
-                      <Animated.View
-                        onLayout={(event) => {
-                          yearHeight.value = event.nativeEvent.layout.height + CURVE_METADATA_GAP
+                    {/* Keep the expanded measurement stable as the wheel moves. */}
+                    <View
+                      className='self-stretch items-start'
+                      pointerEvents={wheelHeaderExpanded ? 'box-none' : 'none'}
+                      accessibilityElementsHidden={!wheelHeaderExpanded}
+                      importantForAccessibility={
+                        wheelHeaderExpanded ? 'auto' : 'no-hide-descendants'
+                      }
+                      style={{
+                        gap: useHeroMetadataInCurve ? CURVE_METADATA_GAP : 5,
+                        opacity: wheelHeaderExpanded ? 1 : 0,
+                      }}
+                    >
+                      {wheelMetadata(true)}
+                    </View>
+                    {!wheelHeaderExpanded && (
+                      <View
+                        className='absolute inset-x-0 top-0 items-start'
+                        pointerEvents='box-none'
+                        style={{
+                          right: useHeroMetadataInCurve
+                            ? CURVE_HEADER_TITLE_INSET - CURVE_HEADER_TRAILING_INSET
+                            : 0,
+                          gap: useHeroMetadataInCurve ? CURVE_METADATA_GAP : 5,
+                          paddingTop: useHeroMetadataInCurve ? 0 : 2,
                         }}
-                        style={yearStyle}
-                        accessibilityElementsHidden={!yearVisible}
-                        importantForAccessibility={yearVisible ? 'auto' : 'no-hide-descendants'}
                       >
-                        {collectionExtra}
-                      </Animated.View>
+                        {wheelMetadata(false)}
+                      </View>
                     )}
                   </>
                 ) : (
-                  metadata
+                  metadata()
                 )}
               </Animated.View>
             ) : (
@@ -1514,7 +1551,7 @@ function CollectionContent({
                     <SongListActions {...songActions} topPadding={10} />
                   ) : (
                     <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
-                      <View className='self-stretch gap-[5px]'>{metadata}</View>
+                      <View className='self-stretch gap-[5px]'>{metadata()}</View>
                       {collectionActions}
                     </View>
                   )),
@@ -1568,6 +1605,7 @@ function CollectionContent({
               initialIndex={initialIndex}
               scrollPosition={scrollPosition}
               leadingSpace={leadingSpace}
+              topOverlap={compactHeaderInset}
               focusRequest={focusRequest}
               playingTrackId={playingTrackId}
               trackMenuSource={trackMenuSource}
@@ -1606,24 +1644,41 @@ function CollectionContent({
           </View>
         )}
         {layout === 'wheel' && (
-          <Animated.View
-            className='absolute z-40'
-            style={[
-              {
-                right: 24,
-              },
-              {
-                top: 0,
-                left: 24,
-              },
-              actionsStyle,
-            ]}
-            pointerEvents={actionsVisible ? 'box-none' : 'none'}
-            accessibilityElementsHidden={!actionsVisible}
-            importantForAccessibility={actionsVisible ? 'auto' : 'no-hide-descendants'}
-          >
-            {collectionActions}
-          </Animated.View>
+          <>
+            {collectionFocused && (
+              <Animated.View
+                className='absolute inset-x-0'
+                style={[
+                  {
+                    top: -insets.top,
+                    height: wheelBackdropHeight,
+                  },
+                  wheelBackdropStyle,
+                ]}
+                pointerEvents='none'
+              >
+                <ScrollEdgeBackdrop edge='top' height='100%' />
+              </Animated.View>
+            )}
+            <Animated.View
+              className='absolute z-40'
+              style={[
+                {
+                  right: 24,
+                },
+                {
+                  top: 0,
+                  left: 24,
+                },
+                actionsStyle,
+              ]}
+              pointerEvents={actionsVisible ? 'box-none' : 'none'}
+              accessibilityElementsHidden={!actionsVisible}
+              importantForAccessibility={actionsVisible ? 'auto' : 'no-hide-descendants'}
+            >
+              {collectionActions}
+            </Animated.View>
+          </>
         )}
       </View>
       <CollectionDock onNavigate={(href) => void navigateFromCollection(href)} />

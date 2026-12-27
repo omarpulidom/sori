@@ -7,6 +7,7 @@ const FADE_DISTANCE = 3.2
 export type WheelMetrics = {
   width: number
   height: number
+  centerY: number
   rowHeight: number
 }
 
@@ -84,7 +85,7 @@ export function wheelOptionsHit(x: number, y: number, metrics: WheelMetrics) {
   const centerX = metrics.width - WHEEL_MARGIN - WHEEL_OPTIONS_WIDTH / 2
   return (
     Math.abs(x - centerX) <= TRACK_ACTION_WIDTH / 2 + 4 &&
-    Math.abs(y - metrics.height / 2) <= TRACK_ACTION_HEIGHT / 2 + 4
+    Math.abs(y - metrics.centerY) <= TRACK_ACTION_HEIGHT / 2 + 4
   )
 }
 
@@ -106,7 +107,7 @@ export function wheelTrackHit(
     if (geometry.opacity < 0.12) return false
     // Undo the row's translation and rotation around its left-center origin.
     const dx = x - WHEEL_MARGIN - geometry.x
-    const dy = y - metrics.height / 2 - geometry.y
+    const dy = y - metrics.centerY - geometry.y
     const angle = (geometry.angle * Math.PI) / 180
     const localX = dx * Math.cos(angle) + dy * Math.sin(angle)
     const localY = -dx * Math.sin(angle) + dy * Math.cos(angle)

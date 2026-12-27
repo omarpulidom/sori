@@ -23,11 +23,13 @@ const ACTION_TOP = 19
 export function TabTrackWheel({
   tracks,
   active,
+  topOverlap,
   onDownload,
   emptyContent,
 }: {
   tracks: PlayerTrack[]
   active: boolean
+  topOverlap: number
   onDownload: () => void
   emptyContent: ReactElement
 }) {
@@ -132,6 +134,7 @@ export function TabTrackWheel({
           initialIndex={initialIndex}
           scrollPosition={position}
           leadingSpace={leadingSpace}
+          topOverlap={topOverlap}
           focusRequest={focusRequest}
           playingTrackId={isPlaying ? currentTrack?.id : undefined}
           onPlay={playTrack}

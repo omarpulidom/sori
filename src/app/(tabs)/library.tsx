@@ -706,6 +706,7 @@ export default function LibraryScreen() {
             <TabTrackWheel
               tracks={sortedSongs}
               active={wheelVisible}
+              topOverlap={headerHeight}
               emptyContent={
                 <LibraryEmptyState
                   icon='musical-note-outline'
@@ -717,9 +718,7 @@ export default function LibraryScreen() {
             />
           </View>
         )}
-        {!wheelVisible && (
-          <ScrollEdgeBackdrop edge='top' height={headerHeight + MUSIC_LIST_HEADER_FADE_HEIGHT} />
-        )}
+        <ScrollEdgeBackdrop edge='top' height={headerHeight + MUSIC_LIST_HEADER_FADE_HEIGHT} />
         <View
           className='absolute inset-x-0 z-30'
           pointerEvents='box-none'
