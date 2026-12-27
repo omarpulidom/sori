@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from 'expo'
-import Constants from 'expo-constants'
 import { Directory, File, Paths } from 'expo-file-system'
 import { AppState, Platform } from 'react-native'
+import { appVersion, buildVersion } from '@/lib/appVersion'
 import { storageMMKV } from '@/lib/mmkv/stores'
 import {
   type DiagnosticEvent,
@@ -164,11 +164,8 @@ export function initializeDiagnostics() {
         : 'interfaceIdiom' in Platform.constants
           ? String(Platform.constants.interfaceIdiom)
           : undefined,
-    appVersion: Constants.expoConfig?.version,
-    buildVersion:
-      Platform.OS === 'ios'
-        ? Constants.platform?.ios?.buildNumber
-        : String(Constants.expoConfig?.android?.versionCode ?? ''),
+    appVersion,
+    buildVersion,
     appState: AppState.currentState,
     freeDiskBytes: (() => {
       try {

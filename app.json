@@ -2,7 +2,7 @@
   "expo": {
     "name": "Sori",
     "slug": "sori",
-    "version": "0.1.4",
+    "version": "2.0.0",
     "scheme": "sori",
     "platforms": ["ios", "android"],
     "locales": {
@@ -85,7 +85,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleAllowMixedLocalizations": true
       },
-      "buildNumber": "6",
+      "buildNumber": "7",
       "appleTeamId": "C5TXZNQR66"
     },
     "android": {
@@ -94,7 +94,7 @@
         "backgroundColor": "#fefefe"
       },
       "package": "com.pm.sori",
-      "versionCode": 6
+      "versionCode": 7
     },
     "extra": {
       "router": {

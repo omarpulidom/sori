@@ -1,6 +1,6 @@
 {
   "name": "sori",
-  "version": "0.1.4",
+  "version": "2.0.0",
   "main": "index.ts",
   "scripts": {
     "start": "expo start --dev-client",

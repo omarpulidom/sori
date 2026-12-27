@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons'
-import Constants from 'expo-constants'
 import { router } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -15,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
+import { appVersion } from '@/lib/appVersion'
 import {
   clearDiagnostics,
   diagnostic,
@@ -202,7 +202,7 @@ export default function ObservabilityScreen() {
             />
           </View>
           <Text className='font-inter-regular text-muted text-[12px]'>
-            Sori {Constants.expoConfig?.version ?? '—'} · {Platform.OS === 'ios' ? 'iOS' : 'Android'}{' '}
+            Sori {appVersion ?? '—'} · {Platform.OS === 'ios' ? 'iOS' : 'Android'}{' '}
             {Platform.Version}
             {summary.deviceModel ? ` · ${summary.deviceModel}` : ''}
           </Text>
