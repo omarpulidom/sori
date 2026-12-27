@@ -76,6 +76,13 @@ export type NativeSabrSnapshot = {
 type NativeSabrMode = 'full' | 'initialBuffer' | 'waitAfterBuffer'
 
 type NativeRegistry = {
+  supportsResumeFileSavedEvent?(): boolean
+  addListener?(
+    event: 'onResumeFileSaved',
+    listener: (payload: { bytes: number }) => void,
+  ): {
+    remove(): void
+  }
   configureAudioRegistry(root: string): void
   lookupAudioFile(trackId: string): string | null
   invalidateAudioFile(trackId: string, uri: string): void

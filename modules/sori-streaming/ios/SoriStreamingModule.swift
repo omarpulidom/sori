@@ -20,6 +20,9 @@ public final class SoriStreamingModule: Module {
   private var ownedSupplies: Set<String> = []
   private var networkMonitor: NWPathMonitor?
   private var memoryObserver: NSObjectProtocol?
+  #if DEBUG
+  private var resumeFileObserver: NSObjectProtocol?
+  #endif
   private let diagnostics = SoriDiagnostics.shared
   #if os(iOS)
   private let webPoProbe = SoriWebPoProbe()
@@ -27,6 +30,10 @@ public final class SoriStreamingModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("SoriStreaming")
+    #if DEBUG
+    Events("onResumeFileSaved")
+    Function("supportsResumeFileSavedEvent") { true }
+    #endif
 
     AsyncFunction("configureDiagnostics") { (directory: String, sessionId: String, enabled: Bool) in
       guard let url = URL(string: directory), url.isFileURL else { throw StreamingError.invalidPath }
@@ -98,6 +105,16 @@ public final class SoriStreamingModule: Module {
     AsyncFunction("clearDiagnostics") { try self.diagnostics.clear() }
 
     OnCreate {
+      #if DEBUG
+      self.resumeFileObserver = NotificationCenter.default.addObserver(
+        forName: SoriAudioRegistry.resumeFileSavedNotification, object: nil, queue: nil
+      ) { [weak self] notification in
+        guard let bytes = notification.userInfo?["bytes"] as? Int64 else { return }
+        DispatchQueue.main.async { [weak self] in
+          self?.sendEvent("onResumeFileSaved", ["bytes": bytes])
+        }
+      }
+      #endif
       #if os(iOS)
       self.memoryObserver = NotificationCenter.default.addObserver(
         forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
@@ -308,6 +325,9 @@ public final class SoriStreamingModule: Module {
     }
 
     OnDestroy {
+      #if DEBUG
+      if let observer = self.resumeFileObserver { NotificationCenter.default.removeObserver(observer) }
+      #endif
       #if os(iOS)
       DispatchQueue.main.async { self.webPoProbe.stop() }
       #endif

@@ -310,6 +310,13 @@ async function saveCheckpoint(trackId: string, cache: TrackCache) {
       durationMs,
       bytes: checkpoint.complete.size,
     })
+    if (__DEV__) {
+      console.log(
+        '[Sori][AudioCache] resume_file_saved: M4A completo guardado en caché persistente',
+        checkpoint.complete.size,
+        'bytes',
+      )
+    }
   }
   const retained = new Set([
     checkpoint.complete?.name,

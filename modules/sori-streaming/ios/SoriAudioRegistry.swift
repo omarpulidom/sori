@@ -176,6 +176,9 @@ public struct SoriAudioCoverage {
 /// the same committed files. All mutations and reference changes are serialized.
 public final class SoriAudioRegistry {
   public static let shared = SoriAudioRegistry()
+  #if DEBUG
+  static let resumeFileSavedNotification = Notification.Name("SoriAudioRegistry.resumeFileSaved")
+  #endif
   private let queue = DispatchQueue(label: "sori.audio.registry")
   private let files = FileManager.default
   private let budget: Int64
@@ -396,6 +399,12 @@ public final class SoriAudioRegistry {
           "trackId": trackId, "providerId": complete.providerId, "sourceId": entry.id,
           "durationMs": complete.durationMs, "bytes": complete.byteSize
         ])
+        #if DEBUG
+        NSLog("[Sori][AudioCache] resume_file_saved: M4A completo guardado en caché persistente (%lld bytes)", complete.byteSize)
+        NotificationCenter.default.post(name: Self.resumeFileSavedNotification, object: nil, userInfo: [
+          "bytes": complete.byteSize
+        ])
+        #endif
       }
     } catch {
       let failure = error as NSError
