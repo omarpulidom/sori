@@ -65,6 +65,7 @@ import {
 } from '@/components/Elements/ReorderableTrackList'
 import {
   LIST_EDGE_BACKDROP_HEIGHT,
+  MUSIC_LIST_HEADER_FADE_HEIGHT,
   ScrollEdgeBackdrop,
 } from '@/components/Elements/ScrollEdgeBackdrop'
 import {
@@ -680,6 +681,10 @@ function CollectionContent({
   const scrollPosition = useSharedValue(initialIndex)
   const leadingSpace = useSharedValue(-1)
   const headerHeight = useSharedValue(0)
+  const artistSongList = artistSongs && layout === 'list'
+  const [compactHeaderHeight, setCompactHeaderHeight] = useState(72)
+  const compactHeaderInset = insets.top + compactHeaderHeight
+  const compactBackdropHeight = compactHeaderInset + MUSIC_LIST_HEADER_FADE_HEIGHT
   const titleLayout = useSharedValue({
     width: 0,
     height: 0,
@@ -1005,7 +1010,11 @@ function CollectionContent({
     <>
       <Text
         accessibilityRole='header'
-        className='font-inter-semibold text-[27px] tracking-[-1px] text-primary'
+        className={
+          artistSongList
+            ? 'font-inter-extrabold text-3xl tracking-[-0.8px] text-primary'
+            : 'font-inter-semibold text-[27px] tracking-[-1px] text-primary'
+        }
       >
         {title}
       </Text>
@@ -1321,7 +1330,7 @@ function CollectionContent({
     <View
       className='flex-1 bg-background'
       style={{
-        paddingTop: showListHero ? 0 : insets.top,
+        paddingTop: showListHero || artistSongList ? 0 : insets.top,
         paddingRight: insets.right,
         paddingLeft: insets.left,
       }}
@@ -1358,10 +1367,23 @@ function CollectionContent({
         )}
         {!showListHero && (
           <View
-            className='flex-row items-center gap-[8px] px-[16px] pt-[12px] pb-[10px] z-30'
+            className={
+              artistSongList
+                ? 'absolute inset-x-0 z-30 flex-row items-center gap-[12px] px-[22px] pt-[16px] pb-[14px]'
+                : 'flex-row items-center gap-[8px] px-[16px] pt-[12px] pb-[10px] z-30'
+            }
             pointerEvents='box-none'
+            style={
+              artistSongList
+                ? {
+                    top: insets.top,
+                  }
+                : undefined
+            }
             onLayout={(event) => {
-              headerHeight.value = event.nativeEvent.layout.height
+              const { height } = event.nativeEvent.layout
+              setCompactHeaderHeight(height)
+              headerHeight.value = height
             }}
           >
             <Pressable
@@ -1384,7 +1406,9 @@ function CollectionContent({
             {layout === 'wheel' || artistSongs ? (
               <Animated.View
                 className={
-                  useHeroMetadataInCurve ? 'absolute items-start' : 'flex-1 gap-[5px] pt-[2px]'
+                  useHeroMetadataInCurve
+                    ? 'absolute items-start'
+                    : 'flex-1 min-w-0 gap-[5px] pt-[2px]'
                 }
                 pointerEvents={useHeroMetadataInCurve ? 'box-none' : 'none'}
                 onLayout={(event) => {
@@ -1461,6 +1485,7 @@ function CollectionContent({
         ) : layout === 'list' ? (
           <View className='flex-1 relative'>
             <MusicList
+              topInset={artistSongList ? compactHeaderInset : undefined}
               items={tracks}
               onEndReached={remoteLoadMore}
               emptyContent={
@@ -1486,7 +1511,7 @@ function CollectionContent({
                 header:
                   listHeader ??
                   (artistSongs ? (
-                    <SongListActions {...songActions} />
+                    <SongListActions {...songActions} topPadding={10} />
                   ) : (
                     <View className='items-start gap-[18px] pt-[12px] pb-[12px]'>
                       <View className='self-stretch gap-[5px]'>{metadata}</View>
@@ -1525,7 +1550,10 @@ function CollectionContent({
             {collectionFocused && (
               <>
                 {!showListHero && (
-                  <ScrollEdgeBackdrop edge='top' height={LIST_EDGE_BACKDROP_HEIGHT} />
+                  <ScrollEdgeBackdrop
+                    edge='top'
+                    height={artistSongList ? compactBackdropHeight : LIST_EDGE_BACKDROP_HEIGHT}
+                  />
                 )}
                 <ScrollEdgeBackdrop edge='bottom' height={LIST_EDGE_BACKDROP_HEIGHT} />
               </>

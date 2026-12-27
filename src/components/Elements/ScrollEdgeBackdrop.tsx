@@ -6,6 +6,8 @@ import { Colors } from '@/components/colors'
 const hasNativeBackdrop = requireOptionalNativeModule('BlurView') != null
 
 export const LIST_EDGE_BACKDROP_HEIGHT = 16
+export const MUSIC_LIST_HEADER_CONTENT_HEIGHT = 120
+export const MUSIC_LIST_HEADER_FADE_HEIGHT = 64
 
 export function ScrollEdgeBackdrop({
   edge,

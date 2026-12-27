@@ -479,6 +479,7 @@ export function MusicList({
       {collection ? (
         <TabLegendList
           {...listProps}
+          topInset={topInset}
           ListHeaderComponent={collection.header}
           ListHeaderComponentStyle={
             collection.fullWidthHeader
@@ -488,7 +489,9 @@ export function MusicList({
               : undefined
           }
           ListFooterComponent={collection.footer}
-          contentInsetAdjustmentBehavior={collection.fullWidthHeader ? 'never' : undefined}
+          contentInsetAdjustmentBehavior={
+            collection.fullWidthHeader || topInset ? 'never' : undefined
+          }
           refScrollView={trackScrollOffset ? nativeScrollRef : undefined}
           scrollOffset={trackScrollOffset ? scrollOffset : undefined}
           contentContainerStyle={{

@@ -22,7 +22,11 @@ import { DownloadList } from '@/components/Elements/Downloads/DownloadControls'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
-import { ScrollEdgeBackdrop } from '@/components/Elements/ScrollEdgeBackdrop'
+import {
+  MUSIC_LIST_HEADER_CONTENT_HEIGHT,
+  MUSIC_LIST_HEADER_FADE_HEIGHT,
+  ScrollEdgeBackdrop,
+} from '@/components/Elements/ScrollEdgeBackdrop'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
 import { TabLegendList } from '@/components/Elements/TabDock/DockContext'
 import { LibraryEmptyState } from '@/components/Elements/TabDock/LibraryEmptyState'
@@ -142,7 +146,7 @@ export default function LibraryScreen() {
   const t = useTranslation()
   const accent = useAppAccent()
 
-  const [headerContentHeight, setHeaderContentHeight] = useState(120)
+  const [headerContentHeight, setHeaderContentHeight] = useState(MUSIC_LIST_HEADER_CONTENT_HEIGHT)
   const { section: requestedSection } = useLocalSearchParams<{
     section?: string
   }>()
@@ -713,7 +717,9 @@ export default function LibraryScreen() {
             />
           </View>
         )}
-        {!wheelVisible && <ScrollEdgeBackdrop edge='top' height={headerHeight + 64} />}
+        {!wheelVisible && (
+          <ScrollEdgeBackdrop edge='top' height={headerHeight + MUSIC_LIST_HEADER_FADE_HEIGHT} />
+        )}
         <View
           className='absolute inset-x-0 z-30'
           pointerEvents='box-none'
