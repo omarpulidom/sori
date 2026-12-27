@@ -3,7 +3,7 @@ import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { diagnosticCrash } from '@/lib/diagnostics/events'
 import { clientStorage } from './mmkv'
 
-// Remove the previous persisted query snapshot. New results live only in memory.
+// Remove the previous global query snapshot. Features can persist their own bounded cache.
 clientStorage.removeItem('REACT_QUERY_OFFLINE_CACHE')
 
 const queryClient = new QueryClient({

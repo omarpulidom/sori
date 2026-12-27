@@ -1,13 +1,14 @@
 import {
-  keepPreviousData,
+  hashKey,
   queryOptions,
   type UseQueryResult,
   useInfiniteQuery,
   useQueries,
   useQuery,
 } from '@tanstack/react-query'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { type MusicReleaseAudience, NEW_RELEASE_LIMIT } from '@/lib/musicReleaseAudience'
+import { readNewReleasesCache, writeNewReleasesCache } from './Catalog.NewReleasesCache'
 import type {
   CatalogBrowseReference,
   CatalogItem,
@@ -287,20 +288,35 @@ export class CatalogHooks {
   }
 
   static useNewReleases(audience: MusicReleaseAudience, enabled: boolean) {
-    return useQuery({
-      queryKey: [
-        'catalog',
-        'youtube-music',
-        'personalized-new-releases-v2',
-        NEW_RELEASE_LIMIT,
-        audience,
-      ],
+    const queryKey = [
+      'catalog',
+      'youtube-music',
+      'personalized-new-releases-v2',
+      NEW_RELEASE_LIMIT,
+      audience,
+    ] as const
+    const audienceKey = hashKey(queryKey)
+    const [cached] = useState(readNewReleasesCache)
+    const releases = useQuery({
+      queryKey,
       queryFn: ({ signal }) => CatalogService.newReleases(audience, signal),
-      placeholderData: keepPreviousData,
+      initialData: cached?.audienceKey === audienceKey ? cached.items : undefined,
+      placeholderData: (previous) => previous ?? cached?.items,
       enabled:
         enabled &&
         !!(audience.artistIds.length || audience.artistNames.length || audience.albumIds.length),
     })
+    const { data, isPlaceholderData } = releases
+    useEffect(() => {
+      if (enabled && data && !isPlaceholderData) writeNewReleasesCache(audienceKey, data)
+    }, [
+      audienceKey,
+      data,
+      enabled,
+      isPlaceholderData,
+    ])
+
+    return releases
   }
 
   static useDetail(item: CatalogItem | null) {

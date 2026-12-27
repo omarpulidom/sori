@@ -4,6 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
+import {
+  readNewReleaseArtistArtwork,
+  rememberNewReleaseArtistArtwork,
+} from '@/api/Catalog/Catalog.NewReleasesCache'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
@@ -13,6 +17,7 @@ import {
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 import { useAppAccent } from '@/components/glossyStyles'
+import { retainReleaseArtistArtwork } from '@/lib/artworkCache'
 import { useTranslation } from '@/lib/i18n'
 import {
   catalogAlbum,
@@ -164,7 +169,10 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('releases')
   const albumQuery = CatalogHooks.useDetail(item)
   const album = albumQuery.data?.item ?? item
-  const artistRef = item.artists?.[0] ?? album.artists?.[0]
+  const [cachedArtist] = useState(() =>
+    readNewReleaseArtistArtwork().find(({ releaseId }) => releaseId === item.id),
+  )
+  const artistRef = item.artists?.[0] ?? album.artists?.[0] ?? cachedArtist
   const artistItem = useMemo<CatalogItem | null>(
     () =>
       artistRef
@@ -173,31 +181,59 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
             kind: 'artist',
             id: artistRef.id,
             title: artistRef.title,
+            artworkUri: cachedArtist?.id === artistRef.id ? cachedArtist.artworkUri : undefined,
           }
         : null,
     [
       artistRef,
+      cachedArtist,
     ],
   )
   const artistQuery = CatalogHooks.useDetail(artistItem)
   const artist = artistQuery.data?.item ?? artistItem
+  const resolvedArtist = artistQuery.data?.item
+  useEffect(() => {
+    if (!resolvedArtist?.artworkUri) return
+    const retained = rememberNewReleaseArtistArtwork({
+      releaseId: item.id,
+      id: resolvedArtist.id,
+      title: resolvedArtist.title,
+      artworkUri: resolvedArtist.artworkUri,
+    })
+    retainReleaseArtistArtwork(
+      resolvedArtist.artworkUri,
+      retained.map(({ artworkUri }) => artworkUri),
+    )
+  }, [
+    item.id,
+    resolvedArtist,
+  ])
   const albumArt = useMemo(
     () => catalogAlbum(album).artwork,
     [
       album,
     ],
   )
+  const artistArtworkUri = artist?.artworkUri ?? artistItem?.artworkUri
   const artistArt = useMemo(
-    () => (artist?.artworkUri ? catalogAlbum(artist).artwork : undefined),
+    () =>
+      artistArtworkUri
+        ? {
+            uri: artistArtworkUri,
+          }
+        : undefined,
     [
-      artist,
+      artistArtworkUri,
     ],
   )
   const artistCollection = artist
     ? {
         kind: 'artist' as const,
         id: artist.id,
-        catalogItem: JSON.stringify(artist),
+        catalogItem: JSON.stringify({
+          ...artist,
+          artworkUri: artistArtworkUri,
+        }),
       }
     : undefined
   const albumCollection = {

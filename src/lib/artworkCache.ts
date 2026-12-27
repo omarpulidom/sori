@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import { Image as ExpoImage } from 'expo-image'
 import { createMMKV } from 'react-native-mmkv'
+import { readNewReleaseArtistArtwork } from '@/api/Catalog/Catalog.NewReleasesCache'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { readSongArtworkUris } from '@/store/songArtwork'
 import { ARTWORK_MAX_PIXELS, fullArtworkUri } from './artworkUrl'
@@ -27,6 +28,7 @@ const pending = new Map<
   }
 >()
 let libraryUris = new Map<string, string>()
+let releaseArtistKeys = new Set<string>()
 let initialization: Promise<void> | undefined
 let libraryRevision = 0
 let libraryWorker: Promise<void> | undefined
@@ -126,7 +128,7 @@ async function persistArtwork(
   artworkAttemptId: number,
   unpublished = false,
 ) {
-  if (!libraryUris.has(key) || persistentFile(key)?.exists) return
+  if ((!libraryUris.has(key) && !releaseArtistKeys.has(key)) || persistentFile(key)?.exists) return
   const startedAt = performance.now()
   libraryDirectory.create({
     idempotent: true,
@@ -323,6 +325,11 @@ export function cacheArtwork(uri: string): Promise<string | undefined> {
   return requestArtwork(uri).result
 }
 
+export function retainReleaseArtistArtwork(uri: string, retainedUris: readonly string[]) {
+  releaseArtistKeys = new Set(retainedUris.map(artworkKey))
+  if (releaseArtistKeys.has(artworkKey(uri))) void cacheArtwork(uri)
+}
+
 export function discardArtwork(uri: string, localUri: string) {
   const key = artworkKey(uri)
   const cached = cachedFile(key)
@@ -391,11 +398,14 @@ export function initializeArtworkCache() {
     }
     stage = 'read_library'
     libraryUris = readLibraryUris()
+    releaseArtistKeys = new Set(
+      readNewReleaseArtistArtwork().map(({ artworkUri }) => artworkKey(artworkUri)),
+    )
     stage = 'reconcile_index'
     const retained = new Set<string>()
     for (const key of libraryIndex.getAllKeys()) {
       const file = persistentFile(key)
-      if (libraryUris.has(key) && file?.exists && file.size > 0) {
+      if ((libraryUris.has(key) || releaseArtistKeys.has(key)) && file?.exists && file.size > 0) {
         retained.add(file.name)
       } else if (
         isRemoteArtwork(key) &&
