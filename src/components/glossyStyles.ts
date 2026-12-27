@@ -78,14 +78,15 @@ export const FilterStyles = StyleSheet.create({
   },
 })
 
-function createAppAccent(rgb: string, highlight: string, color: string) {
+function createAppAccent(rgb: string, highlight: string, color: string, glassTint: string) {
   const button = {
     ...GlossyStyles.translucentButton,
-    backgroundColor: `rgba(${rgb}, 0.88)`,
-    borderColor: 'rgba(255, 255, 255, 0.42)',
-    borderTopColor: 'rgba(255, 255, 255, 0.82)',
-    backgroundImage: `linear-gradient(to bottom, rgba(255, 255, 255, 0.64) 0%, rgba(${highlight}, 0.77) 12%, rgba(${highlight}, 0.24) 22%, rgba(${highlight}, 0) 33%, rgba(${highlight}, 0) 84%, rgba(${highlight}, 0.64) 100%)`,
-    boxShadow: '0px 1px 5px rgba(24, 28, 39, 0.06), inset 0px 1px 2px rgba(255, 255, 255, 0.70)',
+    backgroundColor: `${glassTint}b0`,
+    borderColor: `rgba(${highlight}, 0.58)`,
+    borderTopColor: 'rgba(255, 255, 255, 0.86)',
+    borderBottomColor: `rgba(${highlight}, 0.78)`,
+    backgroundImage: `linear-gradient(to bottom, rgba(255, 255, 255, 0.66) 0%, rgba(${highlight}, 0.43) 8%, rgba(${highlight}, 0.12) 19%, transparent 30%, transparent 72%, rgba(${rgb}, 0.22) 89%, rgba(${highlight}, 0.52) 100%)`,
+    boxShadow: `0px 2px 5px rgba(${rgb}, 0.23), inset 0px 1px 1px rgba(255, 255, 255, 0.78), inset 0px -1px 2px rgba(${highlight}, 0.70), inset 0px 0px 4px rgba(${highlight}, 0.40)`,
   }
   return {
     color,
@@ -93,17 +94,17 @@ function createAppAccent(rgb: string, highlight: string, color: string) {
       button,
       selectedFilter: {
         ...button,
-        backgroundColor: `rgba(${rgb}, 0.85)`,
+        backgroundColor: `${glassTint}ad`,
       },
     }),
   }
 }
 
-const grayAccent = createAppAccent('101, 115, 143', '184, 203, 230', '#3a4251')
+const grayAccent = createAppAccent('101, 115, 143', '184, 203, 230', '#3a4251', '#536077')
 const iconAccents: Record<AlternateAppIcon, ReturnType<typeof createAppAccent>> = {
-  Blue: createAppAccent('43, 115, 216', '94, 189, 255', '#2a476f'),
-  Lavender: createAppAccent('134, 91, 215', '193, 158, 255', '#523975'),
-  Pink: createAppAccent('196, 73, 143', '255, 154, 211', '#743653'),
+  Blue: createAppAccent('43, 115, 216', '94, 189, 255', '#2a476f', '#2465b7'),
+  Lavender: createAppAccent('134, 91, 215', '193, 158, 255', '#523975', '#764caf'),
+  Pink: createAppAccent('196, 73, 143', '255, 154, 211', '#743653', '#af4479'),
 }
 
 export function useAppAccent() {
