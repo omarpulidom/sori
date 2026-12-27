@@ -65,7 +65,7 @@
         {
           "backgroundColor": "#f5f5f5",
           "image": "./src/assets/appIcons/adaptive-icon-gray.png",
-          "imageWidth": 150,
+          "imageWidth": 250,
           "resizeMode": "contain"
         }
       ]
