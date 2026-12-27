@@ -1259,6 +1259,7 @@ test('playback retries recover at the last position and stop after a bounded num
     },
     verifyProgressiveTransport: async () => true,
     resetProgressiveTransport: async () => {},
+    selectProgressiveResumeTrack: async () => {},
     openProgressiveSabrAudio: async (id, position) => {
       resolutions.push({
         id,

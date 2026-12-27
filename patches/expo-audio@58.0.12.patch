@@ -1299,7 +1299,7 @@ index 38e158f..08491dc 100644
      ref.currentItem?.cancelPendingSeeks()
      owningRegistry?.remove(self)
      cancellables.removeAll()
-@@ -433,3 +475,1078 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -433,3 +475,1080 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
      ref.removeAllItems()
    }
  }
@@ -1585,6 +1585,7 @@ index 38e158f..08491dc 100644
 +        detachItems()
 +        descriptors.removeAll()
 +        occurrenceId = nil
++        SoriAudioRegistry.shared.selectResumeTrack(nil)
 +        intent = false
 +        state = "idle"
 +      }
@@ -1703,6 +1704,7 @@ index 38e158f..08491dc 100644
 +      descriptors.removeValue(forKey: previousId)
 +    }
 +    occurrenceId = id
++    SoriAudioRegistry.shared.selectResumeTrack(entries.first(where: { $0.id == id })?.trackId)
 +    generation += 1
 +    request += 1
 +    retryCount = 0

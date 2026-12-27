@@ -3,6 +3,7 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { storageMMKV } from '@/lib/mmkv/stores'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { hasInitialHlsBuffer } from './hlsBuffer'
 import { normalizeSabrMp4Duration } from './mp4'
@@ -130,6 +131,195 @@ type TrackCache = {
 type SegmentMetadata = Omit<Segment, 'file'>
 
 const caches = new Map<string, TrackCache>()
+const resumeDirectory = new Directory(Paths.document, 'sori-playback-resume')
+const resumeKey = 'sori-playback-resume'
+type ResumeFile = {
+  name: string
+  size: number
+}
+type ResumeCheckpoint = Pick<
+  TrackCache,
+  'providerId' | 'formatKey' | 'durationMs' | 'targetDuration' | 'endSegmentNum'
+> & {
+  trackId: string
+  complete?: ResumeFile
+  init?: ResumeFile
+  segments: (SegmentMetadata & {
+    file: ResumeFile
+  })[]
+}
+
+let resumeTrackId: string | undefined
+let resumeSelected = false
+let checkpointOperation = Promise.resolve()
+let pendingCheckpoint: TrackCache | undefined
+
+function runCheckpoint(action: () => Promise<void>) {
+  checkpointOperation = checkpointOperation.then(action).catch(() => {
+    diagnostic('audio_cache', 'resume_checkpoint_failed', {}, 'warn')
+  })
+  return checkpointOperation
+}
+
+function discardCheckpoint() {
+  storageMMKV.remove(resumeKey)
+  if (resumeDirectory.exists) resumeDirectory.delete()
+}
+
+async function restoreCheckpoint(trackId: string) {
+  const raw = storageMMKV.getString(resumeKey)
+  if (!raw) {
+    discardCheckpoint()
+    return
+  }
+  const checkpoint = JSON.parse(raw) as ResumeCheckpoint
+  if (checkpoint.trackId !== trackId) {
+    discardCheckpoint()
+    return
+  }
+  const trackDirectory = new Directory(directory, nextName('segments'))
+  trackDirectory.create({
+    intermediates: true,
+  })
+  async function restore(saved: ResumeFile, location: Directory) {
+    if (
+      !/^(?:(?:segments-[\d-]+-)?init\.mp4|audio-[\d-]+\.m4a|segment-[\d-]+\.m4s)$/.test(saved.name)
+    )
+      throw new Error('Invalid resume file name')
+    const source = new File(resumeDirectory, saved.name)
+    if (!source.exists || !saved.size || source.size !== saved.size)
+      throw new Error('Incomplete resume file')
+    const file = new File(location, saved.name.endsWith('init.mp4') ? 'init.mp4' : saved.name)
+    await source.copy(file)
+    return file
+  }
+
+  try {
+    const cache: TrackCache = {
+      providerId: checkpoint.providerId,
+      durationMs: checkpoint.durationMs,
+      formatKey: checkpoint.formatKey,
+      targetDuration: checkpoint.targetDuration,
+      endSegmentNum: checkpoint.endSegmentNum,
+      directory: trackDirectory,
+      segments: new Map(),
+      users: 0,
+    }
+    if (checkpoint.complete) {
+      cache.completeFile = await restore(checkpoint.complete, directory)
+    } else if (checkpoint.init) {
+      cache.init = await restore(checkpoint.init, trackDirectory)
+      for (const { file, ...segment } of checkpoint.segments) {
+        cache.segments.set(segment.number, {
+          ...segment,
+          file: await restore(file, trackDirectory),
+        })
+      }
+    }
+    if (resumeTrackId === trackId && !caches.has(trackId)) {
+      caches.set(trackId, cache)
+      diagnostic('audio_cache', 'resume_checkpoint_restored', {
+        complete: !!cache.completeFile,
+        segmentCount: cache.segments.size,
+      })
+    } else {
+      trackDirectory.delete()
+    }
+  } catch (error) {
+    trackDirectory.delete()
+    discardCheckpoint()
+    throw error
+  }
+}
+
+export function selectProgressiveResumeTrack(trackId?: string) {
+  if (nativeAudioRegistry || (resumeSelected && resumeTrackId === trackId))
+    return checkpointOperation
+  const firstSelection = !resumeSelected
+  resumeSelected = true
+  resumeTrackId = trackId
+  return runCheckpoint(async () => {
+    if (firstSelection && trackId) await restoreCheckpoint(trackId)
+    else {
+      discardCheckpoint()
+      const cache = trackId && caches.get(trackId)
+      if (cache) await saveCheckpoint(trackId, cache)
+    }
+  })
+}
+
+function scheduleCheckpoint(trackId: string, cache: TrackCache) {
+  if (pendingCheckpoint === cache) return
+  pendingCheckpoint = cache
+  void runCheckpoint(async () => {
+    if (pendingCheckpoint === cache) pendingCheckpoint = undefined
+    await saveCheckpoint(trackId, cache)
+  })
+}
+
+async function saveCheckpoint(trackId: string, cache: TrackCache) {
+  if (resumeTrackId !== trackId || caches.get(trackId) !== cache) return
+  const complete = cache.completeFile
+  if (!complete && (!cache.init || !cache.segments.size)) return
+  resumeDirectory.create({
+    idempotent: true,
+    intermediates: true,
+  })
+  async function save(source: File): Promise<ResumeFile> {
+    const size = source.size
+    if (!size) throw new Error('Incomplete resume file')
+    // Initialization can change if the same recording switches formats.
+    const name = source === cache.init ? `${cache.directory.name}-init.mp4` : source.name
+    const destination = new File(resumeDirectory, name)
+    if (destination.size !== size || !destination.exists) {
+      if (destination.exists) destination.delete()
+      await source.copy(destination)
+    }
+    return {
+      name,
+      size,
+    }
+  }
+
+  const { providerId, formatKey, durationMs, targetDuration, endSegmentNum } = cache
+  const checkpoint: ResumeCheckpoint = {
+    trackId,
+    providerId,
+    formatKey,
+    durationMs,
+    targetDuration,
+    endSegmentNum,
+    segments: [],
+  }
+  if (complete) checkpoint.complete = await save(complete)
+  else if (cache.init) {
+    checkpoint.init = await save(cache.init)
+    for (const { file, ...segment } of Array.from(cache.segments.values())) {
+      checkpoint.segments.push({
+        ...segment,
+        file: await save(file),
+      })
+    }
+  }
+  if (resumeTrackId !== trackId || caches.get(trackId) !== cache) return
+  storageMMKV.set(resumeKey, JSON.stringify(checkpoint))
+  if (checkpoint.complete) {
+    diagnostic('audio_cache', 'resume_file_saved', {
+      trackId,
+      providerId,
+      durationMs,
+      bytes: checkpoint.complete.size,
+    })
+  }
+  const retained = new Set([
+    checkpoint.complete?.name,
+    checkpoint.init?.name,
+    ...checkpoint.segments.map(({ file }) => file.name),
+  ])
+  for (const file of resumeDirectory.list()) {
+    if (!retained.has(file.name)) file.delete()
+  }
+}
 
 export type ProgressiveSource = {
   readonly sessionId?: string
@@ -195,6 +385,7 @@ export function invalidateCompleteProgressiveAudio(trackId: string, file: File) 
   if (nativeAudioRegistry) return invalidateRegisteredAudioFile(trackId, file)
   const cache = caches.get(trackId)
   if (cache?.completeFile?.uri === file.uri) {
+    if (resumeTrackId === trackId) void runCheckpoint(async () => discardCheckpoint())
     cache.completeFile = undefined
     caches.delete(trackId)
   }
@@ -212,7 +403,7 @@ function releaseSegments(cache: TrackCache) {
   }
 }
 
-async function assembleCompleteFile(cache: TrackCache) {
+async function assembleCompleteFile(trackId: string, cache: TrackCache) {
   if (cache.completeFile?.exists) return cache.completeFile
   if (cache.assembling) return cache.assembling
   const range = contiguousRange(cache, 0)
@@ -241,6 +432,7 @@ async function assembleCompleteFile(cache: TrackCache) {
     }
   })().finally(() => {
     cache.assembling = undefined
+    if (cache.completeFile && resumeTrackId === trackId) scheduleCheckpoint(trackId, cache)
     releaseSegments(cache)
   })
   return cache.assembling
@@ -478,7 +670,7 @@ export async function openProgressiveSabrAudio(
     try {
       if (cache?.init?.exists && range.length && reachesEnd(cache, range)) {
         await publish(true)
-        resolveCompleted(await assembleCompleteFile(cache))
+        resolveCompleted(await assembleCompleteFile(trackId, cache))
         return
       }
       if (cache?.init?.exists && range.length) await publish(false)
@@ -619,6 +811,7 @@ export async function openProgressiveSabrAudio(
               if (file.exists) file.delete()
               throw error
             }
+            if (resumeTrackId === trackId) scheduleCheckpoint(trackId, trackCache)
           }
           diagnostic('sabr', 'segment_received', {
             transferId,
@@ -646,7 +839,7 @@ export async function openProgressiveSabrAudio(
       if (stream.isAborted || stream.isErrored || !reachesEnd(trackCache, range))
         throw new Error('Transferencia de audio incompleta')
       await publish(true)
-      const file = await assembleCompleteFile(trackCache)
+      const file = await assembleCompleteFile(trackId, trackCache)
       diagnostic('sabr', 'transfer_completed', {
         transferId,
         trackId,

@@ -142,7 +142,9 @@ public final class SoriStreamingModule: Module {
     }
 
     Function("configureAudioRegistry") { (directory: String) in
-      try self.registry.configure(root: self.cacheRoot(directory))
+      let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      try self.registry.configure(root: self.cacheRoot(directory),
+        resumeDirectory: support?.appendingPathComponent("sori-playback-resume", isDirectory: true))
     }
 
     Function("lookupAudioFile") { (trackId: String) -> String? in

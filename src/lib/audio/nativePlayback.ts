@@ -986,8 +986,17 @@ export function startNativePlayback(options: Options) {
       const track = trackFor(next.occurrenceId)
       if (!track) return
       const source = acquireDownloadedAudio(track) ?? options.cached(track.id)
-      if (source) await supply(createLease(next.occurrenceId, track, source), true, next.request)
-      else if (
+      if (source) {
+        diagnostic('audio_cache', 'playback_file_hit', {
+          trackId: track.id,
+          occurrenceId: next.occurrenceId,
+          positionMs: next.positionMs,
+          durationMs: source.durationMs,
+          providerId: source.providerId,
+          local: 'local' in source,
+        })
+        await supply(createLease(next.occurrenceId, track, source), true, next.request)
+      } else if (
         deferredSource?.occurrenceId !== next.occurrenceId ||
         deferredSource.request !== next.request ||
         AppState.currentState === 'active' ||

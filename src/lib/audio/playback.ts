@@ -24,6 +24,7 @@ import {
   openProgressiveSabrAudio,
   type ProgressiveSource,
   resetProgressiveTransport,
+  selectProgressiveResumeTrack,
   supportsProgressiveAudio,
   verifyProgressiveTransport,
 } from './progressiveSabr'
@@ -1023,6 +1024,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         shouldPlayInBackground: true,
         interruptionMode: 'doNotMix',
       })
+      await selectProgressiveResumeTrack(providerTrackId(track))
       if (!current(session)) return
       let source: Source | undefined =
         acquireDownloadedAudio(track) ?? getCachedPlaybackAudio(track.id)
@@ -1158,6 +1160,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       if (upcoming?.trackId !== state.queue[state.trackIndex]?.id) cancelUpcoming()
     }
     const track = state.queue[state.trackIndex]
+    void selectProgressiveResumeTrack(track ? providerTrackId(track) : undefined)
     if (retryTimer !== undefined || !track || (!state.playRequested && !active && !switching))
       return
     if (!active) {

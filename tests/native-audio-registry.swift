@@ -159,10 +159,14 @@ private func runRegistryRegression(root: URL) throws {
   try expect(registry.readRegisteredPath(firstPath).bytes != nil &&
     registry.readRegisteredPath("\(id)/segment-0.m4s").bytes != nil, "file removed while native engine still held HLS")
   try expect(registry.coverage(uri: filled.uri!)?.fileUri == complete.fileUri, "native engine cannot see verified promotion file")
+  try expect(registry.retain(uri: complete.fileUri, token: "native-file"), "promotion could not retain its replacement")
+  try expect(registry.readRegisteredPath("\(id)/segment-0.m4s").bytes != nil,
+    "late HLS requests must remain readable while the replacement is retained")
   registry.release(token: "native-hls")
   try expect(registry.readRegisteredPath(firstPath).bytes == nil &&
     registry.readRegisteredPath("\(id)/segment-0.m4s").bytes == nil, "unused HLS files remained after detach")
   try expect(registry.lookup(trackId: "alias-a")?.fileUri == complete.fileUri, "complete source was lost with HLS cleanup")
+  registry.release(token: "native-file")
   try expect(registry.retain(uri: complete.fileUri, token: "download-copy"), "download cannot retain shared complete file")
   registry.invalidate(trackId: "alias-a", uri: complete.fileUri)
   let completeURL = URL(string: complete.fileUri)!
@@ -172,6 +176,69 @@ private func runRegistryRegression(root: URL) throws {
   try expect(!FileManager.default.fileExists(atPath: completeURL.path), "invalid source leaked after final reference released")
 }
 
+private func runResumeRegression(root: URL, checkpoint: URL) throws {
+  let format = SoriAudioFormat(providerId: "audio-variant", itag: 140, version: "1")
+  let registry = SoriAudioRegistry()
+  try registry.configure(root: root, resumeDirectory: checkpoint)
+  registry.selectResumeTrack("youtube-music:alias")
+  let session = try registry.open(trackId: "alias", positionMs: 0, address: nil, generation: 0, publish: false)
+  _ = try registry.bind(sessionId: session.sessionId, format: format, durationMs: 40000, targetDuration: 10)
+  let raw = initialization(normalized: false)
+  _ = try registry.commitInitialization(sessionId: session.sessionId,
+    uri: stage(registry, session.sessionId, raw), bytes: Int64(raw.count))
+  for number in 0...1 { _ = try commit(registry, session.sessionId, number) }
+  registry.closeTransfer(sessionId: session.sessionId)
+
+  let restarted = SoriAudioRegistry()
+  try restarted.configure(root: root, resumeDirectory: checkpoint)
+  restarted.selectResumeTrack("alias")
+  let resumed = try restarted.open(trackId: "alias", positionMs: 3000, address: "http://127.0.0.1:12345",
+    generation: 1, publish: true)
+  try expect(resumed.uri != nil && resumed.bufferedUntilMs == 20000 && resumed.resumeAtMs == 19999,
+    "a restart should serve verified fragments from the saved position")
+  let later = try restarted.open(trackId: "alias", positionMs: 25000, address: "http://127.0.0.1:12345",
+    generation: 1, publish: true)
+  try expect(later.uri == nil, "cached fragments cannot serve a position outside their range")
+  restarted.closeConsumer(sessionId: later.sessionId)
+  restarted.closeTransfer(sessionId: later.sessionId)
+  for number in 2...3 { _ = try commit(restarted, resumed.sessionId, number) }
+  guard let assembly = try restarted.prepareAssembly(sessionId: resumed.sessionId),
+        let complete = try restarted.confirmAssembly(assembly, actualDurationMs: 40000) else {
+    throw RegressionError.assertion("restored fragments could not assemble into a complete track")
+  }
+  let verified = try Data(contentsOf: URL(string: complete.fileUri)!)
+  restarted.closeConsumer(sessionId: resumed.sessionId)
+  restarted.closeTransfer(sessionId: resumed.sessionId)
+
+  let cold = SoriAudioRegistry()
+  try cold.configure(root: root, resumeDirectory: checkpoint)
+  cold.selectResumeTrack("alias")
+  guard let restored = cold.lookup(trackId: "alias") else {
+    throw RegressionError.assertion("verified M4A did not survive another restart")
+  }
+  try expect(try Data(contentsOf: URL(string: restored.fileUri)!) == verified, "restored M4A bytes changed")
+  cold.selectResumeTrack("other-song")
+  try expect(cold.lookup(trackId: "alias") != nil, "previous track no longer available in the session")
+  try expect(!FileManager.default.fileExists(atPath: checkpoint.path), "previous track kept its persistent cache")
+  let nextProcess = SoriAudioRegistry()
+  try nextProcess.configure(root: root, resumeDirectory: checkpoint)
+  nextProcess.selectResumeTrack("alias")
+  try expect(nextProcess.lookup(trackId: "alias") == nil, "previous track survived the process restart")
+
+  let reportFile = root.deletingLastPathComponent().appendingPathComponent("resume-report.json")
+  try SoriDiagnostics.shared.export(to: reportFile)
+  let report = try JSONSerialization.jsonObject(with: Data(contentsOf: reportFile)) as? [String: Any]
+  let events = report?["events"] as? [[String: Any]] ?? []
+  let saved = events.filter { $0["event"] as? String == "resume_file_saved" }
+  let fields = saved.first?["fields"] as? [String: Any]
+  try expect(saved.count == 1 && fields?["trackId"] as? String == "alias" &&
+    fields?["bytes"] as? Int == verified.count, "the journal did not confirm the completed persistent M4A")
+  let restores = events.filter { $0["event"] as? String == "resume_checkpoint_restored" }
+  try expect(restores.count == 2 &&
+    (restores.last?["fields"] as? [String: Any])?["complete"] as? Bool == true,
+    "the journal did not distinguish restored fragments from a restored M4A")
+}
+
 @main
 struct NativeAudioRegistryRegression {
   static func main() throws {
@@ -179,7 +246,11 @@ struct NativeAudioRegistryRegression {
     try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: temporary) }
     try runRegistryRegression(root: temporary.appendingPathComponent("sori-playback", isDirectory: true))
-    let result = "Native registry: atomic commits, MP4 byte equivalence, disjoint ranges, manifest generations, assembly and reference ownership verified"
+    try SoriDiagnostics.shared.configure(directory: temporary.appendingPathComponent("journal", isDirectory: true),
+      sessionId: "resume-regression", enabled: true)
+    try runResumeRegression(root: temporary.appendingPathComponent("sori-playback", isDirectory: true),
+      checkpoint: temporary.appendingPathComponent("resume", isDirectory: true))
+    let result = "Native registry: restart checkpoints and atomic commits, MP4 byte equivalence, disjoint ranges, manifest generations, assembly and reference ownership verified"
     if CommandLine.arguments.count > 1 {
       try Data(result.utf8).write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
     }
