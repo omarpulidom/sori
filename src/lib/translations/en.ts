@@ -377,8 +377,8 @@ export const english = {
   'Actualiza Sori para utilizar los diagnósticos nativos.':
     'Update Sori to use native diagnostics.',
   'Registro de diagnóstico': 'Diagnostic logging',
-  'Se conserva en este dispositivo hasta siete días o 12 MB.':
-    'Stored on this device for up to seven days or 12 MB.',
+  'Sori guarda hasta siete días o 12 MB de registros y los elimina al actualizar la app.':
+    'Sori stores up to seven days or 12 MB of logs and clears them when the app updates.',
   'ID de instalación · {installationId}': 'Installation ID · {installationId}',
   Eventos: 'Events',
   Incidencias: 'Incidents',
@@ -390,8 +390,8 @@ export const english = {
   'Compartir diagnóstico de Sori': 'Share Sori diagnostics',
   'El informe puede incluir títulos de canciones, términos de búsqueda y el contexto técnico de las incidencias.':
     'The report can include song titles, search terms and technical details about incidents.',
-  'El diario completo, las incidencias y los resúmenes se envían automáticamente cuando Sori está abierta y el registro está activo. Se conservan hasta 14 días.':
-    'The full journal, incidents and summaries are sent automatically while Sori is open and logging is enabled. They are kept for up to 14 days.',
+  'El diario completo, las incidencias y los resúmenes se envían automáticamente cuando Sori está abierta. Se conservan hasta 14 días.':
+    'The full journal, incidents and summaries are sent automatically while Sori is open. They are kept for up to 14 days.',
   'Se guarda en este dispositivo hasta que decidas compartirlo.':
     'It stays on this device until you share it.',
   'Incidencias recientes': 'Recent incidents',

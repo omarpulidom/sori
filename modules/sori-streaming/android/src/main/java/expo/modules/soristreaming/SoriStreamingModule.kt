@@ -4,6 +4,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.PowerManager
@@ -97,20 +98,42 @@ class SoriStreamingModule : Module() {
     }
   }
 
+  private fun installedPackage() = runCatching {
+    appContext.reactContext?.let { it.packageManager.getPackageInfo(it.packageName, 0) }
+  }.getOrNull()
+
+  private fun PackageInfo.buildCode() =
+    if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
+
   override fun definition() = ModuleDefinition {
     Name("SoriStreaming")
 
+    Function("diagnosticsBuildVersion") { installedPackage()?.buildCode()?.toString() }
+
     AsyncFunction("configureDiagnostics") { directory: String, sessionId: String, enabled: Boolean ->
       val context = appContext.reactContext
-      val journalDirectory = context?.noBackupFilesDir?.let { File(it, "sori-diagnostics") } ?: File(URI(directory))
+      val version = installedPackage()
+      val requested = File(URI(directory))
+      val journalRoot = context?.noBackupFilesDir?.let { File(it, "sori-diagnostics") }
+      val versionDirectory = requested.name.takeIf { it.startsWith("version-") }
+        ?: "version-${version?.buildCode() ?: "unknown"}"
+      val journalDirectory = journalRoot?.let { File(it, versionDirectory) } ?: requested
       diagnostics.configure(journalDirectory, sessionId, enabled)
+      runCatching {
+        journalRoot?.listFiles()?.forEach { entry ->
+          if (entry.isDirectory && entry.name.startsWith("version-") && entry != journalDirectory) {
+            entry.deleteRecursively()
+          } else if (entry.isFile && entry.name.startsWith("journal-") && entry.extension == "jsonl") {
+            entry.delete()
+          }
+        }
+      }
       val power = context?.getSystemService(Context.POWER_SERVICE) as? PowerManager
-      val version = runCatching { context?.let { it.packageManager.getPackageInfo(it.packageName, 0) } }.getOrNull()
       diagnostics.record("system", "device_context", fields = mapOf(
         "model" to Build.MODEL, "manufacturer" to Build.MANUFACTURER,
         "osVersion" to Build.VERSION.RELEASE, "sdkVersion" to Build.VERSION.SDK_INT,
         "lowPowerMode" to power?.isPowerSaveMode, "appVersion" to version?.versionName,
-        "buildVersion" to version?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong() }
+        "buildVersion" to version?.buildCode()
       ))
       synchronized(this@SoriStreamingModule) {
         stopSystemMonitors()

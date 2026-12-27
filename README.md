@@ -91,8 +91,10 @@ con conexión. Cuando
 un comando queda bloqueado por una interrupción, adjunta también su inicio y la
 notificación de iOS disponibles en el diario, aunque sean anteriores a la ventana.
 El diario que respalda el reintento conserva
-hasta siete días o 12 MiB, lo que ocurra primero. Desactivar el registro cancela
-el envío. **Eliminar registros** borra el diario de esa instalación. Las copias
+hasta siete días o 12 MiB, lo que ocurra primero. El registro está siempre activo.
+Al abrir Sori con una nueva versión o compilación, se borran el diario local y las
+exportaciones en caché de las versiones anteriores. **Eliminar registros** borra
+el diario de esa instalación. Las copias
 recibidas en Supabase siguen el borrado diario de registros de más de 14 días,
 programado a las 04:25 UTC.
 

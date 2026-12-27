@@ -1,28 +1,17 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Pressable,
-  ScrollView,
-  Switch,
-  Text,
-  View,
-} from 'react-native'
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
-import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
+import { GlossyStyles } from '@/components/glossyStyles'
 import { appVersion } from '@/lib/appVersion'
 import {
   clearDiagnostics,
   diagnostic,
   diagnosticsAvailable,
-  diagnosticsEnabled,
   exportDiagnostics,
   getDiagnosticsSummary,
-  setDiagnosticsEnabled,
 } from '@/lib/diagnostics'
 import { diagnosticsSyncConfigured, getDiagnosticsInstallationId } from '@/lib/diagnostics/sync'
 import { type Message, type Translator, useLanguage, useTranslation } from '@/lib/i18n'
@@ -99,8 +88,6 @@ function Action({
 export default function ObservabilityScreen() {
   const t = useTranslation()
   const language = useLanguage()
-  const accent = useAppAccent()
-  const [enabled, setEnabled] = useState(diagnosticsEnabled)
   const [summary, setSummary] = useState<Summary>(emptySummary)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Message | ''>('')
@@ -176,30 +163,15 @@ export default function ObservabilityScreen() {
           </Text>
         )}
         <View className='gap-3 rounded-[18px] bg-surface p-4'>
-          <View className='flex-row items-center gap-4'>
-            <View className='flex-1 gap-1'>
-              <Text className='font-inter-semibold text-primary text-[16px]'>
-                {t('Registro de diagnóstico')}
-              </Text>
-              <Text className='font-inter-regular text-muted text-[12px]'>
-                {t('Se conserva en este dispositivo hasta siete días o 12 MB.')}
-              </Text>
-            </View>
-            <Switch
-              accessibilityLabel={t('Registro de diagnóstico')}
-              disabled={busy || !diagnosticsAvailable}
-              value={enabled}
-              trackColor={{
-                true: accent.color,
-                false: Colors.border,
-              }}
-              onValueChange={(value) =>
-                void run(async () => {
-                  await setDiagnosticsEnabled(value)
-                  setEnabled(value)
-                })
-              }
-            />
+          <View className='gap-1'>
+            <Text className='font-inter-semibold text-primary text-[16px]'>
+              {t('Registro de diagnóstico')}
+            </Text>
+            <Text className='font-inter-regular text-muted text-[12px]'>
+              {t(
+                'Sori guarda hasta siete días o 12 MB de registros y los elimina al actualizar la app.',
+              )}
+            </Text>
           </View>
           <Text className='font-inter-regular text-muted text-[12px]'>
             Sori {appVersion ?? '—'} · {Platform.OS === 'ios' ? 'iOS' : 'Android'}{' '}
@@ -243,7 +215,7 @@ export default function ObservabilityScreen() {
           <Action
             label={t('Marcar problema')}
             icon='flag-outline'
-            disabled={busy || !enabled || !diagnosticsAvailable}
+            disabled={busy || !diagnosticsAvailable}
             onPress={() =>
               void run(async () => {
                 const state = usePlayerStore.getState()
@@ -290,7 +262,7 @@ export default function ObservabilityScreen() {
             )}{' '}
             {diagnosticsSyncConfigured()
               ? t(
-                  'El diario completo, las incidencias y los resúmenes se envían automáticamente cuando Sori está abierta y el registro está activo. Se conservan hasta 14 días.',
+                  'El diario completo, las incidencias y los resúmenes se envían automáticamente cuando Sori está abierta. Se conservan hasta 14 días.',
                 )
               : t('Se guarda en este dispositivo hasta que decidas compartirlo.')}
           </Text>

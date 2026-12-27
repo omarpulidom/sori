@@ -15,7 +15,7 @@ import {
   SourceResolution,
   sourceContextGeneration,
 } from '@/lib/audio/sourceResolution'
-import { diagnostic, diagnosticFailure, diagnosticsEnabled } from '@/lib/diagnostics'
+import { diagnostic, diagnosticFailure, diagnosticsAvailable } from '@/lib/diagnostics'
 import {
   artistCreditNames,
   artistNameKey,
@@ -226,7 +226,7 @@ async function catalogFetch(
       },
       response.ok || (operation === 'config' && response.status === 400) ? 'info' : 'warn',
     )
-    if (operation === 'player_script' && response.ok && diagnosticsEnabled()) {
+    if (operation === 'player_script' && response.ok && diagnosticsAvailable) {
       const readText = response.text.bind(response)
       response.text = async () => {
         const readStartedAt = performance.now()
@@ -242,7 +242,7 @@ async function catalogFetch(
         return body
       }
     }
-    if ((operation === 'config' || operation === 'browse') && diagnosticsEnabled()) {
+    if ((operation === 'config' || operation === 'browse') && diagnosticsAvailable) {
       const headersAt = performance.now()
       const readBody = async <T>(read: () => Promise<T>, reader: 'json' | 'text') => {
         const readStartedAt = performance.now()

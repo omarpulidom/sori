@@ -2,7 +2,6 @@ import { requireOptionalNativeModule } from 'expo'
 import { Directory, File, Paths } from 'expo-file-system'
 import { AppState, Platform } from 'react-native'
 import { appVersion, buildVersion } from '@/lib/appVersion'
-import { storageMMKV } from '@/lib/mmkv/stores'
 import {
   type DiagnosticEvent,
   type DiagnosticFields,
@@ -21,6 +20,7 @@ type Summary = {
 }
 
 type NativeDiagnostics = {
+  diagnosticsBuildVersion?: () => string | null
   configureDiagnostics: (directory: string, sessionId: string, enabled: boolean) => Promise<void>
   recordDiagnostics: (component: string, event: string, level: string, json: string) => void
   diagnosticsSummary: () => Promise<
@@ -34,11 +34,13 @@ type NativeDiagnostics = {
 
 const native = requireOptionalNativeModule<NativeDiagnostics>('SoriStreaming')
 export const diagnosticsAvailable = typeof native?.configureDiagnostics === 'function'
-const directory = new Directory(Paths.document, 'sori-diagnostics')
-const exportDirectory = new Directory(Paths.cache, 'sori-diagnostics-export')
+const installedBuild = native?.diagnosticsBuildVersion?.() ?? buildVersion
+const versionDirectory = `version-${encodeURIComponent(appVersion ?? 'unknown')}+${encodeURIComponent(installedBuild ?? 'unknown')}`
+const journalRoot = new Directory(Paths.document, 'sori-diagnostics')
+const exportRoot = new Directory(Paths.cache, 'sori-diagnostics-export')
+const directory = new Directory(journalRoot, versionDirectory)
+const exportDirectory = new Directory(exportRoot, versionDirectory)
 const sessionId = `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
-const preference = 'diagnostics-enabled'
-let enabled = storageMMKV.getBoolean(preference) ?? true
 let initialized = false
 let clearsInProgress = 0
 const captureListeners = new Set<() => void>()
@@ -50,12 +52,8 @@ const pending: {
   json: string
 }[] = []
 
-export function diagnosticsEnabled() {
-  return enabled
-}
-
 export function diagnosticsCanUpload() {
-  return diagnosticsAvailable && enabled && clearsInProgress === 0
+  return diagnosticsAvailable && clearsInProgress === 0
 }
 
 export function subscribeToDiagnosticsCapture(listener: () => void) {
@@ -98,7 +96,7 @@ export function diagnostic(
   fields: DiagnosticFields = {},
   level: DiagnosticLevel = 'info',
 ) {
-  if (!enabled || !diagnosticsAvailable) return
+  if (!diagnosticsAvailable) return
   const json = JSON.stringify(sanitizeDiagnosticFields(fields))
   if (initialized) write(component, event, level, json)
   else if (pending.length < 128)
@@ -128,33 +126,47 @@ export function diagnosticFailure(
   )
 }
 
-function configure() {
-  if (!native || !diagnosticsAvailable) return Promise.resolve()
-  const requested = enabled
-  initialized = false
-  const operation = (configuration ?? Promise.resolve())
-    .catch(() => undefined)
-    .then(async () => {
-      await native.configureDiagnostics(directory.uri, sessionId, requested)
-      initialized = true
-      const events = pending.splice(0)
-      if (requested && enabled)
-        for (const entry of events) write(entry.component, entry.event, entry.level, entry.json)
-    })
-  const result = operation.catch((error) => {
-    if (configuration === result) {
-      configuration = undefined
-      initialized = false
+function removeOldDiagnostics(root: Directory, active: Directory, legacyFile: RegExp) {
+  try {
+    if (!root.exists) return
+    for (const entry of root.list()) {
+      const obsolete =
+        entry instanceof Directory
+          ? entry.name.startsWith('version-') && entry.name !== active.name
+          : legacyFile.test(entry.name)
+      if (obsolete) {
+        try {
+          entry.delete()
+        } catch {
+          // A cleanup failure must never interrupt capture in the new directory.
+        }
+      }
     }
-    throw error
-  })
-  configuration = result
-  return result
+  } catch {
+    // Retry cleanup the next time diagnostics initialize.
+  }
 }
 
 export function initializeDiagnostics() {
+  if (!native || !diagnosticsAvailable) return Promise.resolve()
   if (configuration) return configuration
-  const result = configure()
+  configuration = native
+    .configureDiagnostics(directory.uri, sessionId, true)
+    .then(() => {
+      removeOldDiagnostics(journalRoot, directory, /^journal-.*\.jsonl$/)
+      removeOldDiagnostics(
+        exportRoot,
+        exportDirectory,
+        /^(sori-diagnostics-.*\.json|sori-sync-snapshot\.tmp)$/,
+      )
+      initialized = true
+      for (const entry of pending.splice(0))
+        write(entry.component, entry.event, entry.level, entry.json)
+    })
+    .catch((error) => {
+      configuration = undefined
+      throw error
+    })
   diagnostic('app', 'session_start', {
     platform: Platform.OS,
     osVersion: String(Platform.Version),
@@ -165,7 +177,7 @@ export function initializeDiagnostics() {
           ? String(Platform.constants.interfaceIdiom)
           : undefined,
     appVersion,
-    buildVersion,
+    buildVersion: installedBuild,
     appState: AppState.currentState,
     freeDiskBytes: (() => {
       try {
@@ -176,27 +188,7 @@ export function initializeDiagnostics() {
     })(),
     development: __DEV__,
   })
-  return result
-}
-
-export async function setDiagnosticsEnabled(value: boolean) {
-  const previous = enabled
-  enabled = value
-  if (!value) pending.length = 0
-  notifyCaptureChanged()
-  try {
-    await configure()
-    storageMMKV.set(preference, value)
-  } catch (error) {
-    enabled = previous
-    notifyCaptureChanged()
-    await configure().catch(() => undefined)
-    throw error
-  }
-  if (value)
-    diagnostic('app', 'capture_enabled', {
-      appState: AppState.currentState,
-    })
+  return configuration
 }
 
 export async function getDiagnosticsSummary(): Promise<Summary> {
