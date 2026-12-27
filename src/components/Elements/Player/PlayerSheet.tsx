@@ -261,6 +261,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
       </BottomSheetModal>
       <TrackOptionsMenu
         track={menuTrack}
+        showFavorite={false}
         onClose={() => setMenuTrack(undefined)}
         onNavigate={navigateToCollection}
       />

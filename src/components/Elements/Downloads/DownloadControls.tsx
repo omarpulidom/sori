@@ -357,7 +357,11 @@ export function DownloadList({
           )
         }
       />
-      <TrackOptionsMenu track={menuTrack} onClose={() => setMenuTrack(undefined)} />
+      <TrackOptionsMenu
+        track={menuTrack}
+        showFavorite={false}
+        onClose={() => setMenuTrack(undefined)}
+      />
     </>
   )
 }
