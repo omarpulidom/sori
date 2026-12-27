@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   queryOptions,
   type UseQueryResult,
   useInfiniteQuery,
@@ -14,7 +15,7 @@ import type {
   CatalogPage,
   CatalogSearchKind,
 } from './Catalog.Schemas'
-import { CatalogService } from './Catalog.Service'
+import { CatalogService, catalogDetailKey } from './Catalog.Service'
 import { hasAudioVersion, isMusicVideo, isSearchVideoCandidate } from './Catalog.VideoFallback'
 
 function nextCursor(
@@ -45,14 +46,7 @@ export class CatalogHooks {
         kind,
         query,
       ] as const,
-    detail: (item: CatalogItem | null) =>
-      [
-        'catalog',
-        'youtube-music',
-        'detail-v8',
-        item?.kind,
-        item?.id,
-      ] as const,
+    detail: catalogDetailKey,
   }
 
   static useSearch(query: string, kind: CatalogKind) {
@@ -292,7 +286,7 @@ export class CatalogHooks {
     })
   }
 
-  static useNewReleases(audience: MusicReleaseAudience) {
+  static useNewReleases(audience: MusicReleaseAudience, enabled: boolean) {
     return useQuery({
       queryKey: [
         'catalog',
@@ -302,11 +296,10 @@ export class CatalogHooks {
         audience,
       ],
       queryFn: ({ signal }) => CatalogService.newReleases(audience, signal),
-      enabled: !!(
-        audience.artistIds.length ||
-        audience.artistNames.length ||
-        audience.albumIds.length
-      ),
+      placeholderData: keepPreviousData,
+      enabled:
+        enabled &&
+        !!(audience.artistIds.length || audience.artistNames.length || audience.albumIds.length),
     })
   }
 

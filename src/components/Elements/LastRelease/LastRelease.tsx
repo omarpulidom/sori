@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useMemo } from 'react'
+import { useIsFocused } from 'expo-router'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
@@ -325,15 +326,30 @@ export function LastRelease() {
   const t = useTranslation()
 
   const audience = useReleaseAudience()
-  const releases = CatalogHooks.useNewReleases(audience)
+  const focused = useIsFocused()
+  const [settledAudience, setSettledAudience] = useState(audience)
+  useEffect(() => {
+    if (!focused || audience === settledAudience) return
+    const timer = setTimeout(() => setSettledAudience(audience), 800)
+    return () => clearTimeout(timer)
+  }, [
+    audience,
+    settledAudience,
+    focused,
+  ])
+  const hasAudience = !!(
+    audience.artistIds.length ||
+    audience.artistNames.length ||
+    audience.albumIds.length
+  )
+  const releases = CatalogHooks.useNewReleases(settledAudience, focused && hasAudience)
   const { railRef, refresh } = useHomeAlbumVisibility('releases')
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const cardWidth = Math.round(Math.min(370, Math.max(250, width * 0.83)))
   const trailingInset = Math.max(16, width - insets.left - insets.right - cardWidth - 16)
 
-  if (!audience.artistIds.length && !audience.artistNames.length && !audience.albumIds.length)
-    return null
+  if (!hasAudience) return null
 
   return (
     <View className='mt-[24px] gap-[12px]'>
@@ -370,7 +386,7 @@ export function LastRelease() {
       ) : (
         <CatalogStatus
           message={
-            releases.isFetching
+            releases.isPending
               ? 'Cargando novedades…'
               : releases.isError
                 ? 'No se pudieron cargar las novedades'

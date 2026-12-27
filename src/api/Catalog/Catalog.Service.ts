@@ -24,6 +24,7 @@ import {
   prioritizeReleases,
   releaseMatchesAudience,
 } from '@/lib/musicReleaseAudience'
+import { queryClient } from '@/lib/qc'
 import { albumFromSong } from '@/lib/recentMusic'
 import { type Translator, translators } from '@/lib/translations/messages'
 import { albumTrackTitle, preferAlbumTrackAudio } from './Catalog.AlbumTracks'
@@ -62,6 +63,7 @@ type TrackInfo = Awaited<ReturnType<Innertube['music']['getInfo']>>
 const selectedAudioIds = new Map<string, string>()
 const selectedAudioAlbums = new Map<string, CatalogItem>()
 const confirmedAudioIds = new Map<string, string[]>()
+const RELEASE_CATALOG_STALE_TIME = 15 * 60_000
 const videoVerificationSlots = Array.from(
   {
     length: 3,
@@ -69,6 +71,16 @@ const videoVerificationSlots = Array.from(
   () => Promise.resolve(),
 )
 let nextVideoVerificationSlot = 0
+
+export function catalogDetailKey(item: CatalogItem | null) {
+  return [
+    'catalog',
+    'youtube-music',
+    'detail-v8',
+    item?.kind,
+    item?.id,
+  ] as const
+}
 
 function linkedRecordingVariants(info: TrackInfo, id: string) {
   const wrapper = info.page[1]?.contents_memo
@@ -1839,6 +1851,78 @@ export class CatalogService {
     )
   }
 
+  private static releaseDetail(kind: 'album' | 'artist', id: string) {
+    const item: CatalogItem = {
+      provider: 'youtube-music',
+      kind,
+      id,
+      title: id,
+    }
+    const cached = queryClient.getQueryState<CatalogDetail>(catalogDetailKey(item))
+    if (cached?.data && Date.now() - cached.dataUpdatedAt < RELEASE_CATALOG_STALE_TIME)
+      return cached.data
+
+    return queryClient.fetchQuery({
+      queryKey: [
+        'catalog',
+        'youtube-music',
+        'release-audience-detail',
+        kind,
+        id,
+      ],
+      queryFn: ({ signal }) => CatalogService.detail(item, signal),
+      staleTime: RELEASE_CATALOG_STALE_TIME,
+      retry: false,
+    })
+  }
+
+  private static exploreReleases(catalog: Innertube) {
+    return queryClient.fetchQuery({
+      queryKey: [
+        'catalog',
+        'youtube-music',
+        'explore-releases',
+      ],
+      staleTime: RELEASE_CATALOG_STALE_TIME,
+      retry: false,
+      queryFn: async ({ signal }) => {
+        const explore = await catalog.music.getExplore()
+        signal.throwIfAborted()
+        const shelf = explore.sections.find((section) =>
+          /álbumes y singles nuevos|new albums and singles|nuevos álbumes|novedades/i.test(
+            section.header?.title.toString() ?? '',
+          ),
+        )
+        const releases = normalizeItems(shelf?.contents ?? [], 'album')
+        const more =
+          shelf instanceof YTNodes.MusicCarouselShelf
+            ? shelf.header?.more_content?.endpoint?.payload
+            : undefined
+        const moreRef = CatalogBrowseReferenceSchema.safeParse({
+          id: more?.browseId,
+          params: more?.params,
+        })
+        if (moreRef.success) {
+          try {
+            const response = await catalog.session.actions.execute('/browse', {
+              client: 'YTMUSIC',
+              browseId: moreRef.data.id,
+              params: moreRef.data.params,
+            })
+            signal.throwIfAborted()
+            if (response.success)
+              releases.push(...browsePage(Parser.parseResponse(response.data), 'album').items)
+          } catch (error) {
+            signal.throwIfAborted()
+            if (!releases.length) throw error
+            diagnosticFailure('catalog', 'explore_releases_continuation_failed', error, {}, 'warn')
+          }
+        }
+        return releases
+      },
+    })
+  }
+
   private static async loadNewReleases(
     audience: MusicReleaseAudience,
     linkSession: (session: Innertube) => void,
@@ -1852,39 +1936,15 @@ export class CatalogService {
     const catalog = await getSession()
     linkSession(catalog)
     signal?.throwIfAborted()
-    const releases: CatalogItem[] = []
+    let releases: CatalogItem[] = []
     let exploreError: unknown
     try {
-      const explore = await catalog.music.getExplore()
-      signal?.throwIfAborted()
-      const shelf = explore.sections.find((section) =>
-        /álbumes y singles nuevos|new albums and singles|nuevos álbumes|novedades/i.test(
-          section.header?.title.toString() ?? '',
-        ),
-      )
-      releases.push(...normalizeItems(shelf?.contents ?? [], 'album'))
-      const more =
-        shelf instanceof YTNodes.MusicCarouselShelf
-          ? shelf.header?.more_content?.endpoint?.payload
-          : undefined
-      const moreRef = CatalogBrowseReferenceSchema.safeParse({
-        id: more?.browseId,
-        params: more?.params,
-      })
-      if (moreRef.success) {
-        const response = await catalog.session.actions.execute('/browse', {
-          client: 'YTMUSIC',
-          browseId: moreRef.data.id,
-          params: moreRef.data.params,
-        })
-        signal?.throwIfAborted()
-        if (response.success)
-          releases.push(...browsePage(Parser.parseResponse(response.data), 'album').items)
-      }
+      releases = await CatalogService.exploreReleases(catalog)
     } catch (error) {
       signal?.throwIfAborted()
       exploreError = error
     }
+    signal?.throwIfAborted()
     const candidates = [
       ...new Map(
         releases.map((item) => [
@@ -1899,17 +1959,7 @@ export class CatalogService {
     for (let i = 0; i < audience.albumIds.length; i += 4) {
       signal?.throwIfAborted()
       const details = await Promise.allSettled(
-        audience.albumIds.slice(i, i + 4).map((id) =>
-          CatalogService.detail(
-            {
-              provider: 'youtube-music',
-              kind: 'album',
-              id,
-              title: id,
-            },
-            signal,
-          ),
-        ),
+        audience.albumIds.slice(i, i + 4).map((id) => CatalogService.releaseDetail('album', id)),
       )
       signal?.throwIfAborted()
       for (const result of details) {
@@ -1940,17 +1990,7 @@ export class CatalogService {
     for (let i = 0; i < artistDetailIds.length; i += 4) {
       signal?.throwIfAborted()
       const details = await Promise.allSettled(
-        artistDetailIds.slice(i, i + 4).map((id) =>
-          CatalogService.detail(
-            {
-              provider: 'youtube-music',
-              kind: 'artist',
-              id,
-              title: id,
-            },
-            signal,
-          ),
-        ),
+        artistDetailIds.slice(i, i + 4).map((id) => CatalogService.releaseDetail('artist', id)),
       )
       signal?.throwIfAborted()
       for (const result of details) {
@@ -2026,10 +2066,22 @@ export class CatalogService {
       for (let i = 0; i < names.length; i += 4) {
         signal?.throwIfAborted()
         const results = await Promise.allSettled(
-          names.slice(i, i + 4).map(async (name) => {
-            const artists = await CatalogService.search(name, 'artist', signal)
-            return artists.find((artist) => artistNameKey(artist.title) === name)
-          }),
+          names.slice(i, i + 4).map((name) =>
+            queryClient.fetchQuery({
+              queryKey: [
+                'catalog',
+                'youtube-music',
+                'release-artist-by-name',
+                name,
+              ],
+              staleTime: RELEASE_CATALOG_STALE_TIME,
+              retry: false,
+              queryFn: async ({ signal }) => {
+                const artists = await CatalogService.search(name, 'artist', signal)
+                return artists.find((artist) => artistNameKey(artist.title) === name) ?? null
+              },
+            }),
+          ),
         )
         signal?.throwIfAborted()
         for (const result of results) {
@@ -2043,19 +2095,9 @@ export class CatalogService {
       for (let i = 0; i < ids.length; i += 4) {
         signal?.throwIfAborted()
         const details = await Promise.allSettled(
-          ids.slice(i, i + 4).map(
-            (id) =>
-              artistDetails.get(id) ??
-              CatalogService.detail(
-                {
-                  provider: 'youtube-music',
-                  kind: 'artist',
-                  id,
-                  title: id,
-                },
-                signal,
-              ),
-          ),
+          ids
+            .slice(i, i + 4)
+            .map((id) => artistDetails.get(id) ?? CatalogService.releaseDetail('artist', id)),
         )
         signal?.throwIfAborted()
         for (const result of details) {
