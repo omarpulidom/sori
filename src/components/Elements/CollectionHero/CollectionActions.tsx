@@ -36,7 +36,7 @@ function HeroActionButton({
   const { icon, selectedIcon, label, onPress, disabled, selected, translucent } = action
   const displayedIcon = selected && selectedIcon ? selectedIcon : icon
   const accent = useAppAccent()
-  const highlighted = translucent && selected
+  const highlighted = icon === 'play' || (translucent && selected)
   const color = highlighted ? '#fff' : grouped && disabled ? Colors.muted : Colors.primary
   const style = grouped
     ? undefined

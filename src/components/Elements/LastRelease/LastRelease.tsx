@@ -11,7 +11,7 @@ import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 import {
   catalogAlbum,
@@ -158,6 +158,7 @@ function useReleaseAudience() {
 
 function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number }) {
   const t = useTranslation()
+  const accent = useAppAccent()
 
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('releases')
   const albumQuery = CatalogHooks.useDetail(item)
@@ -299,7 +300,7 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
         </Pressable>
         <Pressable
           className='w-[42px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
-          style={GlossyStyles.translucentButton}
+          style={accent.styles.button}
           accessibilityRole='button'
           accessibilityLabel={t('Reproducir {title}', {
             title: album.title,
@@ -313,7 +314,7 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
             usePlayerStore.getState().playQueue(tracks)
           }}
         >
-          <Ionicons name='play' size={24} color={Colors.primary} />
+          <Ionicons name='play' size={24} color='#fff' />
         </Pressable>
       </View>
     </View>
