@@ -1,5 +1,10 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import {
+  defaultHomeSectionOrder,
+  type HomeSection,
+  normalizeHomeSectionOrder,
+} from '@/lib/homeSections'
 import { zustandMMKVStorage } from '@/lib/mmkv'
 import {
   DEFAULT_SORT,
@@ -13,7 +18,13 @@ export type CollectionLayout = 'wheel' | 'list'
 export type LayoutSection = 'playlists' | 'albums'
 export type LibraryLayout = 'grid' | 'list'
 
+export type PlayerLayout = 'current' | 'focused-artwork'
+
 type ViewPreferences = {
+  homeSectionOrder: HomeSection[]
+  playerLayout: PlayerLayout
+  setHomeSectionOrder: (order: HomeSection[]) => void
+  setPlayerLayout: (layout: PlayerLayout) => void
   collectionLayout: CollectionLayout
   artistSongLayout: CollectionLayout
   librarySongLayout: CollectionLayout
@@ -32,6 +43,16 @@ type ViewPreferences = {
 export const useViewPreferences = create<ViewPreferences>()(
   persist(
     (set) => ({
+      homeSectionOrder: defaultHomeSectionOrder,
+      playerLayout: 'current',
+      setHomeSectionOrder: (order) =>
+        set({
+          homeSectionOrder: normalizeHomeSectionOrder(order),
+        }),
+      setPlayerLayout: (playerLayout) =>
+        set({
+          playerLayout,
+        }),
       collectionLayout: 'wheel',
       artistSongLayout: 'list',
       librarySongLayout: 'list',
@@ -101,6 +122,8 @@ export const useViewPreferences = create<ViewPreferences>()(
         return {
           ...current,
           ...saved,
+          homeSectionOrder: normalizeHomeSectionOrder(saved?.homeSectionOrder),
+          playerLayout: saved?.playerLayout === 'focused-artwork' ? 'focused-artwork' : 'current',
           librarySorts: {
             ...current.librarySorts,
             ...saved?.librarySorts,
@@ -108,6 +131,8 @@ export const useViewPreferences = create<ViewPreferences>()(
         }
       },
       partialize: (state) => ({
+        homeSectionOrder: state.homeSectionOrder,
+        playerLayout: state.playerLayout,
         collectionLayout: state.collectionLayout,
         artistSongLayout: state.artistSongLayout,
         librarySongLayout: state.librarySongLayout,

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { type Href, router } from 'expo-router'
+import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -17,6 +17,9 @@ import { GlossyStyles } from '@/components/glossyStyles'
 import { recentLibraryAlbums } from '@/lib/musicData'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useLibraryAlbums } from '@/store/trackLibrary'
+import { useViewPreferences } from '@/store/viewPreferences'
+
+const BACKDROP_EXTENSION = 40
 
 export default function HomeScreen() {
   return (
@@ -37,6 +40,7 @@ export default function HomeScreen() {
 function HomeContent() {
   const { top } = useSafeAreaInsets()
   const [headerContentHeight, setHeaderContentHeight] = useState(88)
+  const headerHeight = top + headerContentHeight
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
   const libraryAlbums = useLibraryAlbums(downloadedIds)
   const albums = useMemo(
@@ -45,18 +49,23 @@ function HomeContent() {
       libraryAlbums,
     ],
   )
+  const sectionOrder = useViewPreferences((state) => state.homeSectionOrder)
+  const sections = {
+    'recently-added': albums.length > 0 && <RecentVinyls key='recently-added' albums={albums} />,
+    'recently-played': <RecentlyPlayed key='recently-played' />,
+    'last-releases': <LastRelease key='last-releases' />,
+    playlists: <RecentPlaylists key='playlists' />,
+  }
   const { refresh } = useHomeAlbumVisibility()
   return (
     <>
       <TabScrollView
         fadeEdges='backdrop'
-        topFadeHeight={top + headerContentHeight}
+        topInset={headerHeight}
+        topFadeHeight={headerHeight + BACKDROP_EXTENSION}
         onScrollActivity={refresh}
       >
-        {albums.length > 0 && <RecentVinyls albums={albums} />}
-        <RecentlyPlayed />
-        <LastRelease />
-        <RecentPlaylists />
+        {sectionOrder.map((id) => sections[id])}
       </TabScrollView>
       <View
         className='absolute inset-x-0 z-30'
@@ -77,15 +86,26 @@ function HomeContent() {
           >
             Sori
           </Text>
-          <Pressable
-            accessibilityRole='button'
-            accessibilityLabel='Diagnósticos'
-            onPress={() => router.push('/observability' as Href)}
-            style={GlossyStyles.button}
-            className='w-[44px] h-[44px] items-center justify-center rounded-full'
-          >
-            <Ionicons name='pulse-outline' color={Colors.muted} size={20} />
-          </Pressable>
+          <View className='flex-row items-center gap-2'>
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel={'Diagnósticos'}
+              onPress={() => router.push('/observability')}
+              style={GlossyStyles.button}
+              className='w-[44px] h-[44px] items-center justify-center rounded-full'
+            >
+              <Ionicons name='pulse-outline' color={Colors.muted} size={20} />
+            </Pressable>
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel={'Preferencias'}
+              onPress={() => router.push('/preferences')}
+              style={GlossyStyles.button}
+              className='w-[44px] h-[44px] items-center justify-center rounded-full'
+            >
+              <Ionicons name='settings-outline' color={Colors.primary} size={20} />
+            </Pressable>
+          </View>
         </View>
       </View>
     </>

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
-import { useEffect, useMemo, useState } from 'react'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Keyboard,
   Pressable,
@@ -133,10 +133,28 @@ const LAYOUTS = [
 
 export default function LibraryScreen() {
   const [headerContentHeight, setHeaderContentHeight] = useState(120)
+  const { section: requestedSection } = useLocalSearchParams<{
+    section?: string
+  }>()
   const [section, setSection] = useState<Section>('playlists')
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [favoriteOnly, setFavoriteOnly] = useState(false)
+  useFocusEffect(
+    useCallback(() => {
+      if (requestedSection !== 'downloads') return
+      setSearching(false)
+      setQuery('')
+      setFavoriteOnly(false)
+      setMenu(null)
+      setSection('downloads')
+      router.setParams({
+        section: '',
+      })
+    }, [
+      requestedSection,
+    ]),
+  )
   const showAll = searching || favoriteOnly
   const layouts = useViewPreferences((state) => state.libraryLayouts)
   const setLayout = useViewPreferences((state) => state.setLibraryLayout)
