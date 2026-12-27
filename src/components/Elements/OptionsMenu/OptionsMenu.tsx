@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from 'react'
 import { Modal, Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
-import { GlossyStyles } from '@/components/glossyStyles'
+import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 
 type OptionsMenuProps = {
@@ -40,6 +40,7 @@ export function MenuAction({
   accessibilityLabel,
   trailing,
 }: MenuActionProps) {
+  const { favoriteColor } = useAppAccent()
   const color = destructive ? '#b42318' : Colors.primary
 
   return (
@@ -58,7 +59,13 @@ export function MenuAction({
       disabled={disabled}
       onPress={onPress}
     >
-      {icon && <Ionicons name={icon} size={22} color={color} />}
+      {icon && (
+        <Ionicons
+          name={icon}
+          size={22}
+          color={icon === 'heart' ? (favoriteColor ?? color) : color}
+        />
+      )}
       <Text
         className={
           compact

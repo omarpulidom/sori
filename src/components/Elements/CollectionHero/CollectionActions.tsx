@@ -34,6 +34,7 @@ function HeroActionButton({
   grouped?: boolean
 }) {
   const { icon, selectedIcon, label, onPress, disabled, selected, translucent } = action
+  const displayedIcon = selected && selectedIcon ? selectedIcon : icon
   const accent = useAppAccent()
   const highlighted = translucent && selected
   const color = highlighted ? '#fff' : grouped && disabled ? Colors.muted : Colors.primary
@@ -88,9 +89,9 @@ function HeroActionButton({
         </View>
       ) : (
         <Ionicons
-          name={selected && selectedIcon ? selectedIcon : icon}
+          name={displayedIcon}
           size={icon === 'play' ? 23 : 22}
-          color={color}
+          color={displayedIcon === 'heart' ? (accent.favoriteColor ?? color) : color}
         />
       )}
     </Pressable>

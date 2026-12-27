@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { Artwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
+import { useAppAccent } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 
@@ -100,6 +101,7 @@ export function TrackFavoriteButton({
   onPress: () => void
 }) {
   const t = useTranslation()
+  const { favoriteColor } = useAppAccent()
 
   const color = '#858d9a'
   return (
@@ -115,7 +117,7 @@ export function TrackFavoriteButton({
       <Ionicons
         name={favorite ? 'heart' : 'heart-outline'}
         size={24}
-        color={favorite ? Colors.muted : color}
+        color={favorite ? (favoriteColor ?? Colors.muted) : color}
         style={
           favorite
             ? undefined

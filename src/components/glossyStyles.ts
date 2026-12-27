@@ -78,7 +78,13 @@ export const FilterStyles = StyleSheet.create({
   },
 })
 
-function createAppAccent(rgb: string, highlight: string, color: string, glassTint: string) {
+function createAppAccent(
+  rgb: string,
+  highlight: string,
+  color: string,
+  glassTint: string,
+  favoriteColor?: string,
+) {
   const button = {
     ...GlossyStyles.translucentButton,
     backgroundColor: `${glassTint}b0`,
@@ -90,6 +96,7 @@ function createAppAccent(rgb: string, highlight: string, color: string, glassTin
   }
   return {
     color,
+    favoriteColor,
     styles: StyleSheet.create({
       button,
       selectedFilter: {
@@ -102,9 +109,9 @@ function createAppAccent(rgb: string, highlight: string, color: string, glassTin
 
 const grayAccent = createAppAccent('101, 115, 143', '184, 203, 230', '#3a4251', '#536077')
 const iconAccents: Record<AlternateAppIcon, ReturnType<typeof createAppAccent>> = {
-  Blue: createAppAccent('43, 115, 216', '94, 189, 255', '#2a476f', '#2465b7'),
-  Lavender: createAppAccent('134, 91, 215', '193, 158, 255', '#523975', '#764caf'),
-  Pink: createAppAccent('196, 73, 143', '255, 154, 211', '#743653', '#af4479'),
+  Blue: createAppAccent('43, 115, 216', '94, 189, 255', '#2a476f', '#2465b7', '#6ba1e8'),
+  Lavender: createAppAccent('134, 91, 215', '193, 158, 255', '#523975', '#764caf', '#ae8be6'),
+  Pink: createAppAccent('196, 73, 143', '255, 154, 211', '#743653', '#af4479', '#dc81b3'),
 }
 
 export function useAppAccent() {
