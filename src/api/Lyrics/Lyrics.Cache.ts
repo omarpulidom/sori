@@ -2,8 +2,10 @@ import { queryOptions } from '@tanstack/react-query'
 import z from 'zod'
 import { clientStorage } from '@/lib/mmkv'
 import type { PlayerTrack } from '@/lib/musicData'
-import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
+import { getMusicRepository } from '@/lib/musicDb/database'
+import { type DownloadRecord, MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { usePlayerStore } from '@/store/player'
+import { findDownload, useTrackDownloads } from '@/store/trackDownloads'
 import { type Lyrics, LyricsSchema, type LyricsTrack } from './Lyrics.Schemas'
 import { LyricsService } from './Lyrics.Service'
 
@@ -33,16 +35,17 @@ export function clearStaleResumeLyrics(trackId?: string, providerId?: string) {
   resumeLyrics = undefined
 }
 
-function lyricsInput(
+export function lyricsInput(
   track: PlayerTrack,
   providerId = track.catalogItem?.id ??
     (track.id.startsWith(MUSIC_TRACK_PREFIX)
       ? track.id.slice(MUSIC_TRACK_PREFIX.length)
       : undefined),
   durationMs = track.durationMs,
+  id = track.id,
 ): LyricsTrack {
   return {
-    id: track.id,
+    id,
     providerId,
     title: track.title,
     artist: track.artist,
@@ -55,9 +58,15 @@ export function currentLyricsInput(
   track: PlayerTrack,
   providerId: string | undefined,
   durationMs: number,
+  downloads: readonly DownloadRecord[],
 ) {
   const restoredProvider = resumeLyrics?.trackId === track.id ? resumeLyrics.providerId : undefined
-  return lyricsInput(track, providerId ?? restoredProvider, durationMs || track.durationMs)
+  const activeProvider = providerId ?? restoredProvider
+  const download = findDownload(downloads, track.id, track.catalogItem)
+  if (download?.providerId && (!activeProvider || download.providerId === activeProvider))
+    return lyricsInput(track, download.providerId, download.durationMs, download.trackId)
+
+  return lyricsInput(track, activeProvider, durationMs || track.durationMs)
 }
 
 function currentLyricsRequest() {
@@ -66,7 +75,12 @@ function currentLyricsRequest() {
   if (!track) return undefined
   return {
     trackId: track.id,
-    input: currentLyricsInput(track, state.playbackProviderId, state.durationMs),
+    input: currentLyricsInput(
+      track,
+      state.playbackProviderId,
+      state.durationMs,
+      useTrackDownloads.getState().readyRecords,
+    ),
   }
 }
 
@@ -89,6 +103,10 @@ export function saveCurrentLyrics(input: LyricsTrack, lyrics: Lyrics) {
 }
 
 function localLyrics(input: LyricsTrack) {
+  if (input.providerId) {
+    const downloaded = getMusicRepository().readDownloadLyrics(input.id, input.providerId)
+    if (downloaded) return downloaded
+  }
   const current = currentLyricsRequest()
   if (
     current?.input.id === input.id &&

@@ -1,4 +1,5 @@
 import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
+import { type Lyrics, LyricsSchema } from '@/api/Lyrics/Lyrics.Schemas'
 import { CatalogRepository } from './catalogRepository'
 import type {
   AlbumLibraryData,
@@ -230,6 +231,38 @@ export class MusicRepository {
           : undefined,
         error: row.error ?? undefined,
       }))
+  }
+
+  readDownloadLyrics(trackId: string, providerId: string): Lyrics | undefined {
+    const row = this.db.getFirstSync<{
+      lyrics_json: string
+    }>(
+      `SELECT lyrics_json FROM download_lyrics
+       JOIN audio_downloads USING (track_id)
+       WHERE track_id = ? AND download_lyrics.provider_id = ?
+         AND audio_downloads.provider_id = download_lyrics.provider_id AND status = 'ready'`,
+      trackId,
+      providerId,
+    )
+    if (!row) return undefined
+    try {
+      return LyricsSchema.safeParse(JSON.parse(row.lyrics_json)).data
+    } catch {
+      return undefined
+    }
+  }
+
+  writeDownloadLyrics(trackId: string, providerId: string, lyrics: Lyrics) {
+    this.db.runSync(
+      `INSERT INTO download_lyrics (track_id, provider_id, lyrics_json)
+       SELECT track_id, provider_id, ? FROM audio_downloads
+       WHERE track_id = ? AND provider_id = ? AND status = 'ready'
+       ON CONFLICT(track_id) DO UPDATE SET
+         provider_id = excluded.provider_id, lyrics_json = excluded.lyrics_json`,
+      JSON.stringify(lyrics),
+      trackId,
+      providerId,
+    )
   }
 
   requestDownloads(items: readonly CatalogItem[], scope: string) {
