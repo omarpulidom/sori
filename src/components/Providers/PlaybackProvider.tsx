@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { startLyricsPrefetch } from '@/api/Lyrics/Lyrics.Prefetch'
 import { WebPoView } from '@/components/Providers/WebPoView'
 import { startDownloads } from '@/lib/audio/downloads'
 import { nativeAudioRegistry } from '@/lib/audio/nativeAudioRegistry'
@@ -29,5 +30,6 @@ export function PlaybackProvider() {
       mintWebPo,
     ],
   )
+  useEffect(startLyricsPrefetch, [])
   return <WebPoView key={webPoVersion} job={webPoJob} onContextLost={contextLost} />
 }
