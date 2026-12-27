@@ -176,6 +176,7 @@ async function catalogFetch(
   init: Parameters<typeof fetch>[1],
   catalogSessionId: number,
   recordPlayerBody: (finishedAt: number) => void,
+  recordConfigStatus: (status: number) => void,
 ) {
   const controller = new AbortController()
   const upstream = init?.signal ?? (input instanceof Request ? input.signal : undefined)
@@ -199,6 +200,7 @@ async function catalogFetch(
       ...init,
       signal: controller.signal,
     })
+    if (operation === 'config') recordConfigStatus(response.status)
     diagnostic(
       'catalog',
       'http_response',
@@ -210,7 +212,7 @@ async function catalogFetch(
         catalogRequestId,
         elapsedMs: Date.now() - started,
       },
-      response.ok ? 'info' : 'warn',
+      response.ok || (operation === 'config' && response.status === 400) ? 'info' : 'warn',
     )
     if (operation === 'player_script' && response.ok && diagnosticsEnabled()) {
       const readText = response.text.bind(response)
@@ -311,6 +313,7 @@ async function createSession(retrievePlayer: boolean) {
   const catalogSessionId = ++nextCatalogSessionId
   const startedAt = performance.now()
   let playerBodyFinishedAt: number | undefined
+  let configStatus: number | undefined
   diagnostic('catalog', 'session_created', {
     catalogSessionId,
     playback: retrievePlayer,
@@ -324,9 +327,17 @@ async function createSession(retrievePlayer: boolean) {
     enable_session_cache: false,
     fail_fast: true,
     fetch: (input, init) =>
-      catalogFetch(input, init, catalogSessionId, (finishedAt) => {
-        playerBodyFinishedAt = finishedAt
-      }),
+      catalogFetch(
+        input,
+        init,
+        catalogSessionId,
+        (finishedAt) => {
+          playerBodyFinishedAt = finishedAt
+        },
+        (status) => {
+          configStatus = status
+        },
+      ),
   }).catch((error: unknown) => {
     diagnosticFailure(
       'catalog',
@@ -335,6 +346,7 @@ async function createSession(retrievePlayer: boolean) {
       {
         catalogSessionId,
         playback: retrievePlayer,
+        configStatus,
         elapsedMs: performance.now() - startedAt,
       },
       'warn',
@@ -346,6 +358,7 @@ async function createSession(retrievePlayer: boolean) {
   diagnostic('catalog', 'session_ready', {
     catalogSessionId,
     playback: retrievePlayer,
+    configStatus,
     elapsedMs: finishedAt - startedAt,
     afterBodyReadMs:
       playerBodyFinishedAt === undefined ? undefined : finishedAt - playerBodyFinishedAt,
@@ -941,8 +954,27 @@ const preparedSabr = new SourceResolution<
 >()
 
 async function readAlbumMetadata(catalog: Innertube, item: CatalogItem, signal?: AbortSignal) {
-  const album = await catalog.music.getAlbum(item.id)
+  const album = await catalog.music.getAlbum(item.id).catch((error: unknown) => {
+    signal?.throwIfAborted()
+    const requestId = error instanceof Error ? failedCatalogRequests.get(error) : undefined
+    diagnosticFailure(
+      'catalog',
+      'album_detail_failed',
+      error,
+      {
+        catalogSessionId: catalogSessionIds.get(catalog),
+        catalogRequestId: requestId,
+        stage: requestId === undefined ? 'browse_result' : 'browse_request',
+        missingContents:
+          error instanceof Error && error.message === 'No contents found in the response',
+      },
+      'info',
+    )
+    throw error
+  })
+  signal?.throwIfAborted()
   const header = album.header
+  const subtitle = header?.subtitle?.toString()
   const credits =
     header instanceof YTNodes.MusicResponsiveHeader
       ? header.strapline_text_one?.runs?.flatMap((run) => {
@@ -968,23 +1000,17 @@ async function readAlbumMetadata(catalog: Innertube, item: CatalogItem, signal?:
     ...item,
     subtitle: credits?.length ? credits.map((credit) => credit.title).join(', ') : item.subtitle,
     artists: credits?.length ? credits : item.artists,
-    title: album.header?.title.toString() || item.title,
-    artworkUri: headerArtwork(album.header) ?? item.artworkUri,
+    title: header?.title?.toString() || item.title,
+    artworkUri: headerArtwork(header) ?? item.artworkUri,
     year:
       Number(
-        (album.header instanceof YTNodes.MusicDetailHeader
-          ? album.header.year
-          : album.header?.subtitle.toString()
-        )?.match(/\b(?:19|20)\d{2}\b/)?.[0],
+        (header instanceof YTNodes.MusicDetailHeader ? header.year : subtitle)?.match(
+          /\b(?:19|20)\d{2}\b/,
+        )?.[0],
       ) || item.year,
   }
-  signal?.throwIfAborted()
   const items = normalizeItems(album.contents, 'song', detail)
-  detail.releaseType = resolveReleaseType(
-    header?.subtitle.toString(),
-    item.releaseType,
-    items.length,
-  )
+  detail.releaseType = resolveReleaseType(subtitle, item.releaseType, items.length)
   return {
     item: detail,
     items,
@@ -1441,7 +1467,21 @@ export class CatalogService {
       case 'album': {
         const album = await readAlbumMetadata(catalog, item, signal)
         detail = album.item
-        items = await preferAlbumAudio(album.items, detail, signal)
+        items = await preferAlbumAudio(album.items, detail, signal).catch((error: unknown) => {
+          signal?.throwIfAborted()
+          diagnosticFailure(
+            'catalog',
+            'album_detail_fallback',
+            error,
+            {
+              catalogSessionId: catalogSessionIds.get(catalog),
+              stage: 'audio_variants',
+              itemCount: album.items.length,
+            },
+            'warn',
+          )
+          return album.items
+        })
         break
       }
       case 'artist': {
