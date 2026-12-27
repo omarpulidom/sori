@@ -1,5 +1,6 @@
 import { View } from 'react-native'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import {
@@ -30,6 +31,8 @@ export function AlbumOptions({
   onChoosePlaylist: () => void
   onClose: () => void
 }) {
+  const t = useTranslation()
+
   const inLibrary = useAlbumLibrary((state) => state.addedAtById[albumId] !== undefined)
   const canAddToLibrary = showAddToLibrary && !inLibrary
   const favorite = useAlbumLibrary((state) => state.favoriteIds.includes(albumId))
@@ -45,7 +48,7 @@ export function AlbumOptions({
             <MenuAction
               compact
               icon={favorite ? 'heart' : 'heart-outline'}
-              label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              label={favorite ? t('Quitar de favoritos') : t('Agregar a favoritos')}
               onPress={() => toggleFavorite(albumId, catalogItem)}
             />
           )}
@@ -53,7 +56,7 @@ export function AlbumOptions({
             <MenuAction
               compact
               icon='add-circle-outline'
-              label='Agregar a biblioteca'
+              label={t('Agregar a biblioteca')}
               disabled={!!catalogItem && !tracks.length}
               onPress={onAddToLibrary}
             />
@@ -62,7 +65,7 @@ export function AlbumOptions({
       )}
       <MenuAction
         icon='list-outline'
-        label='Agregar a playlist'
+        label={t('Agregar a playlist')}
         disabled={!tracks.length}
         onPress={onChoosePlaylist}
       />
@@ -77,7 +80,7 @@ export function AlbumOptions({
             <MenuAction
               destructive
               icon='trash-outline'
-              label='Eliminar de la biblioteca'
+              label={t('Eliminar de la biblioteca')}
               onPress={() => {
                 removeAlbum(albumId)
                 onClose()

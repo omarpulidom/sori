@@ -2,15 +2,18 @@ import { Paths } from 'expo-file-system'
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Text, View } from 'react-native'
-import { Colors } from '@/components/colors'
 import {
   PreferenceGroup,
   PreferenceRow,
   PreferenceScreen,
 } from '@/components/Elements/Preferences/PreferenceControls'
+import { Colors } from '@/components/colors'
+import { useLanguage, useTranslation } from '@/lib/i18n'
 import { useTrackDownloads } from '@/store/trackDownloads'
 
 export default function DownloadPreferences() {
+  const t = useTranslation()
+  const language = useLanguage()
   const records = useTrackDownloads((state) => state.records)
   const ready = useTrackDownloads((state) => state.readyRecords)
   const [capacity, setCapacity] = useState(0)
@@ -30,7 +33,7 @@ export default function DownloadPreferences() {
   const failed = records.filter(({ status }) => status === 'failed').length
   const gigabytes = bytes >= 1e9
   const amount = Math.round((bytes / (gigabytes ? 1e9 : 1e6)) * 10) / 10
-  const size = `${amount.toLocaleString('es')} ${gigabytes ? 'GB' : 'MB'}`
+  const size = `${amount.toLocaleString(language)} ${gigabytes ? 'GB' : 'MB'}`
 
   useEffect(() => {
     try {
@@ -41,21 +44,27 @@ export default function DownloadPreferences() {
   }, [])
 
   return (
-    <PreferenceScreen title={'Descargas y almacenamiento'}>
+    <PreferenceScreen title={t('Descargas y almacenamiento')}>
       <View className='gap-2 rounded-[18px] border border-border bg-elevated p-4'>
-        <Text className='font-inter-semibold text-[15px] text-primary'>{'Audio descargado'}</Text>
+        <Text className='font-inter-semibold text-[15px] text-primary'>
+          {t('Audio descargado')}
+        </Text>
         <Text className='font-inter-bold text-[24px] text-primary'>
           {count === 0
-            ? 'Sin descargas'
+            ? t('Sin descargas')
             : partial
               ? bytes > 0
-                ? `${size} · total parcial`
-                : 'Calculando espacio'
+                ? t('{size} · total parcial', {
+                    size,
+                  })
+                : t('Calculando espacio')
               : size}
         </Text>
         {count > 0 && (
           <Text className='font-inter-regular text-[13px] text-muted'>
-            {count === 1 ? '1 canción sin conexión' : `${count} canciones sin conexión`}
+            {t(count === 1 ? '1 canción sin conexión' : '{count} canciones sin conexión', {
+              count,
+            })}
           </Text>
         )}
         {capacity > 0 && bytes > 0 && (
@@ -73,23 +82,27 @@ export default function DownloadPreferences() {
               />
             </View>
             <Text className='font-inter-regular text-[12px] text-muted'>
-              {'Proporción de la capacidad del dispositivo'}
+              {t('Proporción de la capacidad del dispositivo')}
             </Text>
           </>
         )}
       </View>
       <PreferenceGroup>
         {active > 0 && (
-          <PreferenceRow label={'En curso'} value={active.toLocaleString('es')} divider />
+          <PreferenceRow label={t('En curso')} value={active.toLocaleString(language)} divider />
         )}
         {pending > 0 && (
-          <PreferenceRow label={'Pendientes'} value={pending.toLocaleString('es')} divider />
+          <PreferenceRow label={t('Pendientes')} value={pending.toLocaleString(language)} divider />
         )}
         {failed > 0 && (
-          <PreferenceRow label={'Para reintentar'} value={failed.toLocaleString('es')} divider />
+          <PreferenceRow
+            label={t('Para reintentar')}
+            value={failed.toLocaleString(language)}
+            divider
+          />
         )}
         <PreferenceRow
-          label={'Ver descargas'}
+          label={t('Ver descargas')}
           icon='download-outline'
           onPress={() =>
             router.dismissTo({

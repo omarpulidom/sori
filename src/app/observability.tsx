@@ -25,6 +25,7 @@ import {
   setDiagnosticsEnabled,
 } from '@/lib/diagnostics'
 import { diagnosticsSyncConfigured, getDiagnosticsInstallationId } from '@/lib/diagnostics/sync'
+import { type Message, type Translator, useLanguage, useTranslation } from '@/lib/i18n'
 import { usePlayerStore } from '@/store/player'
 
 const emptySummary = {
@@ -34,6 +35,28 @@ const emptySummary = {
   recentErrors: [],
 }
 type Summary = Awaited<ReturnType<typeof getDiagnosticsSummary>>
+
+function incidentLabel(t: Translator, event: Summary['recentErrors'][number]) {
+  if (event.event === 'uncaught_js_error') return t('Error de JavaScript')
+  if (event.event === 'startup_slow') return t('Arranque lento del audio')
+  if (event.event === 'source_preparation_failed' || event.event === 'native_supply_failed')
+    return t('Error al preparar el audio')
+  if (event.component === 'catalog') {
+    const status = event.fields.status ?? event.fields.httpStatus
+    return typeof status === 'number'
+      ? t('Respuesta HTTP {status} del catálogo', {
+          status,
+        })
+      : t('Incidencia del catálogo')
+  }
+  if (event.component === 'artwork')
+    return t(
+      event.event === 'cache_failed' ? 'Error al guardar una portada' : 'Incidencia de portadas',
+    )
+  if (/^(?:audio|playback|queue|sabr|hls|webpo|evaluator)/.test(event.component))
+    return t('Incidencia de reproducción')
+  return t('Incidencia de la aplicación')
+}
 
 function Action({
   label,
@@ -74,10 +97,12 @@ function Action({
 }
 
 export default function ObservabilityScreen() {
+  const t = useTranslation()
+  const language = useLanguage()
   const [enabled, setEnabled] = useState(diagnosticsEnabled)
   const [summary, setSummary] = useState<Summary>(emptySummary)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<Message | ''>('')
   const [installationId, setInstallationId] = useState(getDiagnosticsInstallationId)
 
   const refresh = useCallback(async () => {
@@ -122,7 +147,7 @@ export default function ObservabilityScreen() {
       <View className='flex-row items-center gap-3 px-[22px] pt-3 pb-5'>
         <Pressable
           accessibilityRole='button'
-          accessibilityLabel='Volver'
+          accessibilityLabel={t('Volver')}
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
           style={GlossyStyles.button}
           className='w-[44px] h-[44px] rounded-full items-center justify-center'
@@ -130,11 +155,11 @@ export default function ObservabilityScreen() {
           <Ionicons name='chevron-back' size={22} color={Colors.primary} />
         </Pressable>
         <Text className='flex-1 text-3xl font-inter-extrabold tracking-[-0.8px] text-primary'>
-          Diagnósticos
+          {t('Diagnósticos')}
         </Text>
         <Pressable
           accessibilityRole='button'
-          accessibilityLabel='Actualizar registros'
+          accessibilityLabel={t('Actualizar registros')}
           disabled={busy}
           onPress={() => void refresh()}
           className='w-[44px] h-[44px] items-center justify-center'
@@ -146,21 +171,21 @@ export default function ObservabilityScreen() {
       <ScrollView contentContainerClassName='px-[22px] pb-8 gap-6'>
         {!diagnosticsAvailable && (
           <Text className='font-inter-medium text-muted text-[13px]'>
-            Actualiza Sori para utilizar los diagnósticos nativos.
+            {t('Actualiza Sori para utilizar los diagnósticos nativos.')}
           </Text>
         )}
         <View className='gap-3 rounded-[18px] bg-surface p-4'>
           <View className='flex-row items-center gap-4'>
             <View className='flex-1 gap-1'>
               <Text className='font-inter-semibold text-primary text-[16px]'>
-                Registro de diagnóstico
+                {t('Registro de diagnóstico')}
               </Text>
               <Text className='font-inter-regular text-muted text-[12px]'>
-                Se conserva en este dispositivo hasta siete días o 12 MB.
+                {t('Se conserva en este dispositivo hasta siete días o 12 MB.')}
               </Text>
             </View>
             <Switch
-              accessibilityLabel='Registro de diagnóstico'
+              accessibilityLabel={t('Registro de diagnóstico')}
               disabled={busy || !diagnosticsAvailable}
               value={enabled}
               trackColor={{
@@ -176,28 +201,33 @@ export default function ObservabilityScreen() {
             />
           </View>
           <Text className='font-inter-regular text-muted text-[12px]'>
-            Sori {Constants.expoConfig?.version ?? '—'} ·{' '}
-            {Platform.OS === 'ios' ? 'iOS' : 'Android'} {Platform.Version}
+            Sori {Constants.expoConfig?.version ?? '—'} · {Platform.OS === 'ios' ? 'iOS' : 'Android'}{' '}
+            {Platform.Version}
             {summary.deviceModel ? ` · ${summary.deviceModel}` : ''}
           </Text>
           {!!installationId && (
             <Text selectable className='font-inter-regular text-muted text-[12px]'>
-              ID de instalación · {installationId}
+              {t('ID de instalación · {installationId}', {
+                installationId,
+              })}
             </Text>
           )}
           <View className='flex-row border-t-hairline border-border pt-3'>
             {[
               {
-                label: 'Eventos',
-                value: summary.eventCount.toLocaleString('es-MX'),
+                label: t('Eventos'),
+                value: summary.eventCount.toLocaleString(language),
               },
               {
-                label: 'Incidencias',
-                value: summary.errorCount.toLocaleString('es-MX'),
+                label: t('Incidencias'),
+                value: summary.errorCount.toLocaleString(language),
               },
               {
-                label: 'Espacio',
-                value: `${(summary.bytes / (1024 * 1024)).toFixed(2)} MB`,
+                label: t('Espacio'),
+                value: `${(summary.bytes / (1024 * 1024)).toLocaleString(language, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })} MB`,
               },
             ].map(({ label, value }) => (
               <View key={label} className='flex-1 gap-1'>
@@ -210,7 +240,7 @@ export default function ObservabilityScreen() {
 
         <View className='gap-3'>
           <Action
-            label='Marcar problema'
+            label={t('Marcar problema')}
             icon='flag-outline'
             disabled={busy || !enabled || !diagnosticsAvailable}
             onPress={() =>
@@ -234,7 +264,7 @@ export default function ObservabilityScreen() {
             }
           />
           <Action
-            label='Compartir diagnóstico'
+            label={t('Compartir diagnóstico')}
             icon='share-outline'
             disabled={busy || !diagnosticsAvailable}
             onPress={() =>
@@ -248,17 +278,20 @@ export default function ObservabilityScreen() {
                 await Sharing.shareAsync(uri, {
                   mimeType: 'application/json',
                   UTI: 'public.json',
-                  dialogTitle: 'Compartir diagnóstico de Sori',
+                  dialogTitle: t('Compartir diagnóstico de Sori'),
                 })
               })
             }
           />
           <Text className='font-inter-regular text-muted text-[12px] leading-5 px-1'>
-            El informe puede incluir títulos de canciones, términos de búsqueda y el contexto
-            técnico de las incidencias.{' '}
+            {t(
+              'El informe puede incluir títulos de canciones, términos de búsqueda y el contexto técnico de las incidencias.',
+            )}{' '}
             {diagnosticsSyncConfigured()
-              ? 'El diario completo, las incidencias y los resúmenes se envían automáticamente cuando Sori está abierta y el registro está activo. Se conservan hasta 14 días.'
-              : 'Se guarda en este dispositivo hasta que decidas compartirlo.'}
+              ? t(
+                  'El diario completo, las incidencias y los resúmenes se envían automáticamente cuando Sori está abierta y el registro está activo. Se conservan hasta 14 días.',
+                )
+              : t('Se guarda en este dispositivo hasta que decidas compartirlo.')}
           </Text>
         </View>
 
@@ -268,15 +301,17 @@ export default function ObservabilityScreen() {
             accessibilityLiveRegion='polite'
             className='font-inter-medium text-muted text-[13px]'
           >
-            {notice}
+            {t(notice)}
           </Text>
         )}
 
         <View className='gap-3'>
-          <Text className='font-inter-bold text-primary text-[18px]'>Incidencias recientes</Text>
+          <Text className='font-inter-bold text-primary text-[18px]'>
+            {t('Incidencias recientes')}
+          </Text>
           {summary.recentErrors.length === 0 ? (
             <Text className='font-inter-regular text-muted text-[13px]'>
-              Sin incidencias registradas
+              {t('Sin incidencias registradas')}
             </Text>
           ) : (
             summary.recentErrors.map((event) => (
@@ -285,30 +320,30 @@ export default function ObservabilityScreen() {
                 className='gap-1 border-b-hairline border-border pb-3'
               >
                 <Text className='font-inter-medium text-primary text-[13px]' numberOfLines={2}>
-                  {event.component} · {event.event}
+                  {incidentLabel(t, event)}
                 </Text>
                 <Text className='font-inter-regular text-muted text-[12px]'>
-                  {new Date(event.timestampMs).toLocaleString('es-MX')}
+                  {new Date(event.timestampMs).toLocaleString(language)}
                 </Text>
               </View>
             ))
           )}
           <Action
-            label='Eliminar registros'
+            label={t('Eliminar registros')}
             icon='trash-outline'
             disabled={busy || !diagnosticsAvailable}
             destructive
             onPress={() =>
               Alert.alert(
-                '¿Eliminar los registros?',
-                'Los diagnósticos guardados se eliminarán de este dispositivo.',
+                t('¿Eliminar los registros?'),
+                t('Los diagnósticos guardados se eliminarán de este dispositivo.'),
                 [
                   {
-                    text: 'Cancelar',
+                    text: t('Cancelar'),
                     style: 'cancel',
                   },
                   {
-                    text: 'Eliminar',
+                    text: t('Eliminar'),
                     style: 'destructive',
                     onPress: () => void run(clearDiagnostics),
                   },

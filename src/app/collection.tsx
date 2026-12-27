@@ -82,6 +82,7 @@ import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOp
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
+import { catalogCredit, knownMessage, useTranslation } from '@/lib/i18n'
 import { preferKnownAlbumAudio } from '@/lib/knownAlbumAudio'
 import {
   catalogAlbum,
@@ -318,6 +319,8 @@ function CollectionContent({
   remoteLoadMore?: () => void
   remotePageStatus?: ReactElement
 }) {
+  const t = useTranslation()
+
   const remoteItem = remote?.item
   const album = useMemo(
     () =>
@@ -589,7 +592,7 @@ function CollectionContent({
     height,
     topInset: insets.top,
   })
-  const title = album?.title ?? artist?.name ?? playlist?.title ?? 'Colección'
+  const title = album?.title ?? artist?.name ?? playlist?.title ?? t('Colección')
   const sortKey = `${kind}:${id}${artistSongs ? ':songs' : ''}`
   const sortPreference = useViewPreferences((state) => state.collectionSorts[sortKey])
   const setCollectionSort = useViewPreferences((state) => state.setCollectionSort)
@@ -899,7 +902,7 @@ function CollectionContent({
             },
         )
     } catch {
-      Alert.alert('No se pudo abrir la galería.')
+      Alert.alert(t('No se pudo abrir la galería.'))
     } finally {
       setEditBusy(false)
     }
@@ -911,13 +914,13 @@ function CollectionContent({
       void changePlaylistCover()
       return
     }
-    Alert.alert('Portada de la playlist', undefined, [
+    Alert.alert(t('Portada de la playlist'), undefined, [
       {
-        text: 'Elegir foto',
+        text: t('Elegir foto'),
         onPress: () => void changePlaylistCover(),
       },
       {
-        text: 'Quitar portada',
+        text: t('Quitar portada'),
         onPress: () =>
           setPlaylistEdit(
             (draft) =>
@@ -929,7 +932,7 @@ function CollectionContent({
           ),
       },
       {
-        text: 'Cancelar',
+        text: t('Cancelar'),
         style: 'cancel',
       },
     ])
@@ -938,7 +941,7 @@ function CollectionContent({
   async function finishPlaylistEdit() {
     if (!playlistEdit || editBusy) return false
     if (!playlistEdit.title.trim()) {
-      Alert.alert('Escribe un nombre para la playlist.')
+      Alert.alert(t('Escribe un nombre para la playlist.'))
       return false
     }
     Keyboard.dismiss()
@@ -971,7 +974,7 @@ function CollectionContent({
           /* Preserve the original error. */
         }
       }
-      Alert.alert(cause instanceof Error ? cause.message : 'No se pudo guardar la playlist.')
+      Alert.alert(t(knownMessage(cause, 'No se pudo guardar la playlist.')))
       return false
     } finally {
       setEditBusy(false)
@@ -1007,7 +1010,7 @@ function CollectionContent({
         {title}
       </Text>
       <Text className='font-inter-regular text-[13px] text-muted'>
-        {album?.artist ?? (artist ? 'Canciones' : playlist ? 'Playlist' : '')}
+        {album ? catalogCredit(t, album) : artist ? t('Canciones') : playlist ? t('Playlist') : ''}
       </Text>
     </>
   )
@@ -1015,7 +1018,9 @@ function CollectionContent({
     albumArtist ? (
       <Pressable
         accessibilityRole='link'
-        accessibilityLabel={`Ir al artista ${album.artist}`}
+        accessibilityLabel={t('Ir al artista {artist}', {
+          artist: album.artist,
+        })}
         className='flex-row items-center gap-[4px]'
         onPress={() =>
           router.push({
@@ -1037,17 +1042,17 @@ function CollectionContent({
         }
       >
         <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-          {album.artist}
+          {catalogCredit(t, album)}
         </Text>
         <Ionicons name='chevron-forward' size={16} color={Colors.muted} />
       </Pressable>
     ) : (
       <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-        {album.artist}
+        {catalogCredit(t, album)}
       </Text>
     )
   ) : playlist ? (
-    <Text className='font-inter-regular text-[13px] text-muted'>Playlist</Text>
+    <Text className='font-inter-regular text-[13px] text-muted'>{t('Playlist')}</Text>
   ) : null
   const collectionExtra =
     album?.year !== undefined ? (
@@ -1064,7 +1069,7 @@ function CollectionContent({
 
   const addMusicAction = {
     icon: 'add' as const,
-    label: 'Agregar música a la playlist',
+    label: t('Agregar música a la playlist'),
     disabled: editBusy || (!!remoteItem && !localPlaylist && !remoteReady),
     onPress: addPlaylistMusic,
   }
@@ -1100,7 +1105,7 @@ function CollectionContent({
       leading={[
         {
           icon: 'shuffle',
-          label: 'Reproducción aleatoria',
+          label: t('Reproducción aleatoria'),
           onPress: toggleShuffle,
           selected: shuffleActive,
           disabled: !hasPlayableTracks,
@@ -1113,7 +1118,7 @@ function CollectionContent({
               {
                 icon: 'heart-outline' as const,
                 selectedIcon: 'heart' as const,
-                label: albumFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
+                label: albumFavorite ? t('Quitar de favoritos') : t('Agregar a favoritos'),
                 selected: albumFavorite,
                 onPress: () => toggleAlbumFavorite(album.id, album.catalogItem),
               },
@@ -1123,7 +1128,7 @@ function CollectionContent({
                 {
                   icon: 'heart-outline' as const,
                   selectedIcon: 'heart' as const,
-                  label: playlist.isFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
+                  label: playlist.isFavorite ? t('Quitar de favoritos') : t('Agregar a favoritos'),
                   selected: !!playlist.isFavorite,
                   disabled: !!remoteItem && !localPlaylist && !remoteReady,
                   onPress: () => {
@@ -1139,11 +1144,11 @@ function CollectionContent({
                 icon: collectionInLibrary ? ('arrow-down' as const) : ('add' as const),
                 label: collectionInLibrary
                   ? album
-                    ? 'Descargar álbum'
-                    : 'Descargar playlist'
+                    ? t('Descargar álbum')
+                    : t('Descargar playlist')
                   : album
-                    ? 'Agregar álbum a biblioteca'
-                    : 'Agregar playlist a biblioteca',
+                    ? t('Agregar álbum a biblioteca')
+                    : t('Agregar playlist a biblioteca'),
                 disabled: collectionInLibrary
                   ? !hasTracks || (downloadSummary.pending && downloadSummary.allRequested)
                   : !canSaveCollection,
@@ -1162,7 +1167,7 @@ function CollectionContent({
       ]}
       trailing={{
         icon: 'play',
-        label: album ? 'Reproducir álbum' : 'Reproducir playlist',
+        label: album ? t('Reproducir álbum') : t('Reproducir playlist'),
         disabled: !hasPlayableTracks,
         onPress: playAll,
       }}
@@ -1243,7 +1248,9 @@ function CollectionContent({
           <Pressable
             className='mx-[22px] flex-row justify-between items-center mt-[6px] mb-[8px]'
             accessibilityRole='button'
-            accessibilityLabel={`Ver todas las canciones de ${artist.name}`}
+            accessibilityLabel={t('Ver todas las canciones de {artist}', {
+              artist: artist.name,
+            })}
             onPress={() =>
               router.push({
                 pathname: '/collection',
@@ -1261,7 +1268,7 @@ function CollectionContent({
             }
           >
             <Text className='font-inter-bold text-[20px] tracking-[-0.5px] text-primary'>
-              Top canciones
+              {t('Top canciones')}
             </Text>
             <Ionicons name='chevron-forward' size={23} color={Colors.primary} />
           </Pressable>
@@ -1277,13 +1284,15 @@ function CollectionContent({
             {
               icon: 'heart-outline',
               selectedIcon: 'heart',
-              label: artistFavorite ? 'Quitar de favoritos' : 'Agregar a favoritos',
+              label: artistFavorite ? t('Quitar de favoritos') : t('Agregar a favoritos'),
               selected: artistFavorite,
               onPress: () => toggleArtistFavorite(artist.id, remoteItem),
             },
             {
               icon: 'search-outline',
-              label: `Buscar música de ${artist.name}`,
+              label: t('Buscar música de {artist}', {
+                artist: artist.name,
+              }),
               onPress: () =>
                 router.push({
                   pathname: '/(tabs)/search',
@@ -1295,7 +1304,7 @@ function CollectionContent({
           ]}
           trailing={{
             icon: 'play',
-            label: 'Reproducir Top canciones',
+            label: t('Reproducir Top canciones'),
             disabled: !hasPlayableTracks,
             onPress: playAll,
           }}
@@ -1333,7 +1342,7 @@ function CollectionContent({
             options={
               editingPlaylist
                 ? {
-                    label: 'Listo',
+                    label: t('Listo'),
                     icon: 'checkmark',
                     disabled: editBusy,
                     onPress: () => void finishPlaylistEdit(),
@@ -1341,7 +1350,7 @@ function CollectionContent({
                 : artistDetail
                   ? undefined
                   : {
-                      label: album ? 'Opciones del álbum' : 'Opciones de la colección',
+                      label: album ? t('Opciones del álbum') : t('Opciones de la colección'),
                       onPress: () => setMenu('options'),
                     }
             }
@@ -1359,7 +1368,7 @@ function CollectionContent({
               className='w-[40px] h-[40px] rounded-full items-center justify-center'
               style={GlossyStyles.translucentButton}
               accessibilityRole='button'
-              accessibilityLabel='Volver'
+              accessibilityLabel={t('Volver')}
               onPress={goBack}
             >
               <Ionicons name='chevron-back' size={28} color={Colors.primary} />
@@ -1424,7 +1433,7 @@ function CollectionContent({
                 className='w-[40px] h-[40px] rounded-full items-center justify-center'
                 style={GlossyStyles.translucentButton}
                 accessibilityRole='button'
-                accessibilityLabel='Opciones de la colección'
+                accessibilityLabel={t('Opciones de la colección')}
                 onPress={() => setMenu('options')}
               >
                 <Ionicons name='ellipsis-horizontal' size={23} color={Colors.primary} />
@@ -1438,7 +1447,7 @@ function CollectionContent({
             onMove={moveEditedTrack}
             onRemove={removeEditedTrack}
             isCurrent={editTracksCurrent}
-            emptyMessage='Sin canciones'
+            emptyMessage={t('Sin canciones')}
             header={listHeader}
             footer={
               <View className='px-[22px] pt-[18px] pb-[16px]'>
@@ -1456,14 +1465,14 @@ function CollectionContent({
               onEndReached={remoteLoadMore}
               emptyContent={
                 remoteError ? (
-                  <CatalogStatus message='No se pudo cargar la colección' onRetry={remoteRetry} />
+                  <CatalogStatus message={'No se pudo cargar la colección'} onRetry={remoteRetry} />
                 ) : undefined
               }
               emptyMessage={
                 remoteLoading
-                  ? 'Cargando…'
+                  ? t('Cargando…')
                   : remoteError
-                    ? 'No se pudo cargar la colección'
+                    ? t('No se pudo cargar la colección')
                     : undefined
               }
               collection={{
@@ -1557,10 +1566,10 @@ function CollectionContent({
         ) : (
           <View className='flex-1 items-center justify-center'>
             {remoteError ? (
-              <CatalogStatus message='No se pudo cargar la colección' onRetry={remoteRetry} />
+              <CatalogStatus message={'No se pudo cargar la colección'} onRetry={remoteRetry} />
             ) : (
               <Text className='font-inter-regular text-[15px] text-muted'>
-                {remoteLoading ? 'Cargando…' : 'Sin canciones'}
+                {remoteLoading ? t('Cargando…') : t('Sin canciones')}
               </Text>
             )}
             {playlist && (

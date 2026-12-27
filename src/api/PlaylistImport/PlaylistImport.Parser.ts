@@ -151,10 +151,14 @@ function readCsv(text: string) {
   })
 }
 
-export function parsePlaylistFile(text: string, fileName: string) {
+export function parsePlaylistFile(
+  text: string,
+  fileName: string,
+  fallbackTitle = 'Playlist importada',
+) {
   const raw = text.replace(/^\uFEFF/, '').trim()
   if (!raw) throw new Error('El archivo está vacío.')
-  let title = fileName.replace(/\.[^.]+$/, '') || 'Playlist importada'
+  let title = fileName.replace(/\.[^.]+$/, '') || fallbackTitle
   let artworkUri: string | undefined
   let tracks: ImportedTrack[]
   if (raw.startsWith('{') || raw.startsWith('[')) {
@@ -187,7 +191,7 @@ export function parsePlaylistFile(text: string, fileName: string) {
   }
 }
 
-export function parseSpotifyEmbed(html: string, id: string) {
+export function parseSpotifyEmbed(html: string, id: string, fallbackTitle = 'Playlist de Spotify') {
   const payload = html.match(
     /<script[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i,
   )?.[1]
@@ -222,7 +226,7 @@ export function parseSpotifyEmbed(html: string, id: string) {
   const images = object(entity.coverArt).sources
   const artworkUri = Array.isArray(images) ? string(object(images[0]).url) : undefined
   return {
-    title: name(entity) ?? 'Playlist de Spotify',
+    title: name(entity) ?? fallbackTitle,
     artworkUri,
     sourceUrl: `https://open.spotify.com/playlist/${id}`,
     warning:

@@ -25,6 +25,7 @@ import {
   releaseMatchesAudience,
 } from '@/lib/musicReleaseAudience'
 import { albumFromSong } from '@/lib/recentMusic'
+import { type Translator, translators } from '@/lib/translations/messages'
 import { albumTrackTitle, preferAlbumTrackAudio } from './Catalog.AlbumTracks'
 import { registerCatalogParsers } from './Catalog.Parser'
 import { readReleaseType, resolveReleaseType } from './Catalog.ReleaseTypes'
@@ -1534,15 +1535,16 @@ export class CatalogService {
     })
   }
 
-  static async readPlaylistForImport(id: string, signal?: AbortSignal) {
+  static async readPlaylistForImport(id: string, signal?: AbortSignal, t = translators.es) {
     return measureCatalogPage('playlist_import', signal, (linkSession) =>
-      CatalogService.loadPlaylistForImport(id, linkSession, signal),
+      CatalogService.loadPlaylistForImport(id, linkSession, t, signal),
     )
   }
 
   private static async loadPlaylistForImport(
     id: string,
     linkSession: (session: Innertube) => void,
+    t: Translator,
     signal?: AbortSignal,
   ) {
     const catalog = await getSession()
@@ -1566,7 +1568,7 @@ export class CatalogService {
           if (!(node instanceof YTNodes.MusicResponsiveListItem)) continue
           const song = normalize(node)
           tracks.push({
-            title: song?.title ?? node.title ?? node.name ?? 'Canción no disponible',
+            title: song?.title ?? node.title ?? node.name ?? t('Canción no disponible'),
             artist:
               song?.subtitle ??
               node.artists?.map((artist) => artist.name).join(', ') ??
@@ -1594,7 +1596,7 @@ export class CatalogService {
       }
       if (tracks.length)
         return {
-          title: title || 'Playlist importada',
+          title: title || t('Playlist importada'),
           artworkUri,
           tracks,
         }
@@ -1621,7 +1623,7 @@ export class CatalogService {
       if (__DEV__) console.log('[Import] Consultando playlist de YouTube')
     }
     let page = await catalog.getPlaylist(id.replace(/^VL/, ''))
-    const title = page.info.title ?? 'Playlist importada'
+    const title = page.info.title ?? t('Playlist importada')
     const artworkUri = bestArtwork(page.info.thumbnails)
     const tracks: {
       title: string
@@ -1635,7 +1637,7 @@ export class CatalogService {
       for (const node of page.items) {
         if (node instanceof YTNodes.PlaylistVideo) {
           tracks.push({
-            title: node.title.toString() || 'Canción no disponible',
+            title: node.title.toString() || t('Canción no disponible'),
             artist: node.author.name,
             durationMs: node.duration?.seconds
               ? Math.round(node.duration.seconds * 1000)
@@ -1644,7 +1646,7 @@ export class CatalogService {
           })
         } else
           tracks.push({
-            title: 'Canción no disponible',
+            title: t('Canción no disponible'),
           })
       }
       if (!page.has_continuation) break

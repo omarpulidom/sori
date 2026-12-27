@@ -20,6 +20,7 @@ import {
 } from '@/components/Elements/TabDock/DockContext'
 import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import { usePlaylistStore } from '@/store/playlists'
 import { CatalogRow, catalogLabels, openCatalogItem } from './CatalogRow'
 
@@ -31,6 +32,8 @@ const kinds: CatalogKind[] = [
 ]
 
 export function CatalogCollection({ item }: { item: CatalogItem }) {
+  const t = useTranslation()
+
   const detail = CatalogHooks.useDetail(item.kind === 'song' ? null : item)
   const display = detail.data?.item ?? item
   const { width, height } = useWindowDimensions()
@@ -144,9 +147,9 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
               <Text className='font-inter-regular text-[13px] text-muted'>
                 {display.subtitle ||
                   {
-                    song: 'Canción',
-                    album: 'Álbum',
-                    artist: 'Artista',
+                    song: t('Canción'),
+                    album: t('Álbum'),
+                    artist: t('Artista'),
                     playlist: 'Playlist',
                   }[item.kind]}
               </Text>
@@ -159,7 +162,7 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
                 >
                   <Ionicons name={saved ? 'checkmark' : 'add'} color={Colors.primary} size={22} />
                   <Text className='font-inter-medium text-primary'>
-                    {saved ? 'Abrir en biblioteca' : 'Guardar playlist'}
+                    {saved ? t('Abrir en biblioteca') : t('Guardar playlist')}
                   </Text>
                 </Pressable>
               )}
@@ -173,7 +176,7 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
                     className='font-inter-bold text-[20px] text-primary mt-[18px] mb-[5px]'
                     accessibilityRole='header'
                   >
-                    {entry.kind === 'song' ? 'Canciones' : catalogLabels[entry.kind]}
+                    {entry.kind === 'song' ? t('Canciones') : t(catalogLabels[entry.kind])}
                   </Text>
                 )}
               <CatalogRow item={entry} onPress={() => openCatalogItem(entry)} />
@@ -190,19 +193,19 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
             ) : detail.isError ? (
               <View className='items-center p-[22px] gap-[12px]'>
                 <Text className='font-inter-regular text-muted text-center'>
-                  No se pudo cargar la colección.
+                  {t('No se pudo cargar la colección.')}
                 </Text>
                 <Pressable
                   onPress={() => void detail.refetch()}
                   style={GlossyStyles.button}
                   className='px-[16px] py-[12px] rounded-full'
                 >
-                  <Text className='font-inter-medium text-primary'>Reintentar</Text>
+                  <Text className='font-inter-medium text-primary'>{t('Reintentar')}</Text>
                 </Pressable>
               </View>
             ) : (
               <Text className='font-inter-regular text-muted text-center p-[22px]'>
-                Sin contenido disponible
+                {t('Sin contenido disponible')}
               </Text>
             )
           }

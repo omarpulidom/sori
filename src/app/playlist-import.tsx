@@ -23,6 +23,7 @@ import { VideoSearchToggle } from '@/components/Elements/Catalog/VideoSearchTogg
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { knownMessage, type Message, useTranslation } from '@/lib/i18n'
 import { catalogTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { usePlaylistStore } from '@/store/playlists'
@@ -44,7 +45,7 @@ const sources = [
     icon: 'document-outline',
   },
 ] as const
-const states: Record<ImportedTrack['state'], string> = {
+const states: Record<ImportedTrack['state'], Message> = {
   pending: 'Pendiente',
   matched: 'Coincidencia encontrada',
   review: 'Revisar coincidencia',
@@ -101,6 +102,8 @@ function PlaylistMatchReview({
   onClose: () => void
   onSelect: (match?: CatalogItem) => void
 }) {
+  const t = useTranslation()
+
   const [reviewedTrack, setReviewedTrack] = useState(track)
   const initialQuery = [
     track?.title,
@@ -174,7 +177,7 @@ function PlaylistMatchReview({
   return (
     <OptionsMenu visible={track !== undefined} onClose={onClose}>
       <View className='p-[8px] gap-[8px]'>
-        <Text className='font-inter-bold text-[15px] text-primary'>Buscar coincidencia</Text>
+        <Text className='font-inter-bold text-[15px] text-primary'>{t('Buscar coincidencia')}</Text>
         <View className='flex-row items-center bg-surface rounded-[12px]'>
           <TextInput
             value={query}
@@ -182,7 +185,7 @@ function PlaylistMatchReview({
             onSubmitEditing={search}
             returnKeyType='search'
             className='flex-1 min-w-0 pl-[12px] py-[12px] font-inter-regular text-[13px] text-primary'
-            accessibilityLabel='Buscar canción'
+            accessibilityLabel={t('Buscar canción')}
           />
           <VideoSearchToggle
             enabled={videoSearchEnabled}
@@ -194,7 +197,7 @@ function PlaylistMatchReview({
           <Pressable
             className='w-[44px] h-[44px] items-center justify-center'
             accessibilityRole='button'
-            accessibilityLabel='Buscar'
+            accessibilityLabel={t('Buscar')}
             onPress={search}
           >
             {searching ? (
@@ -248,9 +251,9 @@ function PlaylistMatchReview({
                 onRetry={retrySearch}
               />
             ) : !!term && searching && !candidates.length ? (
-              <CatalogStatus message='Buscando…' />
+              <CatalogStatus message={'Buscando…'} />
             ) : !!term && !candidates.length ? (
-              <CatalogStatus message='Sin resultados' />
+              <CatalogStatus message={'Sin resultados'} />
             ) : null}
             {!!term && !searching && (canLoadMore || canLoadMoreVideos) && (
               <Pressable
@@ -260,7 +263,7 @@ function PlaylistMatchReview({
                 onPress={loadMore}
               >
                 <Text className='font-inter-medium text-[13px] text-primary'>
-                  Cargar más resultados
+                  {t('Cargar más resultados')}
                 </Text>
               </Pressable>
             )}
@@ -268,12 +271,18 @@ function PlaylistMatchReview({
         }
       />
       <MenuDivider />
-      <MenuAction icon='close-circle-outline' label='Omitir canción' onPress={() => onSelect()} />
+      <MenuAction
+        icon='close-circle-outline'
+        label={t('Omitir canción')}
+        onPress={() => onSelect()}
+      />
     </OptionsMenu>
   )
 }
 
 export default function PlaylistImportScreen() {
+  const t = useTranslation()
+
   const params = useLocalSearchParams<{
     source?: string
   }>()
@@ -285,7 +294,7 @@ export default function PlaylistImportScreen() {
   const [drafts, setDrafts] = useState(readDrafts)
   const [draft, setDraft] = useState<ImportDraft>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Message | ''>('')
   const [reviewIndex, setReviewIndex] = useState<number>()
   const controller = useRef<AbortController | undefined>(undefined)
 
@@ -388,9 +397,7 @@ export default function PlaylistImportScreen() {
         request.signal.aborted ? 'info' : 'warn',
       )
       if (!request.signal.aborted)
-        setError(
-          cause instanceof Error ? cause.message : 'No se pudo importar. Inténtalo de nuevo.',
-        )
+        setError(knownMessage(cause, 'No se pudo importar. Inténtalo de nuevo.'))
     } finally {
       if (controller.current === request) {
         controller.current = undefined
@@ -416,7 +423,7 @@ export default function PlaylistImportScreen() {
       )
     } catch (cause) {
       diagnosticFailure('import', 'file_read_failed', cause)
-      setError(cause instanceof Error ? cause.message : 'No se pudo leer el archivo.')
+      setError(knownMessage(cause, 'No se pudo leer el archivo.'))
     }
   }
 
@@ -503,20 +510,23 @@ export default function PlaylistImportScreen() {
         })
       } catch (cause) {
         diagnosticFailure('import', 'save_failed', cause)
-        setError(cause instanceof Error ? cause.message : 'No se pudo guardar la playlist.')
+        setError(knownMessage(cause, 'No se pudo guardar la playlist.'))
       }
     }
     if (remaining)
       Alert.alert(
-        'Canciones pendientes',
-        `Se guardarán ${matched} canciones y se omitirán ${remaining} sin resolver.`,
+        t('Canciones pendientes'),
+        t('Se guardarán {matched} canciones y se omitirán {unmatched} sin resolver.', {
+          matched: matched,
+          unmatched: remaining,
+        }),
         [
           {
-            text: 'Revisar',
+            text: t('Revisar'),
             style: 'cancel',
           },
           {
-            text: 'Guardar disponibles',
+            text: t('Guardar disponibles'),
             onPress: finish,
           },
         ],
@@ -537,7 +547,7 @@ export default function PlaylistImportScreen() {
           className='w-[44px] h-[44px] rounded-full items-center justify-center'
           style={GlossyStyles.button}
           accessibilityRole='button'
-          accessibilityLabel='Volver'
+          accessibilityLabel={t('Volver')}
           onPress={() => {
             if (draft && !busy) {
               setDraft(undefined)
@@ -549,7 +559,7 @@ export default function PlaylistImportScreen() {
           <Ionicons name='chevron-back' size={22} color={Colors.primary} />
         </Pressable>
         <Text className='font-inter-extrabold text-3xl text-primary flex-1 tracking-[-0.8px]'>
-          importar playlist
+          {t('importar playlist')}
         </Text>
       </View>
       {draft ? (
@@ -572,13 +582,24 @@ export default function PlaylistImportScreen() {
               }}
               editable={!busy}
               className='font-inter-bold text-[22px] text-primary'
-              accessibilityLabel='Nombre de la playlist'
+              accessibilityLabel={t('Nombre de la playlist')}
             />
             <Text className='font-inter-regular text-[13px] text-muted'>
-              {matched} de {draft.tracks.length} canciones · {remaining} pendientes
+              {t('{matched} de {total} canciones · {remaining} pendientes', {
+                matched,
+                total: draft.tracks.length,
+                remaining,
+              })}
             </Text>
             {draft.warning && (
-              <Text className='font-inter-regular text-[12px] text-muted'>{draft.warning}</Text>
+              <Text className='font-inter-regular text-[12px] text-muted'>
+                {t(
+                  knownMessage(
+                    draft.warning,
+                    'Spotify no indicó el total de canciones. Comprueba la cantidad antes de guardar.',
+                  ),
+                )}
+              </Text>
             )}
             <View className='h-[4px] bg-border rounded-full overflow-hidden'>
               <View
@@ -592,11 +613,13 @@ export default function PlaylistImportScreen() {
               <View className='flex-row gap-[8px] items-center'>
                 <ActivityIndicator color={Colors.primary} />
                 <Text className='font-inter-medium text-[13px] text-muted'>
-                  Buscando coincidencias…
+                  {t('Buscando coincidencias…')}
                 </Text>
               </View>
             )}
-            {!!error && <Text className='font-inter-regular text-[13px] text-muted'>{error}</Text>}
+            {!!error && (
+              <Text className='font-inter-regular text-[13px] text-muted'>{t(error)}</Text>
+            )}
           </View>
           <LegendList
             data={draft.tracks}
@@ -610,7 +633,9 @@ export default function PlaylistImportScreen() {
               <Pressable
                 className='min-h-[62px] py-[8px] flex-row items-center gap-[10px] border-b-hairline border-border'
                 accessibilityRole='button'
-                accessibilityLabel={`Revisar ${item.title}`}
+                accessibilityLabel={t('Revisar {title}', {
+                  title: item.title,
+                })}
                 disabled={busy}
                 onPress={() => openReview(index)}
               >
@@ -632,7 +657,7 @@ export default function PlaylistImportScreen() {
                   <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={2}>
                     {[
                       item.artist,
-                      states[item.state],
+                      t(states[item.state]),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -655,18 +680,18 @@ export default function PlaylistImportScreen() {
                 onPress={() => void run(async () => draft, true)}
               >
                 <Text className='font-inter-medium text-[14px] text-primary'>
-                  Resolver pendientes
+                  {t('Resolver pendientes')}
                 </Text>
               </Pressable>
             )}
             {busy ? (
               <ActionButton
-                label='Pausar importación'
+                label={t('Pausar importación')}
                 onPress={() => controller.current?.abort()}
               />
             ) : (
               <ActionButton
-                label='Guardar playlist'
+                label={t('Guardar playlist')}
                 disabled={!matched || !draft.title.trim()}
                 onPress={save}
               />
@@ -700,7 +725,7 @@ export default function PlaylistImportScreen() {
                   >
                     <Ionicons name={option.icon} size={23} color={Colors.primary} />
                     <Text className='font-inter-semibold text-[15px] text-primary flex-1'>
-                      {option.title}
+                      {t(option.title)}
                     </Text>
                     {source === option.id && (
                       <Ionicons name='checkmark' size={20} color={Colors.primary} />
@@ -710,7 +735,7 @@ export default function PlaylistImportScreen() {
               </View>
               {source === 'file' ? (
                 <ActionButton
-                  label='Seleccionar archivo'
+                  label={t('Seleccionar archivo')}
                   disabled={busy}
                   onPress={() => void pickFile()}
                 />
@@ -720,17 +745,17 @@ export default function PlaylistImportScreen() {
                     <TextInput
                       value={link}
                       onChangeText={setLink}
-                      placeholder='Pega el enlace de la playlist'
+                      placeholder={t('Pega el enlace de la playlist')}
                       placeholderTextColor={Colors.muted}
                       autoCapitalize='none'
                       autoCorrect={false}
                       editable={!busy}
                       keyboardType='url'
                       className='rounded-[14px] bg-surface px-[14px] py-[14px] font-inter-regular text-primary'
-                      accessibilityLabel='Enlace de playlist'
+                      accessibilityLabel={t('Enlace de playlist')}
                     />
                     <ActionButton
-                      label={busy ? 'Leyendo playlist…' : 'Importar playlist'}
+                      label={busy ? t('Leyendo playlist…') : t('Importar playlist')}
                       disabled={busy || !link.trim()}
                       onPress={() =>
                         void run((signal) => PlaylistImportService.fromLink(source, link, signal))
@@ -740,11 +765,11 @@ export default function PlaylistImportScreen() {
                 )
               )}
               {!!error && (
-                <Text className='font-inter-regular text-[13px] text-muted'>{error}</Text>
+                <Text className='font-inter-regular text-[13px] text-muted'>{t(error)}</Text>
               )}
               {!!drafts.length && (
                 <Text className='font-inter-bold text-[16px] text-primary mb-[8px]'>
-                  Importaciones pendientes
+                  {t('Importaciones pendientes')}
                 </Text>
               )}
             </View>
@@ -767,7 +792,9 @@ export default function PlaylistImportScreen() {
               <Pressable
                 className='w-[44px] h-[44px] items-center justify-center'
                 accessibilityRole='button'
-                accessibilityLabel={`Eliminar borrador ${value.title}`}
+                accessibilityLabel={t('Eliminar borrador {title}', {
+                  title: value.title,
+                })}
                 disabled={busy}
                 onPress={() => {
                   getMusicRepository().removePlaylistImport(value.id)

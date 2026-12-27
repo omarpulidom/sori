@@ -4,6 +4,7 @@ import { type ImageSourcePropType, Pressable, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 
 export function playlistCoverRadius(size: number) {
   return Math.min(11, Math.round((size * 11) / 140))
@@ -98,12 +99,14 @@ export function PlaylistCoverEditButton({
   onPress: () => void
   disabled?: boolean
 }) {
+  const t = useTranslation()
+
   return (
     <Pressable
       className='absolute bottom-[12px] right-[12px] w-[44px] h-[44px] rounded-full items-center justify-center disabled:opacity-40'
       style={GlossyStyles.button}
       accessibilityRole='button'
-      accessibilityLabel='Cambiar portada'
+      accessibilityLabel={t('Cambiar portada')}
       disabled={disabled}
       onPress={onPress}
     >

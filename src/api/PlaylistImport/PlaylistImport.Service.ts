@@ -1,4 +1,5 @@
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
+import { translateNow } from '@/lib/i18n'
 import { chooseMatch } from './PlaylistImport.Match'
 import { parsePlaylistFile, parseSpotifyEmbed } from './PlaylistImport.Parser'
 import {
@@ -75,7 +76,7 @@ export class PlaylistImportService {
     const id = normalizeLink(target, source)
     let data: Omit<ImportDraft, 'id' | 'source'>
     if (source === 'youtube') {
-      const playlist = await CatalogService.readPlaylistForImport(id, signal)
+      const playlist = await CatalogService.readPlaylistForImport(id, signal, translateNow)
       data = {
         ...playlist,
         sourceUrl: `https://music.youtube.com/playlist?list=${id}`,
@@ -92,7 +93,7 @@ export class PlaylistImportService {
         throw new Error(
           'No se pudo leer la playlist pública de Spotify. Intenta importarla desde un archivo.',
         )
-      data = parseSpotifyEmbed(await response.text(), id)
+      data = parseSpotifyEmbed(await response.text(), id, translateNow('Playlist de Spotify'))
     }
     signal.throwIfAborted()
     return ImportDraftSchema.parse({
@@ -104,7 +105,7 @@ export class PlaylistImportService {
 
   static fromFile(text: string, name: string) {
     return ImportDraftSchema.parse({
-      ...parsePlaylistFile(text, name),
+      ...parsePlaylistFile(text, name, translateNow('Playlist importada')),
       id: PlaylistImportService.id(),
       source: 'file',
     })

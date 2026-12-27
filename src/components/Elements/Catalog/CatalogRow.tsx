@@ -4,8 +4,12 @@ import { Pressable, Text, View } from 'react-native'
 import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
+import { catalogMetadata, useTranslation } from '@/lib/i18n'
 
-export const catalogLabels: Record<CatalogKind, string> = {
+export const catalogLabels: Record<
+  CatalogKind,
+  'Canciones' | 'Álbumes' | 'Artistas' | 'Playlists'
+> = {
   song: 'Canciones',
   album: 'Álbumes',
   artist: 'Artistas',
@@ -32,6 +36,8 @@ export function CatalogRow({
   onPress: () => void
   added?: boolean
 }) {
+  const t = useTranslation()
+
   const radius = item.kind === 'artist' ? 26 : 6
   const seconds = item.durationMs === undefined ? undefined : Math.floor(item.durationMs / 1000)
   const duration =
@@ -43,7 +49,13 @@ export function CatalogRow({
       onPress={onPress}
       disabled={added}
       accessibilityRole='button'
-      accessibilityLabel={added ? `${item.title}, en playlist` : item.title}
+      accessibilityLabel={
+        added
+          ? t('{title}, en playlist', {
+              title: item.title,
+            })
+          : item.title
+      }
       className='flex-row items-center gap-[12px] border-b-hairline border-border py-[9px]'
     >
       {item.artworkUri ? (
@@ -79,7 +91,7 @@ export function CatalogRow({
         {!!(item.subtitle || duration) && (
           <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
             {[
-              item.subtitle,
+              catalogMetadata(t, item.subtitle),
               duration,
             ]
               .filter(Boolean)

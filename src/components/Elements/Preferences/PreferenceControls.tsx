@@ -7,6 +7,7 @@ import { type Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 
 type Icon = keyof typeof Ionicons.glyphMap
 
@@ -19,6 +20,7 @@ export function PreferenceScreen({
   children: ReactNode
   scrollGesture?: ReturnType<typeof Gesture.Native>
 }) {
+  const t = useTranslation()
   const content = (
     <ScrollView contentContainerClassName='gap-5 px-[22px] pt-1 pb-8'>{children}</ScrollView>
   )
@@ -27,7 +29,7 @@ export function PreferenceScreen({
       <View className='flex-row items-center gap-3 px-[22px] pt-3 pb-4'>
         <Pressable
           accessibilityRole='button'
-          accessibilityLabel={'Volver'}
+          accessibilityLabel={t('Volver')}
           onPress={() => {
             if (router.canGoBack()) router.back()
             else router.replace('/')

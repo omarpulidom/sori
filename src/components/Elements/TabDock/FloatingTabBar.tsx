@@ -18,6 +18,7 @@ import { Colors } from '@/components/colors'
 import { Pressable } from '@/components/Elements/Pressable'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { cn } from '@/lib/cn'
+import { useTranslation } from '@/lib/i18n'
 import { usePlayerStore } from '@/store/player'
 import {
   DOCK_GAP,
@@ -105,6 +106,8 @@ function FloatingDock({
   onSelectTab: (name: TabName) => boolean | undefined
   insets: EdgeInsets
 }) {
+  const t = useTranslation()
+
   const { width } = useWindowDimensions()
   const availableWidth = width - insets.left - insets.right
   const dockWidth = Math.min(availableWidth - 28, 530)
@@ -304,7 +307,7 @@ function FloatingDock({
                       selected && 'font-inter-semibold text-primary',
                     )}
                   >
-                    {tab.label}
+                    {t(tab.label)}
                   </Text>
                 </Pressable>
               )
@@ -332,7 +335,7 @@ function FloatingDock({
           className='flex-1 items-center justify-center rounded-full'
           style={GlossyStyles.surface}
           accessibilityRole='button'
-          accessibilityLabel='Mostrar pestañas'
+          accessibilityLabel={t('Mostrar pestañas')}
           onPress={() => {
             compact.value = 0
           }}
@@ -359,7 +362,7 @@ function FloatingDock({
           className='flex-1 items-center justify-center rounded-full'
           style={GlossyStyles.surface}
           accessibilityRole='button'
-          accessibilityLabel='Buscar'
+          accessibilityLabel={t('Buscar')}
           onPress={() => selectTab('search')}
         >
           <Ionicons

@@ -8,6 +8,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
+import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useSeekProgress } from './useSeekProgress'
@@ -17,6 +18,8 @@ function formatTime(seconds: number) {
 }
 
 export function PlayerProgress({ track, onArtwork }: { track: PlayerTrack; onArtwork: boolean }) {
+  const t = useTranslation()
+
   const positionMs = usePlayerStore((state) => state.positionMs)
   const playbackId = usePlayerStore((state) => state.playbackId)
   const durationMs = usePlayerStore((state) => state.durationMs)
@@ -90,12 +93,15 @@ export function PlayerProgress({ track, onArtwork }: { track: PlayerTrack; onArt
           }}
           accessible
           accessibilityRole='adjustable'
-          accessibilityLabel='Posición de reproducción'
+          accessibilityLabel={t('Posición de reproducción')}
           accessibilityValue={{
             min: 0,
             max: durationSeconds,
             now: positionSeconds,
-            text: `${formatTime(positionSeconds)} de ${formatTime(durationSeconds)}`,
+            text: t('{position} de {duration}', {
+              position: formatTime(positionSeconds),
+              duration: formatTime(durationSeconds),
+            }),
           }}
           accessibilityActions={[
             {

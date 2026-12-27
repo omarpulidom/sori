@@ -7,6 +7,7 @@ import type { CatalogArtistReleaseSources, CatalogItem } from '@/api/Catalog/Cat
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { AlbumRow } from '@/components/Elements/TabDock/AlbumRow'
+import { useTranslation } from '@/lib/i18n'
 import { catalogAlbum } from '@/lib/musicData'
 
 type Release = VinylAlbum & {
@@ -116,6 +117,8 @@ export function ArtistReleases({
   remoteArtist?: CatalogItem
   releaseSources?: CatalogArtistReleaseSources
 }) {
+  const t = useTranslation()
+
   const albumsQuery = CatalogHooks.useArtistReleases(remoteArtist, releaseSources?.albums, 'albums')
   const singlesQuery = CatalogHooks.useArtistReleases(
     remoteArtist,
@@ -178,7 +181,7 @@ export function ArtistReleases({
     <View className='gap-[28px] pt-[24px] pb-[12px]'>
       {albums.length > 0 && (
         <ReleaseShelf
-          title='Álbumes'
+          title={t('Álbumes')}
           albums={albums}
           onLoadMore={
             releaseSources?.albums &&
@@ -194,7 +197,9 @@ export function ArtistReleases({
       {singles.length > 0 && (
         <ReleaseShelf
           title={
-            singles.some((release) => release.releaseType === 'ep') ? 'Sencillos y EP' : 'Sencillos'
+            singles.some((release) => release.releaseType === 'ep')
+              ? t('Sencillos y EP')
+              : t('Sencillos')
           }
           albums={singles}
           onLoadMore={

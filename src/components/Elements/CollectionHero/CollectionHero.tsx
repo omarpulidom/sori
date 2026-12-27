@@ -23,6 +23,7 @@ import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { COLLECTION_ARTWORK_FADE } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 
 // MaskedView's declarations reference the removed React Native NativeMethods type.
 const ArtworkMask = MaskedView as unknown as ComponentType<
@@ -190,12 +191,14 @@ export function CollectionHeroEditableTitle({
   disabled: boolean
   onChangeText: (title: string) => void
 }) {
+  const t = useTranslation()
+
   const textStyle = {
     fontSize: compact ? 26 : 34,
     lineHeight: compact ? 32 : 41,
     includeFontPadding: false,
   }
-  const placeholder = 'Nombre de la playlist'
+  const placeholder = t('Nombre de la playlist')
 
   return (
     <View
@@ -353,6 +356,8 @@ export function CollectionHeroToolbar({
     onPress: () => void
   }
 }) {
+  const t = useTranslation()
+
   const color = motion.toolbarOnArtwork ? Colors.onPrimary : Colors.primary
 
   return (
@@ -395,7 +400,7 @@ export function CollectionHeroToolbar({
           className='w-[44px] h-[44px] items-center justify-center rounded-full'
           style={GlossyStyles.translucentButton}
           accessibilityRole='button'
-          accessibilityLabel='Volver'
+          accessibilityLabel={t('Volver')}
           onPress={onBack}
         >
           <Ionicons name='chevron-back' size={25} color={color} />

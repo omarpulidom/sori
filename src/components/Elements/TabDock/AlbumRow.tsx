@@ -11,8 +11,10 @@ import {
   playlistCoverRadius,
 } from '@/components/Elements/RecentPlaylists/PlaylistCover'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
+import { catalogCredit, catalogMetadata, useTranslation } from '@/lib/i18n'
 
 export function AlbumRow({ album, gridSize }: { album: VinylAlbum; gridSize?: number }) {
+  const t = useTranslation()
   return (
     <CollectionRow
       collection={{
@@ -26,7 +28,7 @@ export function AlbumRow({ album, gridSize }: { album: VinylAlbum; gridSize?: nu
           : {}),
       }}
       title={album.title}
-      subtitle={album.artist}
+      subtitle={catalogCredit(t, album)}
       artwork={album.artwork}
       gridSize={gridSize}
     />
@@ -48,6 +50,8 @@ export function CollectionRow({
   playlistArtworks?: readonly ImageSourcePropType[]
   gridSize?: number
 }) {
+  const t = useTranslation()
+  const caption = catalogMetadata(t, subtitle)
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const size = gridSize ?? 62
   const radius = playlistArtworks
@@ -73,7 +77,7 @@ export function CollectionRow({
           : undefined
       }
       accessibilityRole='button'
-      accessibilityLabel={`${title}, ${subtitle}`}
+      accessibilityLabel={`${title}, ${caption}`}
       onPress={() => openCollection(collection, source, radius)}
     >
       {playlistArtworks ? (
@@ -126,7 +130,7 @@ export function CollectionRow({
           }
           numberOfLines={1}
         >
-          {subtitle}
+          {caption}
         </Text>
       </View>
       {!gridSize && (

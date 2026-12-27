@@ -4,9 +4,11 @@ import {
   PreferenceHeading,
   PreferenceScreen,
 } from '@/components/Elements/Preferences/PreferenceControls'
+import { useTranslation } from '@/lib/i18n'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
 export default function SongLayoutPreferences() {
+  const t = useTranslation()
   const library = useViewPreferences((state) => state.librarySongLayout)
   const collections = useViewPreferences((state) => state.collectionLayout)
   const artist = useViewPreferences((state) => state.artistSongLayout)
@@ -16,22 +18,22 @@ export default function SongLayoutPreferences() {
   const options = [
     {
       id: 'list',
-      label: 'Lista',
+      label: t('Lista'),
       image: require('../../assets/preferences/list.webp'),
       icon: 'list-outline',
     },
     {
       id: 'wheel',
-      label: 'Rueda',
+      label: t('Rueda'),
       image: require('../../assets/preferences/wheel.webp'),
       icon: 'disc-outline',
     },
   ] as const
 
   return (
-    <PreferenceScreen title={'Vista de canciones'}>
+    <PreferenceScreen title={t('Vista de canciones')}>
       <View className='gap-2'>
-        <PreferenceHeading>{'Canciones de Biblioteca'}</PreferenceHeading>
+        <PreferenceHeading>{t('Canciones de Biblioteca')}</PreferenceHeading>
         <PreferenceChoices<CollectionLayout>
           options={options}
           selected={library}
@@ -39,7 +41,7 @@ export default function SongLayoutPreferences() {
         />
       </View>
       <View className='gap-2'>
-        <PreferenceHeading>{'Álbumes y playlists'}</PreferenceHeading>
+        <PreferenceHeading>{t('Álbumes y playlists')}</PreferenceHeading>
         <PreferenceChoices<CollectionLayout>
           options={options}
           selected={collections}
@@ -47,7 +49,7 @@ export default function SongLayoutPreferences() {
         />
       </View>
       <View className='gap-2'>
-        <PreferenceHeading>{'Canciones de un artista'}</PreferenceHeading>
+        <PreferenceHeading>{t('Canciones de un artista')}</PreferenceHeading>
         <PreferenceChoices<CollectionLayout>
           options={options}
           selected={artist}

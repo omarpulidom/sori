@@ -5,11 +5,14 @@ import { Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { usePlaylistStore } from '@/store/playlists'
 import { CatalogBrowser } from './CatalogBrowser'
 
 export function PlaylistAddMusic({ id }: { id: string }) {
+  const t = useTranslation()
+
   const playlist = usePlaylistStore((state) =>
     state.playlists.find((item) => item.id === id && !item.removedFromLibrary),
   )
@@ -26,7 +29,7 @@ export function PlaylistAddMusic({ id }: { id: string }) {
         <Pressable
           onPress={() => router.back()}
           accessibilityRole='button'
-          accessibilityLabel='Volver'
+          accessibilityLabel={t('Volver')}
           className='w-[44px] h-[44px] rounded-full items-center justify-center'
           style={GlossyStyles.translucentButton}
         >
@@ -34,10 +37,10 @@ export function PlaylistAddMusic({ id }: { id: string }) {
         </Pressable>
         <View className='flex-1 min-w-0 gap-[3px]'>
           <Text className='font-inter-bold text-[20px] text-primary' accessibilityRole='header'>
-            Agregar música
+            {t('Agregar música')}
           </Text>
           <Text className='font-inter-regular text-[13px] text-muted' numberOfLines={1}>
-            {playlist?.title ?? 'Playlist no disponible'}
+            {playlist?.title ?? t('Playlist no disponible')}
           </Text>
         </View>
         <Pressable
@@ -46,7 +49,7 @@ export function PlaylistAddMusic({ id }: { id: string }) {
           className='px-[14px] h-[44px] justify-center rounded-full'
           style={GlossyStyles.button}
         >
-          <Text className='font-inter-semibold text-[14px] text-primary'>Listo</Text>
+          <Text className='font-inter-semibold text-[14px] text-primary'>{t('Listo')}</Text>
         </Pressable>
       </View>
       {playlist && (

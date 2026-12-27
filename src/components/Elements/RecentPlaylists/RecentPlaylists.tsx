@@ -4,6 +4,7 @@ import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import { getPlaylistTracks } from '@/lib/musicData'
 import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
 import { playlistArtwork } from '@/lib/playlistArtwork'
@@ -14,6 +15,8 @@ import { PlaylistCover, playlistCoverRadius } from './PlaylistCover'
 const RECENT_PLAYLIST_LIMIT = 3
 
 export function RecentPlaylists() {
+  const t = useTranslation()
+
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const { width } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(Math.max(width * 0.36, 140), 166))
@@ -42,7 +45,7 @@ export function RecentPlaylists() {
         accessibilityRole='header'
         className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
       >
-        playlists
+        {t('Playlists').toLowerCase()}
       </Text>
       <ScrollView
         horizontal
@@ -73,7 +76,9 @@ export function RecentPlaylists() {
             >
               <Pressable
                 accessibilityRole='button'
-                accessibilityLabel={`Abrir playlist ${playlist.title}`}
+                accessibilityLabel={t('Abrir playlist {title}', {
+                  title: playlist.title,
+                })}
                 onPress={() => openCollection(collection, source, radius)}
               >
                 {customArtwork ? (
@@ -111,12 +116,14 @@ export function RecentPlaylists() {
                     </Text>
                   </Pressable>
                   <Text className='font-inter-regular text-[11px] text-muted' numberOfLines={1}>
-                    {tracks.length} {tracks.length === 1 ? 'canción' : 'canciones'}
+                    {tracks.length} {tracks.length === 1 ? t('canción') : t('canciones')}
                   </Text>
                 </View>
                 <Pressable
                   accessibilityRole='button'
-                  accessibilityLabel={`Reproducir ${playlist.title}`}
+                  accessibilityLabel={t('Reproducir {title}', {
+                    title: playlist.title,
+                  })}
                   hitSlop={5}
                   className='w-[24px] h-[24px] items-center justify-center rounded-full'
                   style={GlossyStyles.translucentDarkButton}

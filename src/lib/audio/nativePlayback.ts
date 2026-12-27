@@ -4,6 +4,7 @@ import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { musicalTitle } from '@/api/Catalog/Catalog.Versions'
 import { getCachedArtwork } from '@/lib/artworkCache'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { translateNow } from '@/lib/i18n'
 import { type PlayerTrack, type RecentMusicEntry, readTrackItem } from '@/lib/musicData'
 import { albumFromSong } from '@/lib/recentMusic'
 import {
@@ -599,8 +600,8 @@ export function startNativePlayback(options: Options) {
       lastFailureRequest = next.request
       if (AppState.currentState === 'active')
         Alert.alert(
-          'No se pudo reproducir la canción',
-          'La fuente de audio no está disponible. Inténtalo de nuevo.',
+          translateNow('No se pudo reproducir la canción'),
+          translateNow('La fuente de audio no está disponible. Inténtalo de nuevo.'),
         )
     }
     schedulePump()

@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Text } from 'react-native'
 import { Colors } from '@/components/colors'
+import { type Message, useTranslation } from '@/lib/i18n'
 import {
   isAlphabeticalSort,
   SORT_CRITERIA,
@@ -10,7 +11,7 @@ import {
 } from '@/lib/musicSorting'
 import { MenuAction } from './OptionsMenu'
 
-const LABELS: Record<SortCriterion, string> = {
+const LABELS: Record<SortCriterion, Message> = {
   title: 'Título',
   name: 'Nombre',
   addedAt: 'Fecha de adición',
@@ -29,10 +30,12 @@ export function SortOptions({
   preference?: SortPreference
   onSelect: (criterion: SortCriterion) => void
 }) {
+  const t = useTranslation()
+
   return (
     <>
       <Text className='font-inter-medium text-[11px] text-muted px-[12px] pt-[6px]'>
-        Ordenar por
+        {t('Ordenar por')}
       </Text>
       {SORT_CRITERIA[section].map((criterion) => {
         const selected = preference?.criterion === criterion
@@ -40,12 +43,12 @@ export function SortOptions({
         return (
           <MenuAction
             key={criterion}
-            label={LABELS[criterion]}
+            label={t(LABELS[criterion])}
             selected={selected}
             accessibilityLabel={
               selected
-                ? `${LABELS[criterion]}, ${preference.direction === 'asc' ? 'ascendente' : 'descendente'}`
-                : LABELS[criterion]
+                ? `${t(LABELS[criterion])}, ${preference.direction === 'asc' ? t('ascendente') : t('descendente')}`
+                : t(LABELS[criterion])
             }
             onPress={() => onSelect(criterion)}
             trailing={

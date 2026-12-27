@@ -7,6 +7,7 @@ import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import { catalogTrack } from '@/lib/musicData'
 import { useSearchHistory } from '@/store/searchHistory'
 import { CatalogStatus } from './CatalogStatus'
@@ -20,6 +21,8 @@ export function CatalogBrowser({
   onChooseSong: (item: CatalogItem) => void
   addedIds: ReadonlySet<string>
 }) {
+  const t = useTranslation()
+
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [debounced, setDebounced] = useState('')
@@ -60,9 +63,9 @@ export function CatalogBrowser({
           >
             <Ionicons name='search-outline' size={23} color={Colors.muted} />
             <TextInput
-              accessibilityLabel='Buscar música'
+              accessibilityLabel={t('Buscar música')}
               autoCorrect={false}
-              placeholder='Buscar canciones'
+              placeholder={t('Buscar canciones')}
               placeholderTextColor={Colors.muted}
               value={query}
               onChangeText={setQuery}
@@ -82,7 +85,7 @@ export function CatalogBrowser({
                 className='w-[44px] h-[44px] rounded-full items-center justify-center'
                 style={GlossyStyles.translucentButton}
                 accessibilityRole='button'
-                accessibilityLabel='Cerrar búsqueda'
+                accessibilityLabel={t('Cerrar búsqueda')}
                 onPress={() => {
                   Keyboard.dismiss()
                   setQuery('')
@@ -102,7 +105,7 @@ export function CatalogBrowser({
         emptyContent={
           term && !waiting && results.isError ? (
             <CatalogStatus
-              message='No se pudieron cargar los resultados'
+              message={'No se pudieron cargar los resultados'}
               onRetry={() => void results.refetch()}
             />
           ) : undefined
@@ -131,11 +134,11 @@ export function CatalogBrowser({
         emptyMessage={
           term
             ? waiting || results.isPending
-              ? 'Buscando…'
+              ? t('Buscando…')
               : results.isError
-                ? 'No se pudieron cargar los resultados'
-                : 'Sin resultados'
-            : 'Busca una canción para agregarla'
+                ? t('No se pudieron cargar los resultados')
+                : t('Sin resultados')
+            : t('Busca una canción para agregarla')
         }
         onEndReached={
           term && !waiting && results.hasNextPage && !results.isFetchNextPageError

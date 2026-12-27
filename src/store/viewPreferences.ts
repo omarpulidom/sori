@@ -19,12 +19,15 @@ export type LayoutSection = 'playlists' | 'albums'
 export type LibraryLayout = 'grid' | 'list'
 
 export type PlayerLayout = 'current' | 'focused-artwork'
+export type LanguagePreference = 'system' | 'es' | 'en'
 
 type ViewPreferences = {
   homeSectionOrder: HomeSection[]
   playerLayout: PlayerLayout
+  language: LanguagePreference
   setHomeSectionOrder: (order: HomeSection[]) => void
   setPlayerLayout: (layout: PlayerLayout) => void
+  setLanguage: (language: LanguagePreference) => void
   collectionLayout: CollectionLayout
   artistSongLayout: CollectionLayout
   librarySongLayout: CollectionLayout
@@ -45,6 +48,7 @@ export const useViewPreferences = create<ViewPreferences>()(
     (set) => ({
       homeSectionOrder: defaultHomeSectionOrder,
       playerLayout: 'current',
+      language: 'system',
       setHomeSectionOrder: (order) =>
         set({
           homeSectionOrder: normalizeHomeSectionOrder(order),
@@ -52,6 +56,10 @@ export const useViewPreferences = create<ViewPreferences>()(
       setPlayerLayout: (playerLayout) =>
         set({
           playerLayout,
+        }),
+      setLanguage: (language) =>
+        set({
+          language,
         }),
       collectionLayout: 'wheel',
       artistSongLayout: 'list',
@@ -124,6 +132,12 @@ export const useViewPreferences = create<ViewPreferences>()(
           ...saved,
           homeSectionOrder: normalizeHomeSectionOrder(saved?.homeSectionOrder),
           playerLayout: saved?.playerLayout === 'focused-artwork' ? 'focused-artwork' : 'current',
+          language:
+            saved?.language === 'system' || saved?.language === 'en' || saved?.language === 'es'
+              ? saved.language
+              : saved
+                ? 'es'
+                : current.language,
           librarySorts: {
             ...current.librarySorts,
             ...saved?.librarySorts,
@@ -133,6 +147,7 @@ export const useViewPreferences = create<ViewPreferences>()(
       partialize: (state) => ({
         homeSectionOrder: state.homeSectionOrder,
         playerLayout: state.playerLayout,
+        language: state.language,
         collectionLayout: state.collectionLayout,
         artistSongLayout: state.artistSongLayout,
         librarySongLayout: state.librarySongLayout,

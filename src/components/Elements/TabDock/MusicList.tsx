@@ -31,6 +31,7 @@ import {
   TrackFavoriteButton,
   TrackRowDetails,
 } from '@/components/Elements/TrackRowDetails'
+import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { getAlbumTracks, type PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackDownloads } from '@/store/trackDownloads'
@@ -99,6 +100,8 @@ const MusicRow = memo(function MusicRow({
   isArtworkHidden: ReturnType<typeof useCollectionArtwork>['isArtworkHidden']
   onOptions: (selection: { item: MusicItem; index: number }) => void
 }) {
+  const t = useTranslation()
+
   const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
@@ -130,7 +133,7 @@ const MusicRow = memo(function MusicRow({
             : 'flex-1 min-w-0 flex-row items-center gap-[10px]'
         }
         accessibilityRole='button'
-        accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? 'Ir al artista' : albumCollection.kind === 'playlist' ? 'Ir a la playlist' : 'Ir al álbum') : added !== undefined ? (added ? 'Agregada a la playlist' : 'Agregar a playlist') : playing ? 'Pausar' : 'Reproducir'} ${item.title}, ${item.artist}`}
+        accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}`}
         onPress={() => onSelect(item, index)}
       >
         {!isAlbum ? (
@@ -155,7 +158,7 @@ const MusicRow = memo(function MusicRow({
                 {item.title}
               </Text>
               <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-                {item.artist}
+                {catalogCredit(t, item)}
               </Text>
             </View>
           </>
@@ -165,7 +168,7 @@ const MusicRow = memo(function MusicRow({
         <Pressable
           className='w-[36px] h-[44px] items-center justify-center'
           accessibilityRole='button'
-          accessibilityLabel={added ? 'Agregada a la playlist' : 'Agregar a la playlist'}
+          accessibilityLabel={added ? t('Agregada a la playlist') : t('Agregar a la playlist')}
           disabled={added}
           onPress={() => onSelect(item, index)}
         >
@@ -186,7 +189,9 @@ const MusicRow = memo(function MusicRow({
                   <Pressable
                     className='w-[36px] h-[44px] items-center justify-center'
                     accessibilityRole='button'
-                    accessibilityLabel={`Agregar a biblioteca ${item.title}`}
+                    accessibilityLabel={t('Agregar a biblioteca {title}', {
+                      title: item.title,
+                    })}
                     onPress={() => setMembership(item.id, true, item.catalogItem, searchReleases)}
                   >
                     <Ionicons name='add' size={trackAddIconSize} color={trackActionColor} />
@@ -202,7 +207,9 @@ const MusicRow = memo(function MusicRow({
           <Pressable
             className='w-[36px] h-[44px] items-center justify-center'
             accessibilityRole='button'
-            accessibilityLabel={`Opciones de ${item.title}`}
+            accessibilityLabel={t('Opciones de {title}', {
+              title: item.title,
+            })}
             onPress={() =>
               onOptions({
                 item,
@@ -261,6 +268,8 @@ export function MusicList({
     trackMenuSource?: TrackMenuSource
   }
 }) {
+  const t = useTranslation()
+
   const { fontScale } = useWindowDimensions()
   const scrollRef = useAnimatedRef<ScrollView>()
   const clampScrollStart = collection?.clampScrollStart ?? false
@@ -308,7 +317,7 @@ export function MusicList({
         <MenuAction
           destructive
           icon='trash-outline'
-          label='Eliminar de búsquedas recientes'
+          label={t('Eliminar de búsquedas recientes')}
           onPress={() => {
             setMenuSelection(null)
             onRemoveRecentSearch(recentSearchItem)
@@ -454,7 +463,7 @@ export function MusicList({
     experimental_hideItemsUntilMeasured: fontScale > 1,
     ListEmptyComponent: emptyContent ?? (
       <Text className='font-inter-regular text-muted text-center p-[20px]'>
-        {emptyMessage ?? (collection ? 'Sin canciones' : 'Sin resultados')}
+        {emptyMessage ?? (collection ? t('Sin canciones') : t('Sin resultados'))}
       </Text>
     ),
     renderItem,
@@ -506,10 +515,10 @@ export function MusicList({
         kind={menuItem ? itemCollection(menuItem).kind : undefined}
         actionLabel={
           menuItem && itemCollection(menuItem).kind === 'artist'
-            ? 'Ir al artista'
+            ? t('Ir al artista')
             : menuItem && itemCollection(menuItem).kind === 'playlist'
-              ? 'Ir a la playlist'
-              : 'Ir al álbum'
+              ? t('Ir a la playlist')
+              : t('Ir al álbum')
         }
         icon={
           menuItem && itemCollection(menuItem).kind === 'artist'

@@ -30,6 +30,7 @@ import { ScrollEdgeBackdrop } from '@/components/Elements/ScrollEdgeBackdrop'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { diagnostic } from '@/lib/diagnostics'
+import { useTranslation } from '@/lib/i18n'
 import { catalogMusicItem } from '@/lib/musicData'
 import { useSearchHistory } from '@/store/searchHistory'
 
@@ -44,6 +45,8 @@ const HEADER_TOP_PADDING = 16
 const BACKDROP_EXTENSION = 64
 
 export default function SearchScreen() {
+  const t = useTranslation()
+
   const { query: initialQuery } = useLocalSearchParams<{
     query?: string
   }>()
@@ -181,7 +184,7 @@ export default function SearchScreen() {
                 className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary'
                 accessibilityRole='header'
               >
-                buscar
+                {t('buscar')}
               </Text>
             </View>
           </Animated.View>
@@ -199,9 +202,9 @@ export default function SearchScreen() {
               >
                 <Ionicons name='search-outline' size={23} color={Colors.muted} />
                 <TextInput
-                  accessibilityLabel='Buscar música'
+                  accessibilityLabel={t('Buscar música')}
                   autoCorrect={false}
-                  placeholder='Canciones, artistas y álbumes'
+                  placeholder={t('Canciones, artistas y álbumes')}
                   placeholderTextColor={Colors.muted}
                   value={query}
                   onChangeText={setQuery}
@@ -227,7 +230,7 @@ export default function SearchScreen() {
                   className='w-[44px] h-[44px] rounded-full items-center justify-center'
                   style={GlossyStyles.translucentButton}
                   accessibilityRole='button'
-                  accessibilityLabel='Cerrar búsqueda'
+                  accessibilityLabel={t('Cerrar búsqueda')}
                   onPress={closeSearch}
                 >
                   <Ionicons name='close' size={24} color={Colors.primary} />
@@ -264,11 +267,11 @@ export default function SearchScreen() {
                     <Text
                       className={
                         kind === filter
-                          ? 'font-inter-semibold text-[13px] text-onPrimary'
+                          ? 'font-inter-semibold text-[13px] text-white'
                           : 'font-inter-medium text-[13px] text-primary'
                       }
                     >
-                      {filter === 'all' ? 'Todo' : catalogLabels[filter]}
+                      {filter === 'all' ? t('Todo') : t(catalogLabels[filter])}
                     </Text>
                   </Pressable>
                 ))}
@@ -294,6 +297,8 @@ const SearchResults = memo(function SearchResults({
   videoSearchEnabled: boolean
   header: ReactElement
 }) {
+  const t = useTranslation()
+
   const clearRecent = useSearchHistory((state) => state.clear)
   const catalogRecent = useSearchHistory((state) => state.catalogRecent)
   const rememberCatalog = useSearchHistory((state) => state.rememberCatalog)
@@ -391,17 +396,17 @@ const SearchResults = memo(function SearchResults({
       header={header}
       emptyContent={
         term && !waiting && !results.isPending && !videosPending && searchFailed ? (
-          <CatalogStatus message='No se pudieron cargar los resultados' onRetry={retrySearch} />
+          <CatalogStatus message={'No se pudieron cargar los resultados'} onRetry={retrySearch} />
         ) : undefined
       }
       emptyMessage={
         term
           ? waiting || results.isPending || videosPending
-            ? 'Buscando…'
+            ? t('Buscando…')
             : searchFailed
-              ? 'No se pudieron cargar los resultados'
-              : 'Sin resultados'
-          : 'Sin búsquedas recientes'
+              ? t('No se pudieron cargar los resultados')
+              : t('Sin resultados')
+          : t('Sin búsquedas recientes')
       }
       onEndReached={term && !waiting && (canLoadMore || canLoadMoreVideos) ? loadMore : undefined}
       onItemSelect={term ? rememberItem : undefined}
@@ -414,7 +419,7 @@ const SearchResults = memo(function SearchResults({
             onPress={clearRecent}
           >
             <Text className='font-inter-medium text-[12px] text-muted'>
-              Eliminar búsquedas recientes
+              {t('Eliminar búsquedas recientes')}
             </Text>
           </Pressable>
         ) : term &&
@@ -446,7 +451,7 @@ const SearchResults = memo(function SearchResults({
             onPress={loadMore}
           >
             <Text className='font-inter-medium text-[13px] text-primary'>
-              Cargar más resultados
+              {t('Cargar más resultados')}
             </Text>
           </Pressable>
         ) : undefined

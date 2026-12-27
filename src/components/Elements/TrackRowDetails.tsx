@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { Artwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
+import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 
 export const TRACK_ROW_HEIGHT = 62
@@ -20,6 +21,8 @@ export function TrackRowDetails({
   dark?: boolean
   trackNumber?: number
 }) {
+  const t = useTranslation()
+
   const trackArtwork = useTrackArtwork(trackNumber === undefined ? track : undefined)
   const size = dark ? 44 : 36
   const secondary = dark ? QUEUE_SECONDARY_COLOR : Colors.muted
@@ -71,7 +74,7 @@ export function TrackRowDetails({
           }}
           numberOfLines={1}
         >
-          {track?.title ?? 'Canción no disponible'}
+          {track?.title ?? t('Canción no disponible')}
         </Text>
         <Text
           className='font-inter-regular text-[12px]'
@@ -80,7 +83,7 @@ export function TrackRowDetails({
           }}
           numberOfLines={1}
         >
-          {track?.artist}
+          {track && catalogCredit(t, track)}
         </Text>
       </View>
     </>
@@ -96,12 +99,14 @@ export function TrackFavoriteButton({
   favorite: boolean
   onPress: () => void
 }) {
+  const t = useTranslation()
+
   const color = '#858d9a'
   return (
     <Pressable
       className='w-[36px] h-[44px] items-center justify-center'
       accessibilityRole='button'
-      accessibilityLabel={`${favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'} ${title}`}
+      accessibilityLabel={`${favorite ? t('Quitar de favoritos') : t('Agregar a favoritos')} ${title}`}
       accessibilityState={{
         selected: favorite,
       }}

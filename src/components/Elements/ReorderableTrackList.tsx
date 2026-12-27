@@ -38,6 +38,7 @@ import {
   TRACK_ROW_INSET,
   TrackRowDetails,
 } from '@/components/Elements/TrackRowDetails'
+import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 
 const HANDLE_WIDTH = 36
@@ -68,8 +69,10 @@ function TrackRowContent({
   onRemove,
   onMove,
 }: TrackRowProps) {
+  const t = useTranslation()
+
   const { track } = entry
-  const title = track?.title ?? 'Canción no disponible'
+  const title = track?.title ?? t('Canción no disponible')
   const secondary = dark ? secondaryColor : Colors.muted
   return (
     <View
@@ -83,7 +86,13 @@ function TrackRowContent({
       <Pressable
         className='flex-1 min-w-0 flex-row items-center gap-[10px]'
         accessibilityRole={onPlay ? 'button' : undefined}
-        accessibilityLabel={onPlay ? `Reproducir ${title}` : undefined}
+        accessibilityLabel={
+          onPlay
+            ? t('Reproducir {title}', {
+                title: title,
+              })
+            : undefined
+        }
         disabled={!onPlay}
         accessible={onPlay !== undefined}
         onPress={() => onPlay?.(entry)}
@@ -97,7 +106,10 @@ function TrackRowContent({
         <Pressable
           style={styles.removeButton}
           accessibilityRole='button'
-          accessibilityLabel={`Quitar ${title} ${removalLabel}`}
+          accessibilityLabel={t('Quitar {title} {subtitle}', {
+            title: title,
+            subtitle: removalLabel,
+          })}
           onPress={() => onRemove?.(entry)}
         >
           <Ionicons name='close' size={23} color={secondary} />
@@ -106,15 +118,17 @@ function TrackRowContent({
           style={styles.handle}
           accessible={onMove !== undefined}
           accessibilityRole='adjustable'
-          accessibilityLabel={`Reordenar ${title}`}
+          accessibilityLabel={t('Reordenar {title}', {
+            title: title,
+          })}
           accessibilityActions={[
             {
               name: 'increment',
-              label: 'Mover hacia abajo',
+              label: t('Mover hacia abajo'),
             },
             {
               name: 'decrement',
-              label: 'Mover hacia arriba',
+              label: t('Mover hacia arriba'),
             },
           ]}
           onAccessibilityAction={(event) =>
@@ -200,7 +214,8 @@ export function ReorderableTrackList({
   bottomPadding?: number
   bottomObstruction?: number
 }) {
-  const removalLabel = dark ? 'de la cola' : 'de la playlist'
+  const t = useTranslation()
+  const removalLabel = t(dark ? 'de la cola' : 'de la playlist')
   const rowCount = rows.length
   const rowHeight = dark ? QUEUE_ROW_HEIGHT : TRACK_ROW_HEIGHT
   const fixedItemSize = useCallback(

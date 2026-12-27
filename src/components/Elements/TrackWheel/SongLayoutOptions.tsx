@@ -1,4 +1,5 @@
 import { MenuAction } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { useTranslation } from '@/lib/i18n'
 import type { CollectionLayout } from '@/store/viewPreferences'
 
 const LAYOUTS = [
@@ -21,13 +22,14 @@ export function SongLayoutOptions({
   layout: CollectionLayout
   onSelect: (layout: CollectionLayout) => void
 }) {
+  const t = useTranslation()
   return (
     <>
       {LAYOUTS.map((item) => (
         <MenuAction
           key={item.key}
           icon={item.icon}
-          label={item.title}
+          label={t(item.title)}
           selected={layout === item.key}
           onPress={() => onSelect(item.key)}
         />

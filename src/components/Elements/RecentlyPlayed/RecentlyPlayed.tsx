@@ -4,10 +4,12 @@ import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { catalogAlbum, readAlbumItem, readArtistItem } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 
 export function RecentlyPlayed() {
+  const t = useTranslation()
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('recent')
   const { railRef, refresh } = useHomeAlbumVisibility('recent')
   const { width } = useWindowDimensions()
@@ -22,7 +24,7 @@ export function RecentlyPlayed() {
         accessibilityRole='header'
         className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
       >
-        recently played
+        {t('Reproducidos recientemente').toLowerCase()}
       </Text>
       <ScrollView
         ref={railRef}
@@ -44,7 +46,9 @@ export function RecentlyPlayed() {
           const artist = entry.kind === 'artist'
           const item = artist ? readArtistItem(entry.id) : readAlbumItem(entry.id)
           if (!item) return null
-          const { artwork, title, artist: subtitle } = catalogAlbum(item)
+          const album = catalogAlbum(item)
+          const { artwork, title } = album
+          const subtitle = catalogCredit(t, album)
           if (!artwork || !title) return null
 
           return (

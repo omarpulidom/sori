@@ -7,6 +7,7 @@ import {
   PreferenceHeading,
   PreferenceScreen,
 } from '@/components/Elements/Preferences/PreferenceControls'
+import { useTranslation } from '@/lib/i18n'
 import { type PlayerLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const currentPlayerPreview = require('../../assets/preferences/current.webp')
@@ -47,26 +48,27 @@ function FocusedArtworkPreview({ height }: { height: number }) {
 }
 
 export default function AppearancePreferences() {
+  const t = useTranslation()
   const layout = useViewPreferences((state) => state.playerLayout)
   const setLayout = useViewPreferences((state) => state.setPlayerLayout)
 
   return (
-    <PreferenceScreen title={'Apariencia'}>
+    <PreferenceScreen title={t('Apariencia')}>
       <View className='gap-2'>
-        <PreferenceHeading>{'Reproductor grande'}</PreferenceHeading>
+        <PreferenceHeading>{t('Reproductor grande')}</PreferenceHeading>
         <PreferenceChoices<PlayerLayout>
           selected={layout}
           onSelect={setLayout}
           options={[
             {
               id: 'current',
-              label: 'Actual',
+              label: t('Actual'),
               image: currentPlayerPreview,
               icon: 'musical-notes-outline',
             },
             {
               id: 'focused-artwork',
-              label: 'Portada enfocada',
+              label: t('Portada enfocada'),
               renderPreview: (height) => <FocusedArtworkPreview height={height} />,
               icon: 'image-outline',
             },

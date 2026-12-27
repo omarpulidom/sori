@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSPhotoLibraryUsageDescription": "Allow Sori to choose cover artwork from your photo library."
+  }
+}

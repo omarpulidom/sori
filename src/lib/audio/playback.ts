@@ -9,6 +9,7 @@ import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { musicalTitle } from '@/api/Catalog/Catalog.Versions'
 import { getCachedArtwork } from '@/lib/artworkCache'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { translateNow } from '@/lib/i18n'
 import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { albumFromSong } from '@/lib/recentMusic'
@@ -397,8 +398,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       })
       if (AppState.currentState === 'active')
         Alert.alert(
-          'No se pudo reproducir el archivo descargado',
-          'Intenta eliminar la descarga y volver a descargar la canción.',
+          translateNow('No se pudo reproducir el archivo descargado'),
+          translateNow('Intenta eliminar la descarga y volver a descargar la canción.'),
         )
       return
     }
@@ -450,8 +451,8 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     })
     if (AppState.currentState === 'active') {
       Alert.alert(
-        'No se pudo reproducir la canción',
-        'La fuente de audio no está disponible. Inténtalo de nuevo.',
+        translateNow('No se pudo reproducir la canción'),
+        translateNow('La fuente de audio no está disponible. Inténtalo de nuevo.'),
       )
     }
   }

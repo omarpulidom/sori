@@ -5,6 +5,7 @@ import type { PlayerTrack } from '@/lib/musicData'
 import { musicTrackId } from '@/lib/musicDb/models'
 import { artistNameKey } from '@/lib/musicReleaseAudience'
 import { confirmedRecording, sameRecording } from '@/lib/recordingIdentity'
+import { type Translator, translators } from '@/lib/translations/messages'
 
 function imageKey(uri: string) {
   return /^https:\/\/(?:lh\d+\.googleusercontent\.com|yt3\.(?:googleusercontent\.com|ggpht\.com))\//i.test(
@@ -44,6 +45,7 @@ export function songArtworkChoices(
   items: readonly CatalogItem[],
   selectedUri?: string,
   confirmedReleases: readonly CatalogItem[] = [],
+  t: Translator = translators.es,
 ) {
   const song = track.catalogItem
   const recordings = song
@@ -94,11 +96,13 @@ export function songArtworkChoices(
   const defaultUri = songArtworkUri(track.artwork)
   const defaultRelease = releases.find((item) => item.id === track.albumId)
   if (defaultUri && !videoImages.has(imageKey(defaultUri)))
-    add(defaultUri, defaultRelease?.title ?? 'Portada predeterminada')
+    add(defaultUri, defaultRelease?.title ?? t('Portada predeterminada'))
   for (const release of releases)
     add(
       release.artworkUri,
-      `${release.releaseType === 'single' ? 'Sencillo' : 'Lanzamiento'} · ${release.title}`,
+      t(release.releaseType === 'single' ? 'Sencillo · {title}' : 'Lanzamiento · {title}', {
+        title: release.title,
+      }),
     )
   for (const item of [
     ...recordings,
@@ -109,7 +113,12 @@ export function songArtworkChoices(
       : []),
   ]) {
     if (!isMusicVideo(item) && item.artworkUri && !videoImages.has(imageKey(item.artworkUri)))
-      add(item.artworkUri, `Canción · ${item.album?.title ?? item.title}`)
+      add(
+        item.artworkUri,
+        t('Canción · {title}', {
+          title: item.album?.title ?? item.title,
+        }),
+      )
   }
 
   const confirmedIds = recordings.flatMap((item) =>

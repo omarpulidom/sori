@@ -10,6 +10,7 @@ import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
+import { useTranslation } from '@/lib/i18n'
 import { getPlaylistTracks, type PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { songArtworkChoices } from '@/lib/songArtworkChoices'
@@ -55,6 +56,8 @@ function TrackOptions({
   onClose: () => void
   onNavigate?: (collection: Collection) => void
 }) {
+  const t = useTranslation()
+
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
   const requestDownload = useTrackDownloads((state) => state.request)
   const {
@@ -116,7 +119,7 @@ function TrackOptions({
             <MenuAction
               compact
               icon={favorite ? 'heart' : 'heart-outline'}
-              label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+              label={favorite ? t('Quitar de favoritos') : t('Agregar a favoritos')}
               onPress={() => toggleFavorite(track.id, track.catalogItem)}
             />
           )}
@@ -124,7 +127,7 @@ function TrackOptions({
             <MenuAction
               compact
               icon='add-circle-outline'
-              label='Agregar a biblioteca'
+              label={t('Agregar a biblioteca')}
               onPress={() => setMembership(track.id, true, track.catalogItem)}
             />
           )}
@@ -134,16 +137,16 @@ function TrackOptions({
       {track.catalogItem && (
         <MenuAction
           icon='information-circle-outline'
-          label='Ir a la canción'
+          label={t('Ir a la canción')}
           onPress={() => {
             onClose()
             if (track.catalogItem) openCatalogItem(track.catalogItem)
           }}
         />
       )}
-      <MenuAction icon='list-outline' label='Agregar a playlist' onPress={onChoosePlaylist} />
+      <MenuAction icon='list-outline' label={t('Agregar a playlist')} onPress={onChoosePlaylist} />
       {onChooseArtwork && (
-        <MenuAction icon='image-outline' label='Cambiar portada' onPress={onChooseArtwork} />
+        <MenuAction icon='image-outline' label={t('Cambiar portada')} onPress={onChooseArtwork} />
       )}
       <MenuDivider />
       <CollectionQueueActions
@@ -158,14 +161,14 @@ function TrackOptions({
           {albumId && (
             <MenuAction
               icon='albums-outline'
-              label='Ir al álbum'
+              label={t('Ir al álbum')}
               onPress={() => goToCollection('album', albumId)}
             />
           )}
           {artistId && (
             <MenuAction
               icon='person-outline'
-              label='Ir al artista'
+              label={t('Ir al artista')}
               onPress={() => goToCollection('artist', artistId)}
             />
           )}
@@ -176,7 +179,7 @@ function TrackOptions({
         <MenuAction
           destructive
           icon='remove-circle-outline'
-          label='Eliminar de la playlist'
+          label={t('Eliminar de la playlist')}
           onPress={() => {
             onClose()
             removeTrack(playlistId, track.id)
@@ -186,7 +189,7 @@ function TrackOptions({
       {!downloaded && inLibrary && (
         <MenuAction
           icon='arrow-down'
-          label='Descargar'
+          label={t('Descargar')}
           onPress={() => {
             requestDownload([
               track,
@@ -205,7 +208,7 @@ function TrackOptions({
         <MenuAction
           destructive
           icon='trash-outline'
-          label='Eliminar de la biblioteca'
+          label={t('Eliminar de la biblioteca')}
           onPress={() => {
             onClose()
             setMembership(track.id, false, track.catalogItem)
@@ -233,6 +236,8 @@ export function TrackOptionsMenu({
   onNavigate?: (collection: Collection) => void
   additionalActions?: ReactNode
 }) {
+  const t = useTranslation()
+
   const [panel, setPanel] = useState<'playlist' | 'artwork'>()
   const artworkOverride = useSongArtworkUri(track)
   const song = track?.catalogItem
@@ -300,6 +305,7 @@ export function TrackOptionsMenu({
         ],
         artworkOverride,
         confirmedReleases,
+        t,
       ),
     [
       track,
@@ -307,6 +313,7 @@ export function TrackOptionsMenu({
       remoteArtwork,
       artworkOverride,
       confirmedReleases,
+      t,
     ],
   )
   const canChangeArtwork =
@@ -396,13 +403,13 @@ export function TrackOptionsMenu({
               <>
                 <MenuAction
                   icon='chevron-back'
-                  label='Portada de la canción'
+                  label={t('Portada de la canción')}
                   onPress={() => setPanel(undefined)}
                 />
                 <MenuDivider />
                 <MenuAction
                   icon='albums-outline'
-                  label='Portada predeterminada'
+                  label={t('Portada predeterminada')}
                   selected={!artworkOverride}
                   trailing={
                     artwork.defaultUri ? (

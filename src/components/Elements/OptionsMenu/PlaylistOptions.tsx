@@ -1,3 +1,4 @@
+import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
 import type { SortCriterion, SortPreference } from '@/lib/musicSorting'
@@ -29,6 +30,8 @@ export function PlaylistOptions({
   onAddMusic: () => void
   onClose: () => void
 }) {
+  const t = useTranslation()
+
   const removeFromLibrary = usePlaylistStore((state) => state.removeFromLibrary)
   const inLibrary = usePlaylistStore((state) =>
     state.playlists.some((item) => item.id === playlist.id && !item.removedFromLibrary),
@@ -39,15 +42,19 @@ export function PlaylistOptions({
       <MenuDivider />
       <MenuAction
         icon='list-outline'
-        label='Agregar a playlist'
+        label={t('Agregar a playlist')}
         disabled={!tracks.length}
         onPress={onChoosePlaylist}
       />
       {inLibrary && (
         <>
           <MenuDivider />
-          <MenuAction icon='musical-notes-outline' label='Agregar música' onPress={onAddMusic} />
-          <MenuAction icon='create-outline' label='Editar' onPress={onEdit} />
+          <MenuAction
+            icon='musical-notes-outline'
+            label={t('Agregar música')}
+            onPress={onAddMusic}
+          />
+          <MenuAction icon='create-outline' label={t('Editar')} onPress={onEdit} />
         </>
       )}
       <MenuDivider />
@@ -67,7 +74,7 @@ export function PlaylistOptions({
           <MenuAction
             destructive
             icon='trash-outline'
-            label='Eliminar de la biblioteca'
+            label={t('Eliminar de la biblioteca')}
             onPress={() => {
               removeFromLibrary(playlist.id)
               onClose()

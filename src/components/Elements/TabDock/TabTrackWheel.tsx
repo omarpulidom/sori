@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
-import { Text, View } from 'react-native'
+import { type ReactElement, useCallback, useState } from 'react'
+import { View } from 'react-native'
 import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
@@ -24,10 +24,12 @@ export function TabTrackWheel({
   tracks,
   active,
   onDownload,
+  emptyContent,
 }: {
   tracks: PlayerTrack[]
   active: boolean
   onDownload: () => void
+  emptyContent: ReactElement
 }) {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()
@@ -135,9 +137,7 @@ export function TabTrackWheel({
           onPlay={playTrack}
         />
       ) : (
-        <View className='flex-1 items-center justify-center'>
-          <Text className='font-inter-regular text-[15px] text-muted'>Sin canciones</Text>
-        </View>
+        emptyContent
       )}
       {active && tracks.length > 0 && (
         <Animated.View

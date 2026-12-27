@@ -49,6 +49,7 @@ import { Artwork, ArtworkBackdrop, useTrackArtwork } from '@/components/Elements
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
@@ -82,6 +83,8 @@ const snapPoints = [
 ]
 
 function PlayerBackdrop(props: BottomSheetBackdropProps) {
+  const t = useTranslation()
+
   return (
     <BottomSheetBackdrop
       {...props}
@@ -91,7 +94,7 @@ function PlayerBackdrop(props: BottomSheetBackdropProps) {
       pressBehavior='close'
       enableTouchThrough={false}
       accessibilityRole='button'
-      accessibilityLabel={'Cerrar reproductor'}
+      accessibilityLabel={t('Cerrar reproductor')}
     />
   )
 }
@@ -282,6 +285,8 @@ function PlayerSheetContent({
   onToggleLyrics: () => void
   onOpenMenu: (track: PlayerTrack) => void
 }) {
+  const t = useTranslation()
+
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
   const focusedArtwork = useViewPreferences((state) => state.playerLayout === 'focused-artwork')
@@ -381,7 +386,7 @@ function PlayerSheetContent({
           style={panelVisible ? styles.queueArtist : styles.trackArtist}
           numberOfLines={1}
         >
-          {track.artist}
+          {catalogCredit(t, track)}
         </Text>
       </View>
       {queueVisible && (
@@ -395,7 +400,11 @@ function PlayerSheetContent({
           accessible
           accessibilityRole='image'
           accessibilityLabel={
-            isPlaying ? 'Sonando ahora' : playRequested ? 'Cargando audio' : 'Reproducción en pausa'
+            isPlaying
+              ? t('Sonando ahora')
+              : playRequested
+                ? t('Cargando audio')
+                : t('Reproducción en pausa')
           }
         >
           {waveformHeights.map((barHeight, index) => (
@@ -421,7 +430,7 @@ function PlayerSheetContent({
         lyricsVisible ? GlossyStyles.translucentSelectedButton : GlossyStyles.translucentButton,
       ]}
       accessibilityRole='button'
-      accessibilityLabel={lyricsVisible ? 'Cerrar letras' : 'Letras'}
+      accessibilityLabel={lyricsVisible ? t('Cerrar letras') : t('Letras')}
       accessibilityState={{
         selected: lyricsVisible,
       }}
@@ -455,7 +464,7 @@ function PlayerSheetContent({
           style={styles.groupButton}
           disabled={!syncedLyricsVisible}
           accessibilityRole='switch'
-          accessibilityLabel={'Seguir la letra automáticamente'}
+          accessibilityLabel={t('Seguir la letra automáticamente')}
           accessibilityState={{
             checked: followingLyrics,
           }}
@@ -471,7 +480,7 @@ function PlayerSheetContent({
       <Pressable
         style={styles.groupButton}
         accessibilityRole='button'
-        accessibilityLabel={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+        accessibilityLabel={favorite ? t('Quitar de favoritos') : t('Agregar a favoritos')}
         accessibilityState={{
           selected: favorite,
         }}
@@ -482,7 +491,7 @@ function PlayerSheetContent({
       <Pressable
         style={styles.groupButton}
         accessibilityRole='button'
-        accessibilityLabel={'Opciones de la canción'}
+        accessibilityLabel={t('Opciones de la canción')}
         onPress={() => onOpenMenu(track)}
       >
         <Ionicons name='ellipsis-horizontal' size={25} color={controlColor} />
@@ -496,7 +505,9 @@ function PlayerSheetContent({
         queueVisible ? GlossyStyles.translucentSelectedButton : GlossyStyles.translucentButton,
       ]}
       accessibilityRole='button'
-      accessibilityLabel={queueVisible ? 'Cerrar cola de reproducción' : 'Cola de reproducción'}
+      accessibilityLabel={
+        queueVisible ? t('Cerrar cola de reproducción') : t('Cola de reproducción')
+      }
       accessibilityState={{
         selected: queueVisible,
       }}
@@ -513,7 +524,7 @@ function PlayerSheetContent({
           transportWidth,
         ]}
         accessibilityRole='button'
-        accessibilityLabel={'Reproducción aleatoria'}
+        accessibilityLabel={t('Reproducción aleatoria')}
         accessibilityState={{
           selected: shuffleEnabled,
         }}
@@ -531,7 +542,7 @@ function PlayerSheetContent({
           transportWidth,
         ]}
         accessibilityRole='button'
-        accessibilityLabel={'Anterior'}
+        accessibilityLabel={t('Anterior')}
         onPress={() => previous('player_sheet')}
       >
         <Ionicons name='play-back' size={36} color={controlColor} />
@@ -542,7 +553,7 @@ function PlayerSheetContent({
           transportWidth,
         ]}
         accessibilityRole='button'
-        accessibilityLabel={playRequested ? 'Pausar' : 'Reproducir'}
+        accessibilityLabel={playRequested ? t('Pausar') : t('Reproducir')}
         onPress={togglePlaying}
       >
         <Ionicons name={playRequested ? 'pause' : 'play'} size={46} color={controlColor} />
@@ -553,7 +564,7 @@ function PlayerSheetContent({
           transportWidth,
         ]}
         accessibilityRole='button'
-        accessibilityLabel={'Siguiente'}
+        accessibilityLabel={t('Siguiente')}
         onPress={() => next('player_sheet')}
       >
         <Ionicons name='play-forward' size={36} color={controlColor} />
@@ -566,10 +577,10 @@ function PlayerSheetContent({
         accessibilityRole='button'
         accessibilityLabel={
           repeatMode === 'one'
-            ? 'Repetir canción'
+            ? t('Repetir canción')
             : repeatMode === 'all'
-              ? 'Repetir cola'
-              : 'Repetición desactivada'
+              ? t('Repetir cola')
+              : t('Repetición desactivada')
         }
         accessibilityState={{
           selected: repeatMode !== 'off',

@@ -7,6 +7,7 @@ import {
   useDownloadSummary,
 } from '@/components/Elements/Downloads/DownloadControls'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary, useTracksOutsideLibrary } from '@/store/trackLibrary'
@@ -155,6 +156,8 @@ export function SongActions({
   onDownload,
   onPlay,
 }: SongActionsProps) {
+  const t = useTranslation()
+
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
   const missingTracks = useTracksOutsideLibrary(tracks, downloadedIds)
   const saveTracks = useTrackLibrary((state) => state.saveTracks)
@@ -166,7 +169,7 @@ export function SongActions({
       leading={[
         {
           icon: 'shuffle',
-          label: 'Reproducción aleatoria',
+          label: t('Reproducción aleatoria'),
           onPress: onShuffle,
           selected: shuffleActive,
           disabled,
@@ -176,7 +179,7 @@ export function SongActions({
           ? [
               {
                 icon: inLibrary ? ('arrow-down' as const) : ('add' as const),
-                label: inLibrary ? 'Descargar canciones' : 'Agregar canciones a biblioteca',
+                label: inLibrary ? t('Descargar canciones') : t('Agregar canciones a biblioteca'),
                 onPress: inLibrary ? onDownload : () => saveTracks(missingTracks),
                 disabled: !tracks.length || (summary.pending && summary.allRequested),
                 downloading: summary.pending && summary.allRequested,
@@ -188,13 +191,15 @@ export function SongActions({
       ]}
       trailing={{
         icon: 'play',
-        label: 'Reproducir canciones',
+        label: t('Reproducir canciones'),
         onPress: onPlay,
         disabled,
       }}
     />
   )
 }
+
+export const SONG_LIST_ACTION_BOTTOM_PADDING = 12
 
 export function SongListActions({
   topPadding = 19,
@@ -204,9 +209,9 @@ export function SongListActions({
 }) {
   return (
     <View
-      className='pb-[12px]'
       style={{
         paddingTop: topPadding,
+        paddingBottom: SONG_LIST_ACTION_BOTTOM_PADDING,
       }}
     >
       <SongActions {...props} />

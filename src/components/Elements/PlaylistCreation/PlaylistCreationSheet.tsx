@@ -35,6 +35,7 @@ import {
   PlaylistCoverEditButton,
 } from '@/components/Elements/RecentPlaylists/PlaylistCover'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { knownMessage, type Message, translateNow, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import {
   pickPlaylistArtwork,
@@ -60,8 +61,17 @@ function defaultTitle() {
     .playlists.filter((playlist) => !playlist.removedFromLibrary)
   const titles = new Set(playlists.map((playlist) => playlist.title))
   let number = playlists.length + 1
-  while (titles.has(`Mi playlist #${number}`)) number++
-  return `Mi playlist #${number}`
+  while (
+    titles.has(
+      translateNow('Mi playlist #{number}', {
+        number,
+      }),
+    )
+  )
+    number++
+  return translateNow('Mi playlist #{number}', {
+    number,
+  })
 }
 
 function CreationBackdrop(props: BottomSheetBackdropProps) {
@@ -78,6 +88,8 @@ function CreationBackdrop(props: BottomSheetBackdropProps) {
 }
 
 export function PlaylistCreationProvider({ children }: { children: ReactNode }) {
+  const t = useTranslation()
+
   const sheet = useRef<BottomSheetModal>(null)
   const input = useRef<ComponentRef<typeof BottomSheetTextInput>>(null)
   const request = useRef<CreationRequest | null>(null)
@@ -89,7 +101,7 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
   const [artworks, setArtworks] = useState<readonly ImageSourcePropType[]>([])
   const [draftUri, setDraftUri] = useState<string>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Message | ''>('')
   const insets = useSafeAreaInsets()
 
   const present = useCallback((options: CreationRequest = {}) => {
@@ -174,17 +186,17 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
       return
     }
     Keyboard.dismiss()
-    Alert.alert('Portada de la playlist', undefined, [
+    Alert.alert(t('Portada de la playlist'), undefined, [
       {
-        text: 'Elegir foto',
+        text: t('Elegir foto'),
         onPress: () => void chooseCover(),
       },
       {
-        text: 'Quitar portada',
+        text: t('Quitar portada'),
         onPress: () => setDraftUri(undefined),
       },
       {
-        text: 'Cancelar',
+        text: t('Cancelar'),
         style: 'cancel',
       },
     ])
@@ -230,7 +242,7 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
         }
       }
       if (request.current === options) {
-        setError(cause instanceof Error ? cause.message : 'No se pudo crear la playlist.')
+        setError(knownMessage(cause, 'No se pudo crear la playlist.'))
         busyRef.current = false
         setBusy(false)
       }
@@ -288,7 +300,7 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
               className='w-[44px] h-[44px] rounded-full items-center justify-center disabled:opacity-40'
               style={GlossyStyles.button}
               accessibilityRole='button'
-              accessibilityLabel='Cerrar'
+              accessibilityLabel={t('Cerrar')}
               disabled={busy}
               onPress={close}
             >
@@ -318,14 +330,14 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
               className='font-inter-semibold text-[20px] tracking-[-0.5px] text-primary text-center'
               accessibilityRole='header'
             >
-              Ponle nombre a tu playlist
+              {t('Ponle nombre a tu playlist')}
             </Text>
             <BottomSheetTextInput
               ref={input}
-              accessibilityLabel='Nombre de la playlist'
+              accessibilityLabel={t('Nombre de la playlist')}
               value={title}
               onChangeText={setTitle}
-              placeholder='Nombre'
+              placeholder={t('Nombre')}
               placeholderTextColor={Colors.muted}
               selectionColor={Colors.selected}
               cursorColor={Colors.primary}
@@ -343,7 +355,7 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
                 className='font-inter-regular text-[13px] text-primary text-center'
                 accessibilityRole='alert'
               >
-                {error}
+                {t(error)}
               </Text>
             )}
             <Pressable
@@ -354,7 +366,7 @@ export function PlaylistCreationProvider({ children }: { children: ReactNode }) 
               onPress={() => void create()}
             >
               <Text className='font-inter-semibold text-[16px] text-primary'>
-                {busy ? 'Guardando…' : 'Crear'}
+                {busy ? t('Guardando…') : t('Crear')}
               </Text>
             </Pressable>
           </View>

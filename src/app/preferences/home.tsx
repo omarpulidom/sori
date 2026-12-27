@@ -23,6 +23,7 @@ import {
   homeSectionLabels,
   moveHomeSection,
 } from '@/lib/homeSections'
+import { useLanguage, useTranslation } from '@/lib/i18n'
 import { useViewPreferences } from '@/store/viewPreferences'
 
 type Drag = {
@@ -37,12 +38,19 @@ const idle: Drag = {
 }
 
 export default function HomePreferences() {
+  const t = useTranslation()
+  const language = useLanguage()
   const focused = useIsFocused()
   const reduceMotion = useReducedMotion()
   const animatePreview = focused && !reduceMotion
-  const preview = animatePreview
-    ? require('../../assets/preferences/home-spanish.gif')
-    : require('../../assets/preferences/home-spanish.webp')
+  const preview =
+    language === 'en'
+      ? animatePreview
+        ? require('../../assets/preferences/home-english.gif')
+        : require('../../assets/preferences/home-english.webp')
+      : animatePreview
+        ? require('../../assets/preferences/home-spanish.gif')
+        : require('../../assets/preferences/home-spanish.webp')
   const order = useViewPreferences((state) => state.homeSectionOrder)
   const saveOrder = useViewPreferences((state) => state.setHomeSectionOrder)
   const scrollGesture = useMemo(() => Gesture.Native(), [])
@@ -68,12 +76,12 @@ export default function HomePreferences() {
   )
 
   return (
-    <PreferenceScreen title={'Orden de las secciones'} scrollGesture={scrollGesture}>
+    <PreferenceScreen title={t('Orden de las secciones')} scrollGesture={scrollGesture}>
       <View className='gap-2'>
         {order.map((id, index) => (
           <SectionRow
             key={id}
-            label={homeSectionLabels[id]}
+            label={t(homeSectionLabels[id])}
             index={index}
             heights={rowHeights}
             drag={drag}
@@ -93,7 +101,7 @@ export default function HomePreferences() {
         ))}
       </View>
       <PreferenceRow
-        label={'Restablecer orden'}
+        label={t('Restablecer orden')}
         icon='refresh-outline'
         showChevron={false}
         onPress={() => saveOrder(defaultHomeSectionOrder)}
@@ -101,7 +109,7 @@ export default function HomePreferences() {
       <Image
         source={preview}
         accessible
-        accessibilityLabel={'Demostración de cómo arrastrar una sección'}
+        accessibilityLabel={t('Demostración de cómo arrastrar una sección')}
         autoplay={animatePreview}
         contentFit='contain'
         style={{
@@ -132,6 +140,7 @@ function SectionRow({
   onMove: (from: number, to: number) => void
   onMeasure: (height: number) => void
 }) {
+  const t = useTranslation()
   const canMoveUp = index > 0
   const canMoveDown = index < heights.length - 1
   const gap = 8
@@ -218,13 +227,17 @@ function SectionRow({
         {label}
       </Text>
       <MoveButton
-        label={`Subir ${label}`}
+        label={t('Subir {section}', {
+          section: label,
+        })}
         icon='chevron-up'
         disabled={!canMoveUp}
         onPress={() => onMove(index, index - 1)}
       />
       <MoveButton
-        label={`Bajar ${label}`}
+        label={t('Bajar {section}', {
+          section: label,
+        })}
         icon='chevron-down'
         disabled={!canMoveDown}
         onPress={() => onMove(index, index + 1)}

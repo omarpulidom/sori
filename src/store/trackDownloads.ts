@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import { Alert } from 'react-native'
 import { create } from 'zustand'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { knownMessage, translateNow } from '@/lib/i18n'
 import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { DownloadRecord } from '@/lib/musicDb/models'
@@ -165,8 +166,8 @@ export const useTrackDownloads = create<{
       get().refresh()
     } catch (error) {
       Alert.alert(
-        'No se pudo iniciar la descarga',
-        error instanceof Error ? error.message : 'Inténtalo de nuevo.',
+        translateNow('No se pudo iniciar la descarga'),
+        translateNow(knownMessage(error, 'Inténtalo de nuevo.')),
       )
     }
   },
@@ -190,7 +191,10 @@ export const useTrackDownloads = create<{
       }
       get().refresh()
     } catch {
-      Alert.alert('No se pudo eliminar la descarga', 'Inténtalo de nuevo.')
+      Alert.alert(
+        translateNow('No se pudo eliminar la descarga'),
+        translateNow('Inténtalo de nuevo.'),
+      )
     }
   },
 }))

@@ -12,6 +12,7 @@ import {
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import {
   catalogAlbum,
   catalogTrack,
@@ -156,6 +157,8 @@ function useReleaseAudience() {
 }
 
 function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number }) {
+  const t = useTranslation()
+
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('releases')
   const albumQuery = CatalogHooks.useDetail(item)
   const album = albumQuery.data?.item ?? item
@@ -221,7 +224,9 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
       <Pressable
         className='flex-row items-center gap-[10px]'
         accessibilityRole='button'
-        accessibilityLabel={`Ir al artista ${artist?.title ?? album.subtitle ?? ''}`}
+        accessibilityLabel={t('Ir al artista {artist}', {
+          artist: artist?.title ?? album.subtitle ?? '',
+        })}
         disabled={!artistCollection}
         onPress={() => {
           if (artistCollection) openCollection(artistCollection, artistArt, 22)
@@ -255,7 +260,9 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
         <Pressable
           className='flex-1 flex-row items-center gap-[12px] min-w-0'
           accessibilityRole='button'
-          accessibilityLabel={`Ir al álbum ${album.title}`}
+          accessibilityLabel={t('Ir al álbum {album}', {
+            album: album.title,
+          })}
           onPress={() => openCollection(albumCollection, albumArt, 7)}
         >
           <Artwork
@@ -271,10 +278,10 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
             {album.releaseType && (
               <Text className='font-inter-regular text-[12px] text-muted'>
                 {album.releaseType === 'single'
-                  ? 'Single'
+                  ? t('Sencillo')
                   : album.releaseType === 'ep'
                     ? 'EP'
-                    : 'Álbum'}
+                    : t('Álbum')}
               </Text>
             )}
             <Text
@@ -285,7 +292,7 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
             </Text>
             {trackCount > 0 && (
               <Text className='font-inter-regular text-[12px] text-muted'>
-                {trackCount} {trackCount === 1 ? 'canción' : 'canciones'}
+                {trackCount} {trackCount === 1 ? t('canción') : t('canciones')}
               </Text>
             )}
           </View>
@@ -294,7 +301,9 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
           className='w-[42px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
           style={GlossyStyles.translucentButton}
           accessibilityRole='button'
-          accessibilityLabel={`Reproducir ${album.title}`}
+          accessibilityLabel={t('Reproducir {title}', {
+            title: album.title,
+          })}
           accessibilityState={{
             disabled: !trackCount,
           }}
@@ -312,6 +321,8 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
 }
 
 export function LastRelease() {
+  const t = useTranslation()
+
   const audience = useReleaseAudience()
   const releases = CatalogHooks.useNewReleases(audience)
   const { railRef, refresh } = useHomeAlbumVisibility('releases')
@@ -329,7 +340,7 @@ export function LastRelease() {
         accessibilityRole='header'
         className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
       >
-        last releases
+        {t('Últimos lanzamientos').toLowerCase()}
       </Text>
       {releases.data?.length ? (
         <ScrollView

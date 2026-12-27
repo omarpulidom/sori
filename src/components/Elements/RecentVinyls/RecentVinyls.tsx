@@ -28,6 +28,7 @@ import {
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 import { Pressable } from '@/components/Elements/Pressable'
+import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { getInitialVinylIndex } from '@/lib/musicData'
 
 const VINYL_TEXTURE = require('../../../assets/images/vinyl-record.png')
@@ -61,6 +62,8 @@ const VinylItem = memo(function VinylItem({
   selected,
   onPress,
 }: VinylItemProps) {
+  const t = useTranslation()
+
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('vinyls')
   const collection = {
     kind: 'album' as const,
@@ -220,7 +223,7 @@ const VinylItem = memo(function VinylItem({
         </Animated.View>
         <Pressable
           accessibilityRole='button'
-          accessibilityLabel={`${selected ? 'Abrir álbum' : 'Seleccionar álbum'} ${album.title}, ${album.artist}`}
+          accessibilityLabel={`${selected ? t('Abrir álbum') : t('Seleccionar álbum')} ${album.title}, ${catalogCredit(t, album)}`}
           accessibilityState={{
             selected,
           }}
@@ -251,6 +254,7 @@ const VinylItem = memo(function VinylItem({
 })
 
 export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
+  const t = useTranslation()
   const { width } = useWindowDimensions()
   const carouselWidth = width
   const coverSize = Math.round(Math.min(carouselWidth * 0.36, 194))
@@ -341,7 +345,7 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
         accessibilityRole='header'
         className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
       >
-        recently added
+        {t('Agregados recientemente').toLowerCase()}
       </Text>
       <View
         style={{

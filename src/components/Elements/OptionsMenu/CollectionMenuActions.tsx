@@ -1,6 +1,7 @@
 import { LegendList } from '@legendapp/list/react-native'
 import { Text } from 'react-native'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
+import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
@@ -14,6 +15,8 @@ export function CollectionQueueActions({
   tracks: PlayerTrack[]
   onClose: () => void
 }) {
+  const t = useTranslation()
+
   const hasQueue = usePlayerStore((state) => state.queue.length > 0)
   const playNext = usePlayerStore((state) => state.playNext)
   const addToQueue = usePlayerStore((state) => state.addToQueue)
@@ -22,7 +25,7 @@ export function CollectionQueueActions({
     <>
       <MenuAction
         icon='play-forward-outline'
-        label='Poner a continuación'
+        label={t('Poner a continuación')}
         disabled={!tracks.length}
         onPress={() => {
           playNext(tracks)
@@ -32,7 +35,7 @@ export function CollectionQueueActions({
       {hasQueue && tracks.length > 0 && (
         <MenuAction
           icon='add-outline'
-          label='Agregar a la fila'
+          label={t('Agregar a la fila')}
           onPress={() => {
             addToQueue(tracks)
             onClose()
@@ -54,6 +57,8 @@ export function CollectionDownloadAction({
   tracks: PlayerTrack[]
   onClose: () => void
 }) {
+  const t = useTranslation()
+
   const scope = `${kind}:${id}`
   const records = useTrackDownloads((state) => state.records)
   const request = useTrackDownloads((state) => state.request)
@@ -69,7 +74,7 @@ export function CollectionDownloadAction({
   return (
     <MenuAction
       icon='arrow-down'
-      label={kind === 'album' ? 'Descargar álbum' : 'Descargar playlist'}
+      label={kind === 'album' ? t('Descargar álbum') : t('Descargar playlist')}
       onPress={() => {
         request(tracks, scope)
         onClose()
@@ -89,6 +94,8 @@ export function RemoveDownloadAction({
   onClose: () => void
   dividerBefore?: boolean
 }) {
+  const t = useTranslation()
+
   const record = useTrackDownloads((state) =>
     kind === 'track'
       ? findDownload(state.records, id)
@@ -103,7 +110,7 @@ export function RemoveDownloadAction({
       <MenuAction
         destructive
         icon='cloud-download-outline'
-        label={record.status === 'ready' ? 'Eliminar descarga' : 'Cancelar descarga'}
+        label={record.status === 'ready' ? t('Eliminar descarga') : t('Cancelar descarga')}
         onPress={() => {
           remove(kind, id)
           onClose()
@@ -126,6 +133,8 @@ export function AddToPlaylistOptions({
   onClose: () => void
   onCreatePlaylist?: (tracks: PlayerTrack[]) => void
 }) {
+  const t = useTranslation()
+
   const playlists = usePlaylistStore((state) => state.playlists)
   const destinations = playlists.filter(
     (playlist) => playlist.id !== sourcePlaylistId && !playlist.removedFromLibrary,
@@ -135,11 +144,11 @@ export function AddToPlaylistOptions({
 
   return (
     <>
-      <MenuAction icon='chevron-back' label='Agregar a playlist' onPress={onBack} />
+      <MenuAction icon='chevron-back' label={t('Agregar a playlist')} onPress={onBack} />
       <MenuDivider />
       <MenuAction
         icon='add-circle-outline'
-        label='Nueva playlist'
+        label={t('Nueva playlist')}
         onPress={() => {
           if (onCreatePlaylist) onCreatePlaylist(tracks)
           else {
@@ -179,7 +188,7 @@ export function AddToPlaylistOptions({
         )}
         ListEmptyComponent={
           <Text className='font-inter-regular text-[13px] text-muted px-[12px] py-[10px]'>
-            {sourcePlaylistId ? 'No hay otras playlists.' : 'Aún no tienes playlists.'}
+            {sourcePlaylistId ? t('No hay otras playlists.') : t('Aún no tienes playlists.')}
           </Text>
         }
       />

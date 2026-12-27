@@ -13,8 +13,11 @@ import {
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
-import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
-import { SongListActions } from '@/components/Elements/CollectionHero/CollectionActions'
+import {
+  COLLECTION_ACTION_SIZE,
+  SONG_LIST_ACTION_BOTTOM_PADDING,
+  SongListActions,
+} from '@/components/Elements/CollectionHero/CollectionActions'
 import { DownloadList } from '@/components/Elements/Downloads/DownloadControls'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
@@ -22,10 +25,12 @@ import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/Play
 import { ScrollEdgeBackdrop } from '@/components/Elements/ScrollEdgeBackdrop'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
 import { TabLegendList } from '@/components/Elements/TabDock/DockContext'
+import { LibraryEmptyState } from '@/components/Elements/TabDock/LibraryEmptyState'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import {
   catalogAlbum,
   getLibraryTracks,
@@ -45,6 +50,8 @@ import { useCatalogVersion, useLibraryAlbums, useTrackLibrary } from '@/store/tr
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const LIBRARY_LIST_TOP_SPACING = 10
+const LIBRARY_SONG_ACTION_HEIGHT =
+  LIBRARY_LIST_TOP_SPACING + COLLECTION_ACTION_SIZE + SONG_LIST_ACTION_BOTTOM_PADDING
 
 const SECTIONS = [
   {
@@ -132,6 +139,8 @@ const LAYOUTS = [
 ] as const
 
 export default function LibraryScreen() {
+  const t = useTranslation()
+
   const [headerContentHeight, setHeaderContentHeight] = useState(120)
   const { section: requestedSection } = useLocalSearchParams<{
     section?: string
@@ -395,7 +404,7 @@ export default function LibraryScreen() {
               return {
                 id: playlist.id,
                 title: playlist.title,
-                artist: `${tracks.length} ${tracks.length === 1 ? 'canción' : 'canciones'}`,
+                artist: `${tracks.length} ${tracks.length === 1 ? t('canción') : t('canciones')}`,
                 artwork:
                   playlistArtwork(playlist.artworkUri) ??
                   tracks[0]?.artwork ??
@@ -412,6 +421,7 @@ export default function LibraryScreen() {
       sortedAlbums,
       sortedPlaylists,
       sortedSongs,
+      t,
     ],
   )
   const readyDownloads = useMemo(
@@ -495,7 +505,7 @@ export default function LibraryScreen() {
           id: item.id,
         }}
         title={item.title}
-        subtitle={`${tracks.length} ${tracks.length === 1 ? 'canción' : 'canciones'}`}
+        subtitle={`${tracks.length} ${tracks.length === 1 ? t('canción') : t('canciones')}`}
         artwork={artwork}
         playlistArtworks={artwork ? undefined : tracks.slice(0, 3).map((track) => track.artwork)}
         gridSize={gridSize}
@@ -538,6 +548,12 @@ export default function LibraryScreen() {
     }
   }
 
+  const songEmptyMessage = query.trim()
+    ? t('Sin resultados')
+    : favoriteOnly
+      ? t('Sin canciones favoritas')
+      : t('Sin canciones')
+
   return (
     <SafeAreaView
       edges={[
@@ -552,12 +568,8 @@ export default function LibraryScreen() {
             <MusicList
               topInset={headerHeight}
               items={sortedSongs}
-              emptyMessage={
-                query.trim()
-                  ? 'Sin resultados'
-                  : favoriteOnly
-                    ? 'Sin canciones favoritas'
-                    : 'Sin canciones'
+              emptyContent={
+                <LibraryEmptyState icon='musical-note-outline' message={songEmptyMessage} />
               }
               header={
                 <SongListActions
@@ -593,12 +605,18 @@ export default function LibraryScreen() {
             topInset={headerHeight}
             key='all'
             items={allItems}
-            emptyMessage={
-              query.trim()
-                ? 'Sin resultados'
-                : favoriteOnly
-                  ? 'Sin favoritos'
-                  : 'Sin elementos guardados'
+            emptyContent={
+              <LibraryEmptyState
+                icon='folder-open-outline'
+                topOffset={LIBRARY_SONG_ACTION_HEIGHT}
+                message={
+                  query.trim()
+                    ? t('Sin resultados')
+                    : favoriteOnly
+                      ? t('Sin favoritos')
+                      : t('Sin elementos guardados')
+                }
+              />
             }
           />
         ) : section === 'artists' ? (
@@ -606,18 +624,27 @@ export default function LibraryScreen() {
             topInset={headerHeight}
             key='artists'
             items={sortedArtists}
-            emptyMessage={
-              query.trim()
-                ? 'Sin resultados'
-                : favoriteOnly
-                  ? 'Sin artistas favoritos'
-                  : 'Sin artistas'
+            emptyContent={
+              <LibraryEmptyState
+                icon='person-outline'
+                topOffset={LIBRARY_SONG_ACTION_HEIGHT}
+                message={
+                  query.trim()
+                    ? t('Sin resultados')
+                    : favoriteOnly
+                      ? t('Sin artistas favoritos')
+                      : t('Sin artistas')
+                }
+              />
             }
           />
         ) : (
           <TabLegendList
             key={`${section}-${collectionColumns}-${gridSize ?? 'list'}`}
-            topInset={headerHeight + (gridSize === undefined ? 0 : LIBRARY_LIST_TOP_SPACING)}
+            topInset={
+              headerHeight +
+              (gridSize !== undefined && collectionRows.length > 0 ? LIBRARY_LIST_TOP_SPACING : 0)
+            }
             fadeEdges
             contentContainerStyle={{
               paddingHorizontal: 22,
@@ -630,17 +657,19 @@ export default function LibraryScreen() {
             recycleItems={gridSize === undefined && fontScale <= 1}
             maintainVisibleContentPosition={false}
             ListEmptyComponent={
-              <CatalogStatus
+              <LibraryEmptyState
+                icon={section === 'albums' ? 'albums-outline' : 'list-outline'}
+                topOffset={LIBRARY_SONG_ACTION_HEIGHT}
                 message={
                   query.trim()
-                    ? 'Sin resultados'
+                    ? t('Sin resultados')
                     : section === 'albums'
                       ? favoriteOnly
-                        ? 'Sin álbumes favoritos'
-                        : 'Sin álbumes'
+                        ? t('Sin álbumes favoritos')
+                        : t('Sin álbumes')
                       : favoriteOnly
-                        ? 'Sin playlists favoritas'
-                        : 'Sin playlists'
+                        ? t('Sin playlists favoritas')
+                        : t('Sin playlists')
                 }
               />
             }
@@ -672,6 +701,13 @@ export default function LibraryScreen() {
             <TabTrackWheel
               tracks={sortedSongs}
               active={wheelVisible}
+              emptyContent={
+                <LibraryEmptyState
+                  icon='musical-note-outline'
+                  message={songEmptyMessage}
+                  topOffset={LIBRARY_SONG_ACTION_HEIGHT}
+                />
+              }
               onDownload={() => requestDownloads(sortedSongs, 'songs:library')}
             />
           </View>
@@ -694,13 +730,13 @@ export default function LibraryScreen() {
               accessibilityRole='header'
               pointerEvents='none'
             >
-              biblioteca
+              {t('biblioteca')}
             </Text>
             {controls.action === 'search' && (
               <Pressable
                 accessibilityRole='button'
                 accessibilityLabel={
-                  searching ? 'Cerrar búsqueda en biblioteca' : 'Buscar en biblioteca'
+                  searching ? t('Cerrar búsqueda en biblioteca') : t('Buscar en biblioteca')
                 }
                 className='w-[40px] h-[40px] rounded-full items-center justify-center'
                 style={GlossyStyles.translucentButton}
@@ -716,7 +752,7 @@ export default function LibraryScreen() {
             {controls.action === 'createPlaylist' && (
               <Pressable
                 accessibilityRole='button'
-                accessibilityLabel='Crear o importar playlist'
+                accessibilityLabel={t('Crear o importar playlist')}
                 className='w-[40px] h-[40px] rounded-full items-center justify-center'
                 style={GlossyStyles.translucentButton}
                 onPress={() => setMenu('create')}
@@ -727,7 +763,7 @@ export default function LibraryScreen() {
             {hasOptions && (
               <Pressable
                 accessibilityRole='button'
-                accessibilityLabel='Opciones de biblioteca'
+                accessibilityLabel={t('Opciones de biblioteca')}
                 className='w-[40px] h-[40px] rounded-full items-center justify-center'
                 style={GlossyStyles.translucentButton}
                 onPress={() => setMenu('options')}
@@ -745,8 +781,8 @@ export default function LibraryScreen() {
               <TextInput
                 autoFocus
                 autoCorrect={false}
-                accessibilityLabel='Buscar en biblioteca'
-                placeholder='Buscar en biblioteca'
+                accessibilityLabel={t('Buscar en biblioteca')}
+                placeholder={t('Buscar en biblioteca')}
                 placeholderTextColor={Colors.muted}
                 value={query}
                 onChangeText={setQuery}
@@ -764,7 +800,7 @@ export default function LibraryScreen() {
           >
             <Pressable
               accessibilityRole='button'
-              accessibilityLabel='Filtrar favoritos'
+              accessibilityLabel={t('Filtrar favoritos')}
               accessibilityState={{
                 selected: favoriteOnly,
               }}
@@ -775,23 +811,23 @@ export default function LibraryScreen() {
               <Ionicons
                 name={favoriteOnly ? 'heart' : 'heart-outline'}
                 size={17}
-                color={favoriteOnly ? Colors.onPrimary : Colors.primary}
+                color={favoriteOnly ? '#fff' : Colors.primary}
               />
               <Text
                 className={
                   favoriteOnly
-                    ? 'font-inter-semibold text-[14px] text-onPrimary'
+                    ? 'font-inter-semibold text-[14px] text-white'
                     : 'font-inter-medium text-[14px] text-primary'
                 }
               >
-                Favoritos
+                {t('Favoritos')}
               </Text>
             </Pressable>
             {(showAll
               ? [
                   {
                     key: 'all' as const,
-                    title: 'Todo',
+                    title: 'Todo' as const,
                   },
                   ...SECTIONS,
                 ]
@@ -812,11 +848,11 @@ export default function LibraryScreen() {
                   <Text
                     className={
                       selected
-                        ? 'font-inter-semibold text-[14px] text-onPrimary'
+                        ? 'font-inter-semibold text-[14px] text-white'
                         : 'font-inter-medium text-[14px] text-primary'
                     }
                   >
-                    {item.title}
+                    {t(item.title)}
                   </Text>
                 </Pressable>
               )
@@ -846,14 +882,14 @@ export default function LibraryScreen() {
             <MenuAction
               key={layout.key}
               icon={layout.icon}
-              label={layout.title}
+              label={t(layout.title)}
               selected={layouts[layoutSection] === layout.key}
               onPress={() => selectLayout(layoutSection, layout.key)}
             />
           ))
         ) : controls.options && !sortSection ? (
           <Text className='font-inter-medium text-[13px] text-muted px-[12px] py-[12px]'>
-            Sin opciones disponibles
+            {t('Sin opciones disponibles')}
           </Text>
         ) : null}
         {sortSection && (
@@ -871,7 +907,7 @@ export default function LibraryScreen() {
       <OptionsMenu visible={menu === 'create'} onClose={closeOptions}>
         <MenuAction
           icon='add-circle-outline'
-          label='Nueva playlist'
+          label={t('Nueva playlist')}
           onPress={() => {
             closeOptions()
             openPlaylistCreation({
@@ -889,7 +925,7 @@ export default function LibraryScreen() {
         <MenuDivider />
         <MenuAction
           icon='link-outline'
-          label='Importar desde Spotify'
+          label={t('Importar desde Spotify')}
           onPress={() => {
             closeOptions()
             router.push({
@@ -902,7 +938,7 @@ export default function LibraryScreen() {
         />
         <MenuAction
           icon='logo-youtube'
-          label='Importar desde YouTube Music'
+          label={t('Importar desde YouTube Music')}
           onPress={() => {
             closeOptions()
             router.push({
@@ -915,7 +951,7 @@ export default function LibraryScreen() {
         />
         <MenuAction
           icon='document-outline'
-          label='Importar archivo'
+          label={t('Importar archivo')}
           onPress={() => {
             closeOptions()
             router.push({
@@ -928,7 +964,7 @@ export default function LibraryScreen() {
         />
         <MenuAction
           icon='time-outline'
-          label='Importaciones pendientes'
+          label={t('Importaciones pendientes')}
           onPress={() => {
             closeOptions()
             router.push('/playlist-import')

@@ -16,6 +16,7 @@ import { Artwork, ArtworkBackdrop, useTrackArtwork } from '@/components/Elements
 import { usePlayerSheet } from '@/components/Elements/Player/PlayerSheet'
 import { useSeekProgress } from '@/components/Elements/Player/useSeekProgress'
 import { Pressable } from '@/components/Elements/Pressable'
+import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { usePlayerStore } from '@/store/player'
 import { PLAYER_HEIGHT } from './DockContext'
 
@@ -37,6 +38,8 @@ export const MiniPlayer = memo(function MiniPlayer({
 }: {
   nextHidden?: boolean
 }) {
+  const t = useTranslation()
+
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
   const trackArtwork = useTrackArtwork(track)
   const playbackId = usePlayerStore((state) => state.playbackId)
@@ -182,15 +185,18 @@ export const MiniPlayer = memo(function MiniPlayer({
           <Pressable
             className='flex-1 min-w-0 self-stretch'
             accessibilityRole='button'
-            accessibilityLabel={`Abrir reproductor, ${track.title}, ${track.artist}`}
+            accessibilityLabel={t('Abrir reproductor, {title}, {artist}', {
+              title: track.title,
+              artist: catalogCredit(t, track),
+            })}
             accessibilityActions={[
               {
                 name: 'increment',
-                label: 'Adelantar 10 segundos',
+                label: t('Adelantar 10 segundos'),
               },
               {
                 name: 'decrement',
-                label: 'Retroceder 10 segundos',
+                label: t('Retroceder 10 segundos'),
               },
             ]}
             onAccessibilityAction={(event) => {
@@ -229,7 +235,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                       className='font-inter-regular text-[12px]'
                       style={styles.artist}
                     >
-                      {track.artist}
+                      {catalogCredit(t, track)}
                     </Text>
                   </View>
                 </Animated.View>
@@ -239,7 +245,11 @@ export const MiniPlayer = memo(function MiniPlayer({
           <Pressable
             accessibilityRole='button'
             accessibilityLabel={
-              showLoading ? 'Cargando audio, pausar' : playRequested ? 'Pausar' : 'Reproducir'
+              showLoading
+                ? t('Cargando audio, pausar')
+                : playRequested
+                  ? t('Pausar')
+                  : t('Reproducir')
             }
             accessibilityState={{
               busy: showLoading,
@@ -261,7 +271,7 @@ export const MiniPlayer = memo(function MiniPlayer({
           {!nextHidden && (
             <Pressable
               accessibilityRole='button'
-              accessibilityLabel='Siguiente'
+              accessibilityLabel={t('Siguiente')}
               requireToFail={scrubGesture}
               onPress={() => next('mini_player')}
               style={styles.control}

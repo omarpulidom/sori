@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Text } from 'react-native'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { useTranslation } from '@/lib/i18n'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 
@@ -16,6 +17,8 @@ function CollectionLibraryActions({
   }
   kind?: 'artist' | 'album' | 'playlist'
 }) {
+  const t = useTranslation()
+
   const albumFavorite = useAlbumLibrary((state) => state.favoriteIds.includes(item.id))
   const artistFavorite = useArtistLibrary((state) => state.favoriteIds.includes(item.id))
   const artistSaved = useArtistLibrary((state) => state.addedAtById[item.id] !== undefined)
@@ -31,7 +34,7 @@ function CollectionLibraryActions({
       <MenuDivider />
       <MenuAction
         icon={favorite ? 'heart' : 'heart-outline'}
-        label={favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+        label={favorite ? t('Quitar de favoritos') : t('Agregar a favoritos')}
         onPress={() => {
           if (kind === 'album') toggleAlbumFavorite(item.id, item.catalogItem)
           else toggleArtistFavorite(item.id, item.catalogItem)
@@ -41,7 +44,7 @@ function CollectionLibraryActions({
         <MenuAction
           icon={artistSaved ? 'trash-outline' : 'add-circle-outline'}
           destructive={artistSaved}
-          label={artistSaved ? 'Eliminar de la biblioteca' : 'Agregar a biblioteca'}
+          label={artistSaved ? t('Eliminar de la biblioteca') : t('Agregar a biblioteca')}
           onPress={() =>
             artistSaved ? removeArtist(item.id) : addArtist(item.id, item.catalogItem)
           }

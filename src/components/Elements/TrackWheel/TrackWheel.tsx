@@ -32,6 +32,7 @@ import {
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { CollectionSummary } from './CollectionSummary'
 import { useWheelMotion } from './useWheelMotion'
@@ -66,7 +67,7 @@ const trackActions = [
     name: 'options',
     label: 'Opciones de la canción',
   },
-]
+] as const
 
 function trackKeys(tracks: PlayerTrack[]) {
   const occurrences = new Map<string, number>()
@@ -96,6 +97,7 @@ const WheelRow = memo(function WheelRow({
   hideArtwork,
   onLayout,
 }: WheelRowProps) {
+  const t = useTranslation()
   const artworkSize = wheelArtworkSize(metrics.rowHeight)
   const artwork = useTrackArtwork(track)
   // Rows outside the curve publish a constant distance. Their animated style
@@ -174,7 +176,7 @@ const WheelRow = memo(function WheelRow({
           {track.title}
         </Text>
         <Text className='font-inter-light text-[13px] text-muted' numberOfLines={1}>
-          {track.artist}
+          {catalogCredit(t, track)}
         </Text>
       </View>
     </Animated.View>
@@ -358,6 +360,8 @@ export function TrackWheel({
   trackMenuSource?: TrackMenuSource
   onPlay: (index: number) => void
 }) {
+  const t = useTranslation()
+
   const isScreenFocused = useIsFocused()
   const isFocused = active && isScreenFocused
   const hasBeenFocused = useRef(isFocused)
@@ -755,13 +759,16 @@ export function TrackWheel({
             <View
               accessible
               accessibilityRole='adjustable'
-              accessibilityLabel={`${selectedTrack.title}, ${selectedTrack.artist}`}
+              accessibilityLabel={`${selectedTrack.title}, ${catalogCredit(t, selectedTrack)}`}
               accessibilityValue={{
                 min: 1,
                 max: tracks.length,
                 now: focalIndex + 1,
               }}
-              accessibilityActions={trackActions}
+              accessibilityActions={trackActions.map(({ name, label }) => ({
+                name,
+                label: t(label),
+              }))}
               onAccessibilityAction={onAccessibilityAction}
               onAccessibilityTap={() => {
                 const index = wheelIndex(position.get(), tracks.length)
@@ -783,7 +790,9 @@ export function TrackWheel({
             <View
               accessible
               accessibilityRole='button'
-              accessibilityLabel={`Opciones de ${selectedTrack.title}`}
+              accessibilityLabel={t('Opciones de {title}', {
+                title: selectedTrack.title,
+              })}
               accessibilityActions={[
                 {
                   name: 'activate',

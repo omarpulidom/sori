@@ -3,8 +3,11 @@ import { useReducedMotion } from 'react-native-reanimated'
 import { Colors } from '@/components/colors'
 import { DockProvider } from '@/components/Elements/TabDock/DockContext'
 import { FloatingTabBar } from '@/components/Elements/TabDock/FloatingTabBar'
+import { useTranslation } from '@/lib/i18n'
 
 export default function TabsLayout() {
+  const t = useTranslation()
+
   const reducedMotion = useReducedMotion()
   return (
     <DockProvider>
@@ -22,19 +25,19 @@ export default function TabsLayout() {
         <Tabs.Screen
           name='index'
           options={{
-            title: 'Inicio',
+            title: t('Inicio'),
           }}
         />
         <Tabs.Screen
           name='library'
           options={{
-            title: 'Biblioteca',
+            title: t('Biblioteca'),
           }}
         />
         <Tabs.Screen
           name='search'
           options={{
-            title: 'Buscar',
+            title: t('Buscar'),
           }}
         />
       </Tabs>

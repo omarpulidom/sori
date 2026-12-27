@@ -3,6 +3,7 @@ import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from '
 import { Modal, Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 
 type OptionsMenuProps = {
   visible: boolean
@@ -88,6 +89,8 @@ export function MenuDivider() {
 }
 
 export function OptionsMenu({ visible, onClose, onDismiss, children, anchor }: OptionsMenuProps) {
+  const t = useTranslation()
+
   // Native modals continue drawing during their dismissal animation.
   const [retained, setRetained] = useState<ReactNode>(null)
   useLayoutEffect(() => {
@@ -117,7 +120,7 @@ export function OptionsMenu({ visible, onClose, onDismiss, children, anchor }: O
         <Pressable
           className='absolute inset-0 bg-primary/[0.08]'
           accessibilityRole='button'
-          accessibilityLabel='Cerrar opciones'
+          accessibilityLabel={t('Cerrar opciones')}
           onPress={onClose}
         />
         {content != null && (

@@ -9,6 +9,7 @@ import type { TimedLyric } from '@/api/Lyrics/Lyrics.Schemas'
 import { Colors } from '@/components/colors'
 import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 
@@ -18,9 +19,12 @@ const FADE_HEIGHT = 52
 const SYNCED_ROW_HEIGHT = 54
 
 function LyricsSource({ source }: { source: string }) {
+  const t = useTranslation()
   return (
     <Text className='mt-[16px] font-inter-regular text-[12px]' style={styles.secondary}>
-      Por: {source}
+      {t('Por: {source}', {
+        source,
+      })}
     </Text>
   )
 }
@@ -38,6 +42,8 @@ function SyncedLyrics({
   following: boolean
   onFollowingChange: (following: boolean) => void
 }) {
+  const t = useTranslation()
+
   const activeIndex = usePlayerStore((state) => activeLyricIndex(lines, state.positionMs))
   const playbackId = usePlayerStore((state) => state.playbackId)
   const seek = usePlayerStore((state) => state.seek)
@@ -90,7 +96,7 @@ function SyncedLyrics({
           <Pressable
             style={styles.line}
             accessibilityRole='button'
-            accessibilityLabel={line.text || 'Pausa instrumental'}
+            accessibilityLabel={line.text || t('Pausa instrumental')}
             accessibilityState={{
               selected: index === activeIndex,
               disabled: !durationMs,
@@ -127,6 +133,8 @@ export function PlayerLyrics({
   following: boolean
   onFollowingChange: (following: boolean) => void
 }) {
+  const t = useTranslation()
+
   const lyrics = query.data
 
   return (
@@ -135,13 +143,13 @@ export function PlayerLyrics({
         <View style={styles.center}>
           <ActivityIndicator color={foreground} />
           <Text style={styles.secondary} className='font-inter-regular text-[13px]'>
-            Buscando letra…
+            {t('Buscando letra…')}
           </Text>
         </View>
       ) : query.isError && !lyrics ? (
         <View style={styles.center}>
           <Text style={styles.secondary} className='text-center font-inter-medium text-[14px]'>
-            No se pudo cargar la letra.
+            {t('No se pudo cargar la letra.')}
           </Text>
           <Pressable
             style={[
@@ -152,7 +160,7 @@ export function PlayerLyrics({
             onPress={() => void query.refetch()}
           >
             <Text className='font-inter-medium text-[13px]' style={styles.foreground}>
-              Reintentar
+              {t('Reintentar')}
             </Text>
           </Pressable>
         </View>
@@ -184,7 +192,9 @@ export function PlayerLyrics({
         <View style={styles.center}>
           <Ionicons name='musical-notes-outline' size={32} color={secondary} />
           <Text style={styles.secondary} className='text-center font-inter-medium text-[14px]'>
-            {lyrics?.kind === 'instrumental' ? 'Canción instrumental' : 'Letras no disponibles.'}
+            {lyrics?.kind === 'instrumental'
+              ? t('Canción instrumental')
+              : t('Letras no disponibles.')}
           </Text>
           {lyrics && <LyricsSource source={lyrics.source} />}
         </View>

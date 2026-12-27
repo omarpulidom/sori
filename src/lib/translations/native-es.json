@@ -1,0 +1,5 @@
+{
+  "ios": {
+    "NSPhotoLibraryUsageDescription": "Permite a Sori elegir una portada de tu fototeca."
+  }
+}

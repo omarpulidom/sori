@@ -6,11 +6,14 @@ import {
 } from '@/components/Elements/ReorderableTrackList'
 import { describeQueue, setDisplayedQueue } from '@/lib/audio/queueDiagnostics'
 import { diagnostic } from '@/lib/diagnostics'
+import { useTranslation } from '@/lib/i18n'
 import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 
 const secondaryColor = 'rgba(255, 255, 255, 0.76)'
 
 export function PlayerQueue() {
+  const t = useTranslation()
+
   const queue = usePlayerStore((state) => state.queue)
   const trackIndex = usePlayerStore((state) => state.trackIndex)
   const shuffleOrder = usePlayerStore((state) => state.shuffleOrder)
@@ -87,7 +90,7 @@ export function PlayerQueue() {
       onMove={moveUpcomingTrack}
       isCurrent={isCurrent}
       dark
-      emptyMessage='No hay canciones en cola'
+      emptyMessage={t('No hay canciones en cola')}
       toolbar={(dragging) => (
         <View className='flex-row items-center justify-between' pointerEvents='box-none'>
           <Text
@@ -97,13 +100,13 @@ export function PlayerQueue() {
             }}
             accessibilityRole='header'
           >
-            Playing Next
+            {t('A continuación')}
           </Text>
           <Pressable
             disabled={!rows.length || dragging}
             className='rounded-full px-[12px] py-[6px] disabled:opacity-40'
             accessibilityRole='button'
-            accessibilityLabel='Borrar próximas canciones'
+            accessibilityLabel={t('Borrar próximas canciones')}
             onPress={clearUpcomingQueue}
           >
             <Text
@@ -112,7 +115,7 @@ export function PlayerQueue() {
                 color: secondaryColor,
               }}
             >
-              Clear
+              {t('Borrar')}
             </Text>
           </Pressable>
         </View>

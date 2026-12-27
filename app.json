@@ -5,6 +5,10 @@
     "version": "0.1.4",
     "scheme": "sori",
     "platforms": ["ios", "android"],
+    "locales": {
+      "en": "./src/lib/translations/native-en.json",
+      "es": "./src/lib/translations/native-es.json"
+    },
     "plugins": [
       "./modules/sori-streaming/plugin.js",
       "expo-dev-client",
@@ -48,7 +52,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.pm.sori",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleAllowMixedLocalizations": true
       },
       "buildNumber": "6",
       "appleTeamId": "C5TXZNQR66"

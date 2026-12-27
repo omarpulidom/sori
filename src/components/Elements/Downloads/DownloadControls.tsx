@@ -4,8 +4,10 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { TabLegendList } from '@/components/Elements/TabDock/DockContext'
+import { LibraryEmptyState } from '@/components/Elements/TabDock/LibraryEmptyState'
 import { TrackFavoriteButton, TrackRowDetails } from '@/components/Elements/TrackRowDetails'
 import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
+import { knownMessage, useTranslation } from '@/lib/i18n'
 import { catalogTrack, type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import type { DownloadRecord } from '@/lib/musicDb/models'
 import { usePlayerStore } from '@/store/player'
@@ -73,6 +75,8 @@ export function DownloadProgress({
   progress?: number
   color?: string
 }) {
+  const t = useTranslation()
+
   if (progress === undefined || !Number.isFinite(progress))
     return <ActivityIndicator size='small' color={color} />
 
@@ -82,7 +86,7 @@ export function DownloadProgress({
   return (
     <View
       accessibilityRole='progressbar'
-      accessibilityLabel='Progreso de descarga'
+      accessibilityLabel={t('Progreso de descarga')}
       accessibilityValue={{
         min: 0,
         max: 100,
@@ -152,6 +156,8 @@ export function DownloadTrackControl({
   track: PlayerTrack
   color?: string
 }) {
+  const t = useTranslation()
+
   const record = useTrackDownloads((state) =>
     findDownload(state.records, track.id, track.catalogItem),
   )
@@ -167,7 +173,7 @@ export function DownloadTrackControl({
     <Pressable
       className='w-[36px] h-[44px] items-center justify-center'
       accessibilityRole='button'
-      accessibilityLabel={`${pending ? 'Descargando' : failed ? 'Reintentar descarga de' : 'Descargar'} ${track.title}`}
+      accessibilityLabel={`${pending ? t('Descargando') : failed ? t('Reintentar descarga de') : t('Descargar')} ${track.title}`}
       accessibilityState={{
         busy: pending,
         disabled: pending,
@@ -213,6 +219,8 @@ function DownloadFavorite({ track }: { track: PlayerTrack }) {
 }
 
 function TransferRow({ record }: { record: DownloadRecord }) {
+  const t = useTranslation()
+
   const item = readTrackItem(record.trackId)
   const progress = useTrackDownloads((state) => state.progress[record.trackId])
   const retry = useTrackDownloads((state) => state.retry)
@@ -221,12 +229,12 @@ function TransferRow({ record }: { record: DownloadRecord }) {
   const track = catalogTrack(item)
   const label =
     record.status === 'failed'
-      ? record.error || 'Error de descarga'
+      ? t(knownMessage(record.error, 'Error de descarga'))
       : record.status === 'waiting'
-        ? 'Esperando conexión'
+        ? t('Esperando conexión')
         : record.status === 'queued'
-          ? 'En cola'
-          : 'Descargando…'
+          ? t('En cola')
+          : t('Descargando…')
   return (
     <View className='py-[8px] border-b-hairline border-border gap-[4px]'>
       <View className='flex-row items-center gap-[8px]'>
@@ -241,7 +249,9 @@ function TransferRow({ record }: { record: DownloadRecord }) {
           <Pressable
             className='w-[36px] h-[44px] items-center justify-center'
             accessibilityRole='button'
-            accessibilityLabel={`Reintentar ${track.title}`}
+            accessibilityLabel={t('Reintentar {title}', {
+              title: track.title,
+            })}
             onPress={() => retry(record.trackId)}
           >
             <Ionicons name='refresh-outline' size={22} color={Colors.primary} />
@@ -250,7 +260,9 @@ function TransferRow({ record }: { record: DownloadRecord }) {
         <Pressable
           className='w-[36px] h-[44px] items-center justify-center'
           accessibilityRole='button'
-          accessibilityLabel={`Cancelar descarga de ${track.title}`}
+          accessibilityLabel={t('Cancelar descarga de {title}', {
+            title: track.title,
+          })}
           onPress={() => remove('track', record.trackId)}
         >
           <Ionicons name='close' size={22} color={Colors.muted} />
@@ -274,6 +286,8 @@ export function DownloadList({
   header?: ReactElement
   topInset?: number
 }) {
+  const t = useTranslation()
+
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const tracks = [
     ...pending.map((record) => ({
@@ -304,12 +318,7 @@ export function DownloadList({
             </View>
           ) : undefined
         }
-        ListEmptyComponent={
-          <View className='pt-[60px] items-center gap-[8px]'>
-            <Ionicons name='arrow-down' size={34} color={Colors.muted} />
-            <Text className='font-inter-semibold text-[18px] text-primary'>Sin descargas</Text>
-          </View>
-        }
+        ListEmptyComponent={<LibraryEmptyState icon='arrow-down' message={t('Sin descargas')} />}
         renderItem={({ item }) =>
           'record' in item ? (
             <TransferRow record={item.record} />
@@ -318,7 +327,9 @@ export function DownloadList({
               <Pressable
                 className='flex-1 flex-row items-center gap-[8px] min-w-0'
                 accessibilityRole='button'
-                accessibilityLabel={`Reproducir ${item.track.title}`}
+                accessibilityLabel={t('Reproducir {title}', {
+                  title: item.track.title,
+                })}
                 onPress={() => {
                   const player = usePlayerStore.getState()
                   if (player.queue[player.trackIndex]?.id === item.track.id) player.togglePlaying()
@@ -335,7 +346,9 @@ export function DownloadList({
               <Pressable
                 className='w-[36px] h-[44px] items-center justify-center'
                 accessibilityRole='button'
-                accessibilityLabel={`Opciones de ${item.track.title}`}
+                accessibilityLabel={t('Opciones de {title}', {
+                  title: item.track.title,
+                })}
                 onPress={() => setMenuTrack(item.track)}
               >
                 <Ionicons name='ellipsis-horizontal' size={23} color={Colors.muted} />

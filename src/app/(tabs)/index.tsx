@@ -14,6 +14,7 @@ import { RecentPlaylists } from '@/components/Elements/RecentPlaylists/RecentPla
 import { RecentVinyls } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { useTranslation } from '@/lib/i18n'
 import { recentLibraryAlbums } from '@/lib/musicData'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useLibraryAlbums } from '@/store/trackLibrary'
@@ -38,6 +39,8 @@ export default function HomeScreen() {
 }
 
 function HomeContent() {
+  const t = useTranslation()
+
   const { top } = useSafeAreaInsets()
   const [headerContentHeight, setHeaderContentHeight] = useState(88)
   const headerHeight = top + headerContentHeight
@@ -89,7 +92,7 @@ function HomeContent() {
           <View className='flex-row items-center gap-2'>
             <Pressable
               accessibilityRole='button'
-              accessibilityLabel={'Diagnósticos'}
+              accessibilityLabel={t('Diagnósticos')}
               onPress={() => router.push('/observability')}
               style={GlossyStyles.button}
               className='w-[44px] h-[44px] items-center justify-center rounded-full'
@@ -98,7 +101,7 @@ function HomeContent() {
             </Pressable>
             <Pressable
               accessibilityRole='button'
-              accessibilityLabel={'Preferencias'}
+              accessibilityLabel={t('Preferencias')}
               onPress={() => router.push('/preferences')}
               style={GlossyStyles.button}
               className='w-[44px] h-[44px] items-center justify-center rounded-full'
