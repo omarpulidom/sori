@@ -48,7 +48,6 @@ export type MusicItem = VinylAlbum | PlayerTrack | MusicListCollection
 const COLLECTION_LIST_INSET = TRACK_ROW_INSET
 const COLLECTION_ROW_HEIGHT = 73
 
-const trackActionColor = '#858d9a'
 // The add glyph is narrower than the heart at the same font size.
 const trackAddIconSize = 30
 
@@ -184,7 +183,7 @@ const MusicRow = memo(function MusicRow({
             <>
               {!downloaded &&
                 (inLibrary ? (
-                  <DownloadTrackControl track={item} color={trackActionColor} />
+                  <DownloadTrackControl track={item} color={Colors.trackAction} />
                 ) : (
                   <Pressable
                     className='w-[36px] h-[44px] items-center justify-center'
@@ -194,7 +193,7 @@ const MusicRow = memo(function MusicRow({
                     })}
                     onPress={() => setMembership(item.id, true, item.catalogItem, searchReleases)}
                   >
-                    <Ionicons name='add' size={trackAddIconSize} color={trackActionColor} />
+                    <Ionicons name='add' size={trackAddIconSize} color={Colors.trackAction} />
                   </Pressable>
                 ))}
               <TrackFavoriteButton
@@ -217,7 +216,7 @@ const MusicRow = memo(function MusicRow({
               })
             }
           >
-            <Ionicons name='ellipsis-horizontal' size={23} color={trackActionColor} />
+            <Ionicons name='ellipsis-horizontal' size={23} color={Colors.trackAction} />
           </Pressable>
         </View>
       )}

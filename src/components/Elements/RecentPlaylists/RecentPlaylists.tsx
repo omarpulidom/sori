@@ -1,28 +1,47 @@
 import { Ionicons } from '@expo/vector-icons'
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { router } from 'expo-router'
+import { useRef, useState } from 'react'
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
-import { useAppAccent } from '@/components/glossyStyles'
+import { AddToPlaylistOptions } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
+import { MenuAction, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import { PlaylistOptions } from '@/components/Elements/OptionsMenu/PlaylistOptions'
+import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { useTranslation } from '@/lib/i18n'
 import { getPlaylistTracks } from '@/lib/musicData'
-import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
+import { sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
+import { useViewPreferences } from '@/store/viewPreferences'
 import { PlaylistCover, playlistCoverRadius } from './PlaylistCover'
 
 const RECENT_PLAYLIST_LIMIT = 3
 
 export function RecentPlaylists() {
   const t = useTranslation()
-  const accent = useAppAccent()
 
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
-  const { width } = useWindowDimensions()
+  const { width, height } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(Math.max(width * 0.36, 140), 166))
   const playlists = usePlaylistStore((state) => state.playlists)
   const markPlayed = usePlaylistStore((state) => state.markPlayed)
   const playQueue = usePlayerStore((state) => state.playQueue)
+  const openPlaylistCreation = usePlaylistCreation()
+  const [menu, setMenu] = useState<{
+    id: string
+    panel: 'options' | 'destination'
+  }>()
+  const afterDismiss = useRef<(() => void) | undefined>(undefined)
+  const menuPlaylist = playlists.find(
+    (playlist) => playlist.id === menu?.id && !playlist.removedFromLibrary,
+  )
+  const sortKey = menuPlaylist ? `playlist:${menuPlaylist.id}` : ''
+  const sortPreference = useViewPreferences((state) => state.collectionSorts[sortKey])
+  const setCollectionSort = useViewPreferences((state) => state.setCollectionSort)
+  const menuTracks = menuPlaylist ? sortSongs(getPlaylistTracks(menuPlaylist), sortPreference) : []
   const recent = [
     ...playlists,
   ]
@@ -30,16 +49,30 @@ export function RecentPlaylists() {
     .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
     .slice(0, RECENT_PLAYLIST_LIMIT)
 
-  function playPlaylist(playlist: RecentPlaylist) {
-    const tracks = getPlaylistTracks(playlist)
-    if (!tracks.length) return
-    playQueue(tracks)
-    markPlayed(playlist.id)
+  function closeMenu() {
+    setMenu(undefined)
   }
 
-  if (!recent.length) return null
+  function closeThen(action: () => void) {
+    closeMenu()
+    if (Platform.OS === 'ios') afterDismiss.current = action
+    else action()
+  }
 
-  return (
+  function openPlaylistView(id: string, view: 'add' | 'edit') {
+    closeThen(() =>
+      router.push({
+        pathname: '/collection',
+        params: {
+          kind: 'playlist',
+          id,
+          view,
+        },
+      }),
+    )
+  }
+
+  const rail = (
     <View className='mt-[24px] gap-[14px]'>
       <Text
         accessibilityRole='header'
@@ -121,15 +154,19 @@ export function RecentPlaylists() {
                 </View>
                 <Pressable
                   accessibilityRole='button'
-                  accessibilityLabel={t('Reproducir {title}', {
+                  accessibilityLabel={t('Opciones de {title}', {
                     title: playlist.title,
                   })}
-                  hitSlop={5}
+                  hitSlop={10}
                   className='w-[24px] h-[24px] items-center justify-center rounded-full'
-                  style={accent.styles.button}
-                  onPress={() => playPlaylist(playlist)}
+                  onPress={() =>
+                    setMenu({
+                      id: playlist.id,
+                      panel: 'options',
+                    })
+                  }
                 >
-                  <Ionicons name='play' size={13} color='#fff' />
+                  <Ionicons name='ellipsis-horizontal' size={20} color={Colors.trackAction} />
                 </Pressable>
               </View>
             </View>
@@ -137,5 +174,85 @@ export function RecentPlaylists() {
         })}
       </ScrollView>
     </View>
+  )
+
+  return (
+    <>
+      {recent.length > 0 && rail}
+      <OptionsMenu
+        visible={!!menuPlaylist}
+        onClose={closeMenu}
+        onDismiss={() => {
+          const action = afterDismiss.current
+          afterDismiss.current = undefined
+          action?.()
+        }}
+      >
+        {menuPlaylist && (
+          <>
+            <Text
+              className='px-[12px] pt-[10px] pb-[8px] font-inter-semibold text-[15px] text-primary'
+              accessibilityRole='header'
+              numberOfLines={1}
+            >
+              {menuPlaylist.title}
+            </Text>
+            {menu?.panel === 'destination' ? (
+              <AddToPlaylistOptions
+                tracks={menuTracks}
+                sourcePlaylistId={menuPlaylist.id}
+                onBack={() =>
+                  setMenu({
+                    id: menuPlaylist.id,
+                    panel: 'options',
+                  })
+                }
+                onClose={closeMenu}
+                onCreatePlaylist={(tracks) =>
+                  closeThen(() =>
+                    openPlaylistCreation({
+                      tracks,
+                    }),
+                  )
+                }
+              />
+            ) : (
+              <ScrollView
+                style={{
+                  maxHeight: height * 0.65,
+                }}
+                contentContainerClassName='gap-[4px]'
+              >
+                <MenuAction
+                  icon='play'
+                  label={t('Reproducir playlist')}
+                  disabled={!menuTracks.length}
+                  onPress={() => {
+                    playQueue(menuTracks)
+                    markPlayed(menuPlaylist.id)
+                    closeMenu()
+                  }}
+                />
+                <PlaylistOptions
+                  playlist={menuPlaylist}
+                  tracks={menuTracks}
+                  sortPreference={sortPreference}
+                  onSelectSort={(criterion) => setCollectionSort(sortKey, criterion)}
+                  onChoosePlaylist={() =>
+                    setMenu({
+                      id: menuPlaylist.id,
+                      panel: 'destination',
+                    })
+                  }
+                  onEdit={() => openPlaylistView(menuPlaylist.id, 'edit')}
+                  onAddMusic={() => openPlaylistView(menuPlaylist.id, 'add')}
+                  onClose={closeMenu}
+                />
+              </ScrollView>
+            )}
+          </>
+        )}
+      </OptionsMenu>
+    </>
   )
 }

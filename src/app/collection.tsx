@@ -449,12 +449,22 @@ function CollectionContent({
   const safeWidth = width - insets.left - insets.right
   const menuTop = insets.top + 58
   const [menu, setMenu] = useState<'options' | 'addToPlaylist' | null>(null)
-  const [playlistEdit, setPlaylistEdit] = useState<{
-    id: string
-    title: string
-    draftUri?: string
-    removeArtwork?: boolean
-  }>()
+  const [playlistEdit, setPlaylistEdit] = useState<
+    | {
+        id: string
+        title: string
+        draftUri?: string
+        removeArtwork?: boolean
+      }
+    | undefined
+  >(() =>
+    view === 'edit' && localPlaylist && !localPlaylist.removedFromLibrary
+      ? {
+          id: localPlaylist.id,
+          title: localPlaylist.title,
+        }
+      : undefined,
+  )
   const [editBusy, setEditBusy] = useState(false)
   const editingPlaylist = playlistEdit !== undefined
   const albumInLibrary = useAlbumLibrary(

@@ -5,6 +5,7 @@ export const Colors = {
   selected: '#dfe5ed',
   primary: '#181c27',
   muted: '#687181',
+  trackAction: '#858d9a',
   border: '#d9dfe8',
   darkBorder: '#343c4a',
   onPrimary: '#eef1f6',
