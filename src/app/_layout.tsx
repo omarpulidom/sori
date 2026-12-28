@@ -3,12 +3,14 @@ import { useFonts } from '@expo-google-fonts/inter'
 import { AdaptiveStatusBar } from '@rbayuokt/expo-adaptive-status-bar'
 import { Stack, usePathname } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
+import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { Colors } from '@/components/colors'
 import { CollectionTransitionProvider } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
+import { PlaybackProvider } from '@/components/Providers/PlaybackProvider'
 import { initializeArtworkCache, refreshLibraryArtwork } from '@/lib/artworkCache'
 import { diagnostic, initializeDiagnostics } from '@/lib/diagnostics'
 import { diagnosticCrash } from '@/lib/diagnostics/events'
@@ -22,15 +24,46 @@ import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary } from '@/store/trackLibrary'
 
+const splashStartedAt = performance.now()
+const splashExtraWaitMs = 2500
+const prepareSessionAtLaunch = !__DEV__
 void SplashScreen.preventAutoHideAsync()
 AdaptiveStatusBar.enable({
   strategy: 'automatic',
   fallbackStyle: 'dark',
 })
 
+function logStartupReady(label: string, splashHiddenAt?: number, loadMs?: number) {
+  if (!__DEV__) return
+  const now = performance.now()
+  const timing = loadMs === undefined ? '' : ` (carga: ${Math.round(loadMs)} ms)`
+  const splash =
+    splashHiddenAt === undefined
+      ? 'antes de ocultar el splash'
+      : `${Math.round(now - splashHiddenAt)} ms después de ocultar el splash`
+  console.log(
+    `[Sori][Startup] ${label} lista a los ${Math.round(now - splashStartedAt)} ms del arranque${timing} · ${splash}`,
+  )
+}
+
 export default function RootLayout() {
   const [loaded, error] = useFonts(AppFonts)
   const pathname = usePathname()
+  const [catalogLoad, setCatalogLoad] = useState<'pending' | 'ready' | 'failed' | 'deferred'>(
+    prepareSessionAtLaunch ? 'pending' : 'deferred',
+  )
+  const [webViewLoad, setWebViewLoad] = useState<'pending' | 'ready' | 'failed'>('pending')
+  const splashHiddenAt = useRef<number | undefined>(undefined)
+  const webViewLogged = useRef(false)
+  const onWebViewLoad = useCallback((status: 'ready' | 'failed', loadMs?: number) => {
+    if (status === 'ready' && !webViewLogged.current) {
+      webViewLogged.current = true
+      logStartupReady('WebView de WebPO', splashHiddenAt.current, loadMs)
+    }
+    setWebViewLoad((current) => (current === 'pending' ? status : current))
+  }, [])
+  const [splashWaitExpired, setSplashWaitExpired] = useState(false)
+  const splashWaitStartedAt = useRef<number | undefined>(undefined)
   useEffect(startDiagnosticsSync, [])
   useEffect(startAppIconSync, [])
   useEffect(() => {
@@ -74,6 +107,28 @@ export default function RootLayout() {
       if (errorUtils.getGlobalHandler() === handler) errorUtils.setGlobalHandler(previous)
     }
   }, [])
+  useEffect(() => {
+    const unsubscribe = __DEV__
+      ? CatalogService.subscribeToPlaybackSessionReady((loadMs) => {
+          logStartupReady('Sesión de reproducción', splashHiddenAt.current, loadMs)
+        })
+      : undefined
+    let active = true
+    if (prepareSessionAtLaunch)
+      void CatalogService.preparePlaybackSession().then(
+        () => {
+          if (active) setCatalogLoad('ready')
+        },
+        () => {
+          if (active) setCatalogLoad('failed')
+        },
+      )
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [])
+
   useEffect(() => {
     diagnostic('app', 'route_changed', {
       route: pathname,
@@ -121,48 +176,74 @@ export default function RootLayout() {
     }
   }, [])
 
+  const appReady = cacheReady && (loaded || !!error)
+  const warmupPending = catalogLoad === 'pending' || webViewLoad === 'pending'
   useEffect(() => {
-    if (cacheReady && (loaded || error)) {
-      void SplashScreen.hideAsync()
-    }
+    if (!appReady || !warmupPending || splashHiddenAt.current !== undefined) return
+    splashWaitStartedAt.current ??= performance.now()
+    const timeout = setTimeout(() => setSplashWaitExpired(true), splashExtraWaitMs)
+    return () => clearTimeout(timeout)
   }, [
-    loaded,
-    error,
-    cacheReady,
+    appReady,
+    warmupPending,
+  ])
+  useEffect(() => {
+    if (!appReady || (warmupPending && !splashWaitExpired) || splashHiddenAt.current !== undefined)
+      return
+    const now = performance.now()
+    splashHiddenAt.current = now
+    void SplashScreen.hideAsync()
+    diagnostic('app', 'splash_hidden', {
+      elapsedMs: now - splashStartedAt,
+      extraWaitMs:
+        splashWaitStartedAt.current === undefined ? 0 : now - splashWaitStartedAt.current,
+      catalogLoad,
+      webViewLoad,
+      waitExpired: splashWaitExpired,
+    })
+  }, [
+    appReady,
+    warmupPending,
+    splashWaitExpired,
+    catalogLoad,
+    webViewLoad,
   ])
 
-  if (!cacheReady || (!loaded && !error)) {
-    return null
-  }
-
   return (
-    <AppProviders>
-      <CollectionTransitionProvider>
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: {
-              backgroundColor: Colors.background,
-            },
-          }}
-        >
-          <Stack.Screen name='(tabs)' />
-          <Stack.Screen name='playlist-import' />
-          <Stack.Screen name='observability' />
-          <Stack.Screen
-            name='collection'
-            dangerouslySingular={(_, params) =>
-              params.kind === 'artist' && params.view === 'songs' && typeof params.id === 'string'
-                ? `artist-songs:${params.id}`
-                : undefined
-            }
-            options={{
-              animation: 'fade',
-              animationDuration: 120,
-            }}
-          />
-        </Stack>
-      </CollectionTransitionProvider>
-    </AppProviders>
+    <>
+      <PlaybackProvider appReady={appReady} onWebViewLoad={onWebViewLoad} />
+      {appReady && (
+        <AppProviders>
+          <CollectionTransitionProvider>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: {
+                  backgroundColor: Colors.background,
+                },
+              }}
+            >
+              <Stack.Screen name='(tabs)' />
+              <Stack.Screen name='playlist-import' />
+              <Stack.Screen name='observability' />
+              <Stack.Screen
+                name='collection'
+                dangerouslySingular={(_, params) =>
+                  params.kind === 'artist' &&
+                  params.view === 'songs' &&
+                  typeof params.id === 'string'
+                    ? `artist-songs:${params.id}`
+                    : undefined
+                }
+                options={{
+                  animation: 'fade',
+                  animationDuration: 120,
+                }}
+              />
+            </Stack>
+          </CollectionTransitionProvider>
+        </AppProviders>
+      )}
+    </>
   )
 }

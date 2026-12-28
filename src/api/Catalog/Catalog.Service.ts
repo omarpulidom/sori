@@ -59,6 +59,7 @@ import {
 let session: Promise<Innertube> | undefined
 let playbackMetadataSession: Promise<Innertube> | undefined
 let playbackSessionUsedAt = 0
+const playbackSessionListeners = new Set<(elapsedMs: number) => void>()
 type TrackInfo = Awaited<ReturnType<Innertube['music']['getInfo']>>
 const selectedAudioIds = new Map<string, string>()
 const selectedAudioAlbums = new Map<string, CatalogItem>()
@@ -375,6 +376,8 @@ async function createSession(retrievePlayer: boolean) {
     afterBodyReadMs:
       playerBodyFinishedAt === undefined ? undefined : finishedAt - playerBodyFinishedAt,
   })
+  if (retrievePlayer)
+    for (const listener of playbackSessionListeners) listener(finishedAt - startedAt)
   return created
 }
 
@@ -1107,6 +1110,17 @@ async function preferAlbumAudio(tracks: CatalogItem[], album: CatalogItem, signa
 }
 
 export class CatalogService {
+  static subscribeToPlaybackSessionReady(listener: (elapsedMs: number) => void) {
+    playbackSessionListeners.add(listener)
+    return () => {
+      playbackSessionListeners.delete(listener)
+    }
+  }
+
+  static async preparePlaybackSession() {
+    await getSession(true)
+  }
+
   static resetPlaybackSession(trackId?: string) {
     diagnostic('catalog', 'session_reset', {
       providerId: trackId,

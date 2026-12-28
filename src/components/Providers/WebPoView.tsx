@@ -19,9 +19,11 @@ const messageSchema = z.object({
 export function WebPoView({
   job,
   onContextLost,
+  onPageLoad,
 }: {
   job: WebPoJob | null
   onContextLost?: () => void
+  onPageLoad?: (status: 'ready' | 'failed', loadMs?: number) => void
 }) {
   const view = useRef<WebView<object>>(null)
   const running = useRef<number | null>(null)
@@ -128,7 +130,7 @@ export function WebPoView({
         reason,
         generation: nextGeneration,
       })
-    }
+    } else onPageLoad?.('failed')
     job?.onError(new Error('No se pudo cargar el contexto WebPO'))
     onContextLost?.()
   }
@@ -161,19 +163,21 @@ export function WebPoView({
           running.current = null
           setLoaded(false)
         }}
-        onLoadEnd={(event) => {
+        onLoad={(event) => {
           if (currentGeneration.current !== generation) return
           if (new URL(event.nativeEvent.url).origin === origin) {
+            const elapsedMs =
+              loadStartedAt.current === undefined
+                ? undefined
+                : performance.now() - loadStartedAt.current
             diagnostic('webpo', 'webview_loaded', {
               generation,
               jobId: job?.id,
-              elapsedMs:
-                loadStartedAt.current === undefined
-                  ? undefined
-                  : performance.now() - loadStartedAt.current,
+              elapsedMs,
             })
             loadStartedAt.current = undefined
             setLoaded(true)
+            onPageLoad?.('ready', elapsedMs)
           }
         }}
         onError={() => handleContextLoss('navigation_error')}

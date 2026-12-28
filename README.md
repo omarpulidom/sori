@@ -40,7 +40,7 @@ Las consultas usan el cliente común definido en `src/lib/qc.ts` y pueden persis
 
 ### Pantalla de arranque
 
-El plugin `expo-splash-screen` en `app.json` define el fondo, la imagen y el ancho del splash nativo de iOS y Android. `android.adaptiveIcon` define el icono predeterminado del lanzador Android. `src/app/_layout.tsx` mantiene el splash visible hasta que Sori termina de preparar las fuentes y la caché de portadas.
+El plugin `expo-splash-screen` en `app.json` define el fondo, la imagen y el ancho del splash nativo de iOS y Android. `android.adaptiveIcon` define el icono predeterminado del lanzador Android. Mientras el splash está visible, Sori prepara las fuentes, la caché de portadas y la WebView de WebPO. Una vez lista la interfaz, da hasta 2,5 segundos adicionales a la WebView. En las compilaciones de distribución, ese mismo margen también cubre la preparación de la sesión de reproducción. En desarrollo, la sesión de reproducción se crea cuando se necesita.
 
 1. Guarda el nuevo diseño de arranque como un PNG cuadrado con transparencia y el logo centrado. Configura `image`, `backgroundColor` e `imageWidth` en el plugin. Sori usa actualmente `adaptive-icon-gray.png` como imagen de arranque.
 2. Aplica la configuración con `bun run prebuild --no-install` y recompila con `bun ios` o `bun android`.
