@@ -16,6 +16,33 @@ export function startupSummary(timeline) {
       (v, item) => (Number.isFinite(item[key]) ? Math.max(v ?? 0, item[key]) : v),
       undefined,
     )
+  const selection = at('selection_begin')
+  const selectedEnd = at('selection_finished')
+  const queued = timeline.find(
+    (item) =>
+      item.event === 'web_job_queued' &&
+      item.purpose === 'playback' &&
+      item.atMs >= selection &&
+      (selectedEnd === undefined || item.atMs <= selectedEnd),
+  )
+  const jobMark = (name) =>
+    queued &&
+    timeline.find(
+      (item) => item.event === name && item.jobId === queued.jobId && item.atMs >= queued.atMs,
+    )
+  const active = jobMark('web_job_active')
+  const dispatched = jobMark('web_job_dispatched')
+  const phases = jobMark('web_job_phases')
+  const page = (name) =>
+    dispatched &&
+    timeline.findLast(
+      (item) =>
+        item.event === name &&
+        item.generation === dispatched.generation &&
+        item.navigation === dispatched.navigation &&
+        item.atMs <= dispatched.atMs,
+    )
+  const loaded = page('web_js_finish')
   const doc = first('web_document')
   const web = first('web_start')
   const finish = first('web_finish')
@@ -53,6 +80,21 @@ export function startupSummary(timeline) {
     dom: doc?.domAtMs,
     resources: doc?.resourcesMs,
     load: doc?.loadAtMs,
+    tapAfterSplash: synchronized ? diff(at('splash_removed'), selection) : undefined,
+    tapToWebPo: diff(selection, queued?.atMs),
+    domToLoad: diff(page('web_dom_ready')?.atMs, loaded?.atMs),
+    queueWait: diff(queued?.atMs, active?.atMs),
+    pageWait: active && loaded ? Math.max(0, loaded.atMs - active.atMs) : undefined,
+    dispatchWait: diff(active?.atMs, dispatched?.atMs),
+    playbackWait: diff(queued?.atMs, dispatched?.atMs),
+    playbackJob: diff(dispatched?.atMs, jobMark('web_job_completed')?.atMs),
+    bundle: phases?.bundleMs,
+    challenge: phases?.challengeMs,
+    client: phases?.clientMs,
+    snapshot: phases?.snapshotMs,
+    integrity: phases?.integrityMs,
+    minter: phases?.minterMs,
+    mint: phases?.mintMs,
     postDomCount: doc?.postDomCount,
     overlap: doc?.postDomBusyMs,
     tail: doc?.tailMs,
@@ -255,7 +297,30 @@ if (import.meta.main) {
       'webWait',
       'job',
     ],
-    ['resources', 'postDomCount', 'overlap', 'tail', 'longTasks'],
+    [
+      'resources',
+      'postDomCount',
+      'overlap',
+      'tail',
+      'longTasks',
+      'domToLoad',
+      'tapAfterSplash',
+      'tapToWebPo',
+      'queueWait',
+      'pageWait',
+      'dispatchWait',
+      'playbackWait',
+      'playbackJob',
+    ],
+    [
+      'bundle',
+      'challenge',
+      'client',
+      'snapshot',
+      'integrity',
+      'minter',
+      'mint',
+    ],
   ])
     console.table(
       formatted.map((row) =>

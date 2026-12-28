@@ -51,7 +51,12 @@ export function useWebPo() {
   }, [])
 
   const issueWebPo = useCallback(
-    (trackId: string, signal: AbortSignal, onStage: (line: string) => void) => {
+    (
+      trackId: string,
+      signal: AbortSignal,
+      onStage: (line: string) => void,
+      purpose?: 'playback' | 'prefetch',
+    ) => {
       return new Promise<Uint8Array>((resolve, reject) => {
         signal.throwIfAborted()
         const id = ++nextWebPoJob.current
@@ -59,6 +64,7 @@ export function useWebPo() {
         let startedAt = queuedAt
         let challengeStartedAt: number | undefined
         startupMark('web_job_queued', {
+          purpose: purpose ?? 'other',
           jobId: id,
         })
         diagnostic('webpo', 'job_queued', {
@@ -119,6 +125,9 @@ export function useWebPo() {
           },
           start: () => {
             startedAt = Date.now()
+            startupMark('web_job_active', {
+              jobId: id,
+            })
             diagnostic('webpo', 'job_started', {
               jobId: id,
               providerId: trackId,
@@ -161,12 +170,17 @@ export function useWebPo() {
   )
 
   const mintWebPo = useCallback(
-    (trackId: string, signal: AbortSignal, onStage: (line: string) => void) =>
+    (
+      trackId: string,
+      signal: AbortSignal,
+      onStage: (line: string) => void,
+      purpose?: 'playback' | 'prefetch',
+    ) =>
       credentials.current.get(
         `${sourceContextGeneration()}:${trackId}`,
         signal,
         async (workSignal) => {
-          const value = await issueWebPo(trackId, workSignal, onStage)
+          const value = await issueWebPo(trackId, workSignal, onStage, purpose)
           return {
             value,
             expiresAt: attestationExpiresAt(value) ?? 0,

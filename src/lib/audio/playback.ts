@@ -34,6 +34,7 @@ type MintToken = (
   trackId: string,
   signal: AbortSignal,
   onStage: (line: string) => void,
+  purpose?: 'playback' | 'prefetch',
 ) => Promise<Uint8Array>
 export type FileSource = Awaited<ReturnType<typeof resolveSabrAudio>>
 export type LocalSource = NonNullable<ReturnType<typeof acquireDownloadedAudio>>
@@ -171,7 +172,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       durationMs: track.durationMs,
     }
     const mint = (sourceId: string, workSignal = signal) =>
-      mintToken(sourceId, workSignal, () => undefined)
+      mintToken(sourceId, workSignal, () => undefined, prefetch ? 'prefetch' : 'playback')
     if (supportsProgressiveAudio) {
       const source = await openProgressiveSabrAudio(providerId, positionMs, signal, mint, {
         catalogItem,

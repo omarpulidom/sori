@@ -9,8 +9,26 @@ import { startupMark, startupOnce } from '@/lib/diagnostics/startup'
 import { webTimingFields, webTimingScript } from '@/lib/diagnostics/webTiming'
 
 const origin = 'https://www.youtube.com'
+const duration = z.number().min(0).max(180000).optional()
+const phaseSchema = z.object({
+  bundleMs: duration,
+  prepareMs: duration,
+  challengeMs: duration,
+  interpreterReady: z
+    .union([
+      z.literal(0),
+      z.literal(1),
+    ])
+    .optional(),
+  clientMs: duration,
+  snapshotMs: duration,
+  integrityMs: duration,
+  minterMs: duration,
+  mintMs: duration,
+})
 const messageSchema = z.object({
   requestId: z.number().int(),
+  timing: z.unknown().optional(),
   stage: z.string().optional(),
   token: z.array(z.number().int().min(0).max(255)).min(1).max(4096).optional(),
   error: z.string().optional(),
@@ -65,6 +83,7 @@ export function WebPoView({
     injected.current = true
     startupMark('web_job_dispatched', {
       navigation: navigation.current,
+      freshBundle: !!script,
       jobId: job.id,
       generation,
     })
@@ -73,7 +92,7 @@ export function WebPoView({
       generation,
     })
     view.current?.injectJavaScript(
-      `${script}\nwindow.soriMintWebPo(${job.id}, ${JSON.stringify(job.trackId)}); true;`,
+      `(function () { var start = performance.now();\n${script}\nwindow.soriMintWebPo(${job.id}, ${JSON.stringify(job.trackId)}, false, ${script ? 'performance.now() - start' : 'undefined'}); })(); true;`,
     )
   }, [
     job,
@@ -116,6 +135,18 @@ export function WebPoView({
     const parsed = messageSchema.safeParse(value)
     if (!parsed.success || !job || parsed.data.requestId !== job.id || running.current !== job.id)
       return
+    if (parsed.data.token || parsed.data.error) {
+      const phases = phaseSchema.safeParse(parsed.data.timing)
+      if (phases.success) {
+        startupMark('web_job_phases', {
+          jobId: job.id,
+          generation,
+          navigation: navigation.current,
+          succeeded: !!parsed.data.token,
+          ...phases.data,
+        })
+      }
+    }
     if (parsed.data.token) {
       diagnostic('webpo', 'attestation_validity', {
         jobId: job.id,

@@ -257,6 +257,64 @@ test('WebView reports only clipped, non-overlapping resource time and bounded pu
   expect(JSON.stringify(fields)).not.toContain('private')
 })
 
+test('first playback separates splash, queued work, page readiness and minting across navigations', async () => {
+  const { startupSummary } = await import('../scripts/startup-profile.mjs')
+  const mark = (event, atMs, fields = {}) => ({
+    event,
+    atMs,
+    ...fields,
+  })
+  const job = {
+    jobId: 2,
+    generation: 0,
+    navigation: 2,
+  }
+  const timeline = [
+    mark('js_entry', 1, {
+      synced: true,
+    }),
+    mark('web_js_finish', 50, {
+      generation: 0,
+      navigation: 1,
+    }),
+    mark('splash_removed', 100),
+    mark('selection_begin', 185),
+    mark('web_job_queued', 190, {
+      jobId: 1,
+      purpose: 'prefetch',
+    }),
+    mark('web_job_queued', 200, {
+      jobId: 2,
+      purpose: 'playback',
+    }),
+    mark('web_job_active', 240, job),
+    mark('web_dom_ready', 280, job),
+    mark('web_js_finish', 450, job),
+    mark('web_job_dispatched', 455, job),
+    mark('web_job_phases', 558, {
+      ...job,
+      challengeMs: 48,
+    }),
+    mark('web_job_completed', 560, job),
+    mark('selection_finished', 800),
+  ]
+  expect(startupSummary(timeline)).toMatchObject({
+    tapAfterSplash: 85,
+    tapToWebPo: 15,
+    queueWait: 40,
+    pageWait: 210,
+    dispatchWait: 215,
+    playbackWait: 255,
+    playbackJob: 105,
+    challenge: 48,
+    domToLoad: 170,
+  })
+  expect(
+    startupSummary(timeline.filter((item) => item.purpose !== 'playback')).playbackWait,
+  ).toBeUndefined()
+  expect(startupSummary(timeline.filter((item) => item.atMs !== 450)).pageWait).toBeUndefined()
+})
+
 test('WebView observes DOM before load and clips long tasks to document completion', async () => {
   const { runInNewContext } = await import('node:vm')
   const { webTimingScript, webTimingFields } = await import('../src/lib/diagnostics/webTiming')
