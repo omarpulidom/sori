@@ -218,6 +218,8 @@ export const english = {
   'Idioma del dispositivo': 'Device language',
   'Descargas y almacenamiento': 'Downloads and storage',
   'Audio descargado': 'Downloaded audio',
+  'Descargar automáticamente al agregar a Biblioteca':
+    'Automatically download when added to Library',
   'Sin descargas': 'No downloads',
   'Calculando espacio': 'Calculating storage',
   '1 canción sin conexión': '1 song available offline',

@@ -1,7 +1,8 @@
 import { Paths } from 'expo-file-system'
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { Text, View } from 'react-native'
+import { Switch, Text, View } from 'react-native'
+import { Colors } from '@/components/colors'
 import {
   PreferenceGroup,
   PreferenceRow,
@@ -10,11 +11,15 @@ import {
 import { useAppAccent } from '@/components/glossyStyles'
 import { useLanguage, useTranslation } from '@/lib/i18n'
 import { useTrackDownloads } from '@/store/trackDownloads'
+import { useViewPreferences } from '@/store/viewPreferences'
 
 export default function DownloadPreferences() {
   const t = useTranslation()
   const language = useLanguage()
   const accent = useAppAccent()
+  const autoDownload = useViewPreferences((state) => state.autoDownloadLibrary)
+  const setAutoDownload = useViewPreferences((state) => state.setAutoDownloadLibrary)
+  const autoDownloadLabel = t('Descargar automáticamente al agregar a Biblioteca')
   const records = useTrackDownloads((state) => state.records)
   const ready = useTrackDownloads((state) => state.readyRecords)
   const [capacity, setCapacity] = useState(0)
@@ -88,6 +93,24 @@ export default function DownloadPreferences() {
           </>
         )}
       </View>
+      <PreferenceGroup>
+        <View className='min-h-[54px] flex-row items-center gap-3 px-1 py-3'>
+          <Text className='min-w-0 flex-1 font-inter-regular text-[15px] text-primary'>
+            {autoDownloadLabel}
+          </Text>
+          <Switch
+            accessibilityLabel={autoDownloadLabel}
+            hitSlop={6}
+            value={autoDownload}
+            onValueChange={setAutoDownload}
+            trackColor={{
+              false: Colors.selected,
+              true: accent.glassTint,
+            }}
+            ios_backgroundColor={Colors.selected}
+          />
+        </View>
+      </PreferenceGroup>
       <PreferenceGroup>
         {active > 0 && (
           <PreferenceRow label={t('En curso')} value={active.toLocaleString(language)} divider />

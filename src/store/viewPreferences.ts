@@ -35,6 +35,7 @@ type ViewPreferences = {
   artistSongLayout: CollectionLayout
   librarySongLayout: CollectionLayout
   downloadLayout: CollectionLayout
+  autoDownloadLibrary: boolean
   libraryLayouts: Record<LayoutSection, LibraryLayout>
   librarySorts: Record<SortSection, SortPreference>
   collectionSorts: Record<string, SortPreference>
@@ -45,6 +46,7 @@ type ViewPreferences = {
   setArtistSongLayout: (layout: CollectionLayout) => void
   setLibrarySongLayout: (layout: CollectionLayout) => void
   setDownloadLayout: (layout: CollectionLayout) => void
+  setAutoDownloadLibrary: (enabled: boolean) => void
   setLibraryLayout: (section: LayoutSection, layout: LibraryLayout) => void
 }
 
@@ -75,6 +77,7 @@ export const useViewPreferences = create<ViewPreferences>()(
       artistSongLayout: 'list',
       librarySongLayout: 'list',
       downloadLayout: 'list',
+      autoDownloadLibrary: true,
       libraryLayouts: {
         playlists: 'list',
         albums: 'list',
@@ -129,6 +132,10 @@ export const useViewPreferences = create<ViewPreferences>()(
         set({
           downloadLayout: layout,
         }),
+      setAutoDownloadLibrary: (autoDownloadLibrary) =>
+        set({
+          autoDownloadLibrary,
+        }),
       setLibraryLayout: (section, layout) =>
         set((state) => ({
           libraryLayouts: {
@@ -147,6 +154,10 @@ export const useViewPreferences = create<ViewPreferences>()(
           ...saved,
           homeSectionOrder: normalizeHomeSectionOrder(saved?.homeSectionOrder),
           dockTabOrder: normalizeDockTabOrder(saved?.dockTabOrder),
+          autoDownloadLibrary:
+            typeof saved?.autoDownloadLibrary === 'boolean'
+              ? saved.autoDownloadLibrary
+              : current.autoDownloadLibrary,
           playerLayout: saved?.playerLayout === 'focused-artwork' ? 'focused-artwork' : 'current',
           language:
             saved?.language === 'system' || saved?.language === 'en' || saved?.language === 'es'
@@ -169,6 +180,7 @@ export const useViewPreferences = create<ViewPreferences>()(
         artistSongLayout: state.artistSongLayout,
         librarySongLayout: state.librarySongLayout,
         downloadLayout: state.downloadLayout,
+        autoDownloadLibrary: state.autoDownloadLibrary,
         libraryLayouts: state.libraryLayouts,
         librarySorts: state.librarySorts,
         collectionSorts: state.collectionSorts,
