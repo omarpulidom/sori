@@ -1183,7 +1183,7 @@ index 3194a8e..f75d662 100644
    audioSampleUpdate(data: AudioSample): void;
  };
 diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
-index 38e158f..8c9587e 100644
+index 38e158f..45a23ea 100644
 --- a/ios/AudioPlaylist.swift
 +++ b/ios/AudioPlaylist.swift
 @@ -1,14 +1,45 @@
@@ -1299,7 +1299,7 @@ index 38e158f..8c9587e 100644
      ref.currentItem?.cancelPendingSeeks()
      owningRegistry?.remove(self)
      cancellables.removeAll()
-@@ -433,3 +475,1107 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -433,3 +475,1149 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
      ref.removeAllItems()
    }
  }
@@ -1374,6 +1374,8 @@ index 38e158f..8c9587e 100644
 +  private var promotionStartedAt: Double = 0
 +  private var timer: DispatchSourceTimer?
 +  private var readyObservation: NSKeyValueObservation?
++  private var playingObservation: NSKeyValueObservation?
++  private var progressBoundary: Any?
 +  private var endObserver: NSObjectProtocol?
 +  private var revision = 0
 +  private var sequence = 0
@@ -1642,6 +1644,11 @@ index 38e158f..8c9587e 100644
 +
 +  private func clearStartObservers() {
 +    readyObservation = nil
++    playingObservation = nil
++    if let boundary = progressBoundary {
++      player.removeTimeObserver(boundary)
++      progressBoundary = nil
++    }
 +  }
 +
 +  private func detachItems() {
@@ -1761,6 +1768,35 @@ index 38e158f..8c9587e 100644
 +              self.player.currentItem === item, self.pendingSeek else { return }
 +        self.tick()
 +      }
++    }
++  }
++
++  private func observeStart(_ item: AVPlayerItem) {
++    clearStartObservers()
++    guard startedGeneration != generation else { return }
++    let expected = generation
++    let seek = seekGeneration
++    let update: (Bool) -> Void = { [weak self, weak item] controlChanged in
++      guard let self, let item, !self.detached, self.intent, self.playing,
++            self.generation == expected, self.seekGeneration == seek,
++            self.currentItem === item, self.player.currentItem === item else { return }
++      if controlChanged {
++        self.playingObservation = nil
++        self.log("time_control_playing")
++      }
++      // The player can enter .playing before the item clock has advanced.
++      // JS rounds to whole milliseconds. Keep the boundary until the first
++      // snapshot can report a nonzero advance even on very fast local starts.
++      guard self.positionMs >= self.progressStartMs + 1 else { return }
++      self.tick()
++    }
++    playingObservation = player.observe(\.timeControlStatus, options: [.new]) { player, _ in
++      guard player.timeControlStatus == .playing else { return }
++      DispatchQueue.main.async { update(true) }
++    }
++    let boundary = CMTimeAdd(item.currentTime(), CMTime(value: 10, timescale: 1000))
++    progressBoundary = player.addBoundaryTimeObserver(forTimes: [NSValue(time: boundary)], queue: .main) {
++      update(false)
 +    }
 +  }
 +
@@ -1905,6 +1941,7 @@ index 38e158f..8c9587e 100644
 +        self.lastPositionMs = self.targetMs
 +        self.progressStartMs = self.targetMs
 +        self.state = self.intent ? "buffering" : "paused"
++        self.observeStart(item)
 +        self.resumeIfAllowed()
 +        self.log("seek_completed")
 +        self.publish()
@@ -2242,6 +2279,11 @@ index 38e158f..8c9587e 100644
 +          log("promotion_previous_source_released", fields: ["previousSourceId": previous])
 +          publish()
 +        }
++      }
++      if progressBoundary != nil && position >= progressStartMs + 1 {
++        clearStartObservers()
++        log("first_clock_advance")
++        if startedGeneration == generation { publish() }
 +      }
 +      if startedGeneration != generation, let occurrenceId {
 +        startedGeneration = generation
