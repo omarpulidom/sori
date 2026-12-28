@@ -719,7 +719,7 @@ export function TrackWheel({
                   },
                 ]}
               />
-              <ScrollEdgeMask fadeHeight={28}>
+              <ScrollEdgeMask fadeHeight={28} bottom={false}>
                 <WheelRows
                   key={sequenceKey}
                   tracks={tracks}

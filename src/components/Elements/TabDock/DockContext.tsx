@@ -223,7 +223,6 @@ function DockScrollBackdrop({
     <View className='flex-1'>
       {children}
       <ScrollEdgeBackdrop edge='top' height={topFadeHeight} />
-      <ScrollEdgeBackdrop edge='bottom' height={LIST_EDGE_BACKDROP_HEIGHT} />
     </View>
   )
 }
@@ -233,27 +232,24 @@ function DockListEdgeMask({
   offset,
   contentHeight,
   viewportHeight,
-  fadeTop,
 }: {
   children: ReactNode
   offset: SharedValue<number>
   contentHeight: SharedValue<number>
   viewportHeight: SharedValue<number>
-  fadeTop: boolean
 }) {
-  const [hiddenEdges, setHiddenEdges] = useState(0)
+  const [fadeVisible, setFadeVisible] = useState(false)
   useAnimatedReaction(
-    () => {
-      const maximum = contentHeight.value - viewportHeight.value
-      if (viewportHeight.value <= 0 || maximum <= 1) return 0
-      return Number(fadeTop && offset.value > 1) + Number(maximum - offset.value > 1) * 2
-    },
-    (edges, previous) => {
-      if (edges !== previous) scheduleOnRN(setHiddenEdges, edges)
+    () =>
+      viewportHeight.value > 0 &&
+      contentHeight.value - viewportHeight.value > 1 &&
+      offset.value > 1,
+    (visible, previous) => {
+      if (visible !== previous) scheduleOnRN(setFadeVisible, visible)
     },
   )
   return (
-    <ScrollEdgeMask fadeHeight={32} top={(hiddenEdges & 1) !== 0} bottom={(hiddenEdges & 2) !== 0}>
+    <ScrollEdgeMask fadeHeight={32} top={fadeVisible} bottom={false}>
       {children}
     </ScrollEdgeMask>
   )
@@ -311,12 +307,11 @@ export function TabScrollView({
   if (fadeEdges === 'backdrop') {
     return <DockScrollBackdrop topFadeHeight={topFadeHeight}>{content}</DockScrollBackdrop>
   }
-  return fadeEdges ? (
+  return fadeEdges && topInset === 0 ? (
     <DockListEdgeMask
       offset={scrollOffset}
       contentHeight={contentHeight}
       viewportHeight={viewportHeight}
-      fadeTop={topInset === 0}
     >
       {content}
     </DockListEdgeMask>
@@ -453,13 +448,8 @@ export function TabLegendList<Item>({
       />
     </GestureDetector>
   )
-  return fadeEdges ? (
-    <DockListEdgeMask
-      offset={offset}
-      contentHeight={contentHeight}
-      viewportHeight={viewportHeight}
-      fadeTop={topInset === 0}
-    >
+  return fadeEdges && topInset === 0 ? (
+    <DockListEdgeMask offset={offset} contentHeight={contentHeight} viewportHeight={viewportHeight}>
       {content}
     </DockListEdgeMask>
   ) : (

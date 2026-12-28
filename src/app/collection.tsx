@@ -1616,16 +1616,11 @@ function CollectionContent({
                   ),
               }}
             />
-            {collectionFocused && (
-              <>
-                {!showListHero && (
-                  <ScrollEdgeBackdrop
-                    edge='top'
-                    height={artistSongList ? compactBackdropHeight : LIST_EDGE_BACKDROP_HEIGHT}
-                  />
-                )}
-                <ScrollEdgeBackdrop edge='bottom' height={LIST_EDGE_BACKDROP_HEIGHT} />
-              </>
+            {collectionFocused && !showListHero && (
+              <ScrollEdgeBackdrop
+                edge='top'
+                height={artistSongList ? compactBackdropHeight : LIST_EDGE_BACKDROP_HEIGHT}
+              />
             )}
           </View>
         ) : hasTracks ? (

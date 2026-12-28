@@ -25,10 +25,6 @@ import Animated, {
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
-import {
-  LIST_EDGE_BACKDROP_HEIGHT,
-  ScrollEdgeBackdrop,
-} from '@/components/Elements/ScrollEdgeBackdrop'
 import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 import {
   QUEUE_ROW_HEIGHT,
@@ -568,12 +564,7 @@ export function ReorderableTrackList({
             {list}
           </ScrollEdgeMask>
         ) : (
-          <>
-            {list}
-            {rowCount > 0 && (
-              <ScrollEdgeBackdrop edge='bottom' height={LIST_EDGE_BACKDROP_HEIGHT} />
-            )}
-          </>
+          list
         )}
         {dragEntry && (
           <Animated.View
