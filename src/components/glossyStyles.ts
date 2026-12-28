@@ -74,7 +74,7 @@ export const GlossyStyles = StyleSheet.create({
 export const FilterStyles = StyleSheet.create({
   button: {
     ...GlossyStyles.translucentButton,
-    backgroundColor: 'rgba(255, 255, 255, 0.54)',
+    backgroundColor: 'rgba(255, 255, 255, 0.60)',
   },
 })
 
@@ -100,6 +100,10 @@ function createAppAccent(
     styles: StyleSheet.create({
       button,
       selectedFilter: {
+        ...button,
+        backgroundColor: `${glassTint}b8`,
+      },
+      dockSelection: {
         ...button,
         backgroundColor: `${glassTint}ad`,
       },

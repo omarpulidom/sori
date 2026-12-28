@@ -383,7 +383,7 @@ function FloatingDock({
               pointerEvents='none'
               className='absolute top-0 bottom-0 left-0 rounded-full'
               style={[
-                accent.styles.selectedFilter,
+                accent.styles.dockSelection,
                 selectionStyle,
               ]}
             />
@@ -444,7 +444,7 @@ function FloatingDock({
           <View
             pointerEvents='none'
             className='absolute inset-0 rounded-full'
-            style={searchSelected ? undefined : accent.styles.selectedFilter}
+            style={searchSelected ? undefined : accent.styles.dockSelection}
           />
           <View pointerEvents='none' className='z-10'>
             <Ionicons
@@ -481,7 +481,7 @@ function FloatingDock({
             <View
               pointerEvents='none'
               className='absolute inset-0 rounded-full'
-              style={accent.styles.selectedFilter}
+              style={accent.styles.dockSelection}
             />
           )}
           <Ionicons
