@@ -26,7 +26,7 @@ import { useTrackLibrary } from '@/store/trackLibrary'
 
 const splashStartedAt = performance.now()
 const splashExtraWaitMs = 2500
-const prepareSessionAtLaunch = !__DEV__
+const prepareSessionAtLaunch = !__DEV__ || process.env.EXPO_PUBLIC_SORI_PROFILE_STARTUP === '1'
 void SplashScreen.preventAutoHideAsync()
 AdaptiveStatusBar.enable({
   strategy: 'automatic',
@@ -64,6 +64,7 @@ export default function RootLayout() {
   }, [])
   const [splashWaitExpired, setSplashWaitExpired] = useState(false)
   const splashWaitStartedAt = useRef<number | undefined>(undefined)
+  const startupFrameLogged = useRef(false)
   useEffect(startDiagnosticsSync, [])
   useEffect(startAppIconSync, [])
   useEffect(() => {
@@ -178,6 +179,18 @@ export default function RootLayout() {
 
   const appReady = cacheReady && (loaded || !!error)
   const warmupPending = catalogLoad === 'pending' || webViewLoad === 'pending'
+  useEffect(() => {
+    if (!appReady || startupFrameLogged.current) return
+    const frame = requestAnimationFrame(() => {
+      startupFrameLogged.current = true
+      diagnostic('app', 'startup_ui_frame', {
+        elapsedMs: performance.now() - splashStartedAt,
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [
+    appReady,
+  ])
   useEffect(() => {
     if (!appReady || !warmupPending || splashHiddenAt.current !== undefined) return
     splashWaitStartedAt.current ??= performance.now()

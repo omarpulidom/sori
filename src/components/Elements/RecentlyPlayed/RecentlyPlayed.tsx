@@ -4,9 +4,12 @@ import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { diagnostic } from '@/lib/diagnostics'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { catalogAlbum, readAlbumItem, readArtistItem } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
+
+let firstCollectionPress = true
 
 export function RecentlyPlayed() {
   const t = useTranslation()
@@ -61,7 +64,17 @@ export function RecentlyPlayed() {
               className='gap-[4px]'
               accessibilityRole='button'
               accessibilityLabel={`${title}, ${subtitle}`}
-              onPress={() => openCollection(entry, artwork, artist ? cardWidth / 2 : 8)}
+              onPress={(event) => {
+                if (firstCollectionPress) {
+                  firstCollectionPress = false
+                  const inputDelayMs = performance.now() - event.nativeEvent.timestamp
+                  diagnostic('app', 'startup_first_recent_press', {
+                    inputDelayMs:
+                      inputDelayMs >= 0 && inputDelayMs < 30_000 ? inputDelayMs : undefined,
+                  })
+                }
+                openCollection(entry, artwork, artist ? cardWidth / 2 : 8)
+              }}
             >
               <Artwork
                 ref={artworkRef(entry, artwork)}

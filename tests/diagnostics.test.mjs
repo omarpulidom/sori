@@ -7,6 +7,13 @@ import {
   diagnosticError,
   sanitizeDiagnosticFields,
 } from '../src/lib/diagnostics/events'
+import { sampleJsDelay } from '../src/lib/diagnostics/jsDelay'
+
+test('startup sampling captures a stall even if the session ends before the timer runs', () => {
+  const stop = sampleJsDelay()
+  Bun.sleepSync(150)
+  expect(stop()).toBeGreaterThanOrEqual(90)
+})
 
 test('diagnostic fields preserve playback measurements and omit sensitive values', () => {
   const fields = sanitizeDiagnosticFields({

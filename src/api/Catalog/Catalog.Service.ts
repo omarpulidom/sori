@@ -16,6 +16,7 @@ import {
   sourceContextGeneration,
 } from '@/lib/audio/sourceResolution'
 import { diagnostic, diagnosticFailure, diagnosticsAvailable } from '@/lib/diagnostics'
+import { sampleJsDelay } from '@/lib/diagnostics/jsDelay'
 import {
   artistCreditNames,
   artistNameKey,
@@ -326,12 +327,14 @@ async function createSession(retrievePlayer: boolean) {
   const catalogSessionId = ++nextCatalogSessionId
   const startedAt = performance.now()
   let playerBodyFinishedAt: number | undefined
+  let jsDelayBeforeBodyMs: number | undefined
   let configStatus: number | undefined
   diagnostic('catalog', 'session_created', {
     catalogSessionId,
     playback: retrievePlayer,
   })
   registerCatalogParsers()
+  let stopJsSampling = retrievePlayer ? sampleJsDelay() : undefined
   const created = await Innertube.create({
     lang: 'es',
     location: 'MX',
@@ -346,6 +349,10 @@ async function createSession(retrievePlayer: boolean) {
         catalogSessionId,
         (finishedAt) => {
           playerBodyFinishedAt = finishedAt
+          if (stopJsSampling) {
+            jsDelayBeforeBodyMs = stopJsSampling()
+            stopJsSampling = sampleJsDelay()
+          }
         },
         (status) => {
           configStatus = status
@@ -361,18 +368,23 @@ async function createSession(retrievePlayer: boolean) {
         playback: retrievePlayer,
         configStatus,
         elapsedMs: performance.now() - startedAt,
+        jsDelayBeforeBodyMs,
+        jsDelayMs: stopJsSampling?.(),
       },
       'warn',
     )
     throw error
   })
   const finishedAt = performance.now()
+  const jsDelayMs = stopJsSampling?.()
   catalogSessionIds.set(created, catalogSessionId)
   diagnostic('catalog', 'session_ready', {
     catalogSessionId,
     playback: retrievePlayer,
     configStatus,
     elapsedMs: finishedAt - startedAt,
+    jsDelayBeforeBodyMs,
+    jsDelayMs,
     afterBodyReadMs:
       playerBodyFinishedAt === undefined ? undefined : finishedAt - playerBodyFinishedAt,
   })

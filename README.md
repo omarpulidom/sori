@@ -46,6 +46,13 @@ El plugin `expo-splash-screen` en `app.json` define el fondo, la imagen y el anc
 2. Aplica la configuración con `bun run prebuild --no-install` y recompila con `bun ios` o `bun android`.
 3. Comprueba un arranque en frío en una compilación de distribución. El cliente de desarrollo y Expo Go pueden presentar diferencias. [Documentación de Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/splash-screen/)
 
+Para medir la preparación anticipada en el cliente de desarrollo, inicia Metro con
+`EXPO_PUBLIC_SORI_PROFILE_STARTUP=1 bun dev`. El diario registra el primer
+frame de JavaScript para la interfaz, el retraso del primer toque en Reproducidos
+recientemente y la demora máxima del hilo de JavaScript antes y después de leer
+el cuerpo del script del reproductor. Se pueden cruzar con `splash_hidden` y
+`queue_native/started` para comparar el arranque de la interfaz con el del audio.
+
 Sori guarda en SQLite los detalles consultados de álbumes y artistas de Últimos
 lanzamientos, Reproducidos recientemente y Biblioteca, que incluye Añadidos
 recientemente. Últimos lanzamientos también guarda los detalles que ya consulta
