@@ -27,10 +27,3 @@ export function homeArtworkRailHeight(artworkSize: number, fontScale: number) {
   const subtitleHeight = Math.ceil(14 * fontScale)
   return artworkSize + 4 + titleHeight + 2 + subtitleHeight + 4
 }
-
-export function moveHomeSection(order: HomeSection[], from: number, to: number) {
-  if (from === to || !order[from] || !order[to]) return order
-  const next = order.slice()
-  next.splice(to, 0, next.splice(from, 1)[0])
-  return next
-}

@@ -2,15 +2,18 @@ import MaskedView from '@react-native-masked-view/masked-view'
 import { Image } from 'expo-image'
 import type { ComponentType, ReactElement } from 'react'
 import { StyleSheet, View, type ViewProps } from 'react-native'
+import { useNativeGesture } from 'react-native-gesture-handler'
 import {
   type AlternateIconOption,
   AppIconPreferences,
 } from '@/components/Elements/Preferences/AppIconPreferences'
+import { HomeSectionOrderPreferences } from '@/components/Elements/Preferences/HomeSectionOrderPreferences'
 import { PreferenceChoices } from '@/components/Elements/Preferences/PreferenceChoices'
 import {
   PreferenceHeading,
   PreferenceScreen,
 } from '@/components/Elements/Preferences/PreferenceControls'
+import { SongLayoutPreferences } from '@/components/Elements/Preferences/SongLayoutPreferences'
 import { useTranslation } from '@/lib/i18n'
 import { type PlayerLayout, useViewPreferences } from '@/store/viewPreferences'
 
@@ -53,6 +56,7 @@ function FocusedArtworkPreview({ height }: { height: number }) {
 
 export default function AppearancePreferences() {
   const t = useTranslation()
+  const scrollGesture = useNativeGesture({})
   const alternateIcons: readonly AlternateIconOption[] = [
     {
       name: 'Blue',
@@ -74,8 +78,8 @@ export default function AppearancePreferences() {
   const setLayout = useViewPreferences((state) => state.setPlayerLayout)
 
   return (
-    <PreferenceScreen title={t('Apariencia')}>
-      <View className='gap-2'>
+    <PreferenceScreen title={t('Apariencia')} scrollGesture={scrollGesture}>
+      <View className='gap-4'>
         <PreferenceHeading>{t('Reproductor grande')}</PreferenceHeading>
         <PreferenceChoices<PlayerLayout>
           selected={layout}
@@ -96,7 +100,15 @@ export default function AppearancePreferences() {
           ]}
         />
       </View>
-      <AppIconPreferences options={alternateIcons} />
+      <View className='border-t border-border pt-5'>
+        <AppIconPreferences options={alternateIcons} />
+      </View>
+      <View className='border-t border-border pt-5'>
+        <SongLayoutPreferences />
+      </View>
+      <View className='border-t border-border pt-5'>
+        <HomeSectionOrderPreferences scrollGesture={scrollGesture} />
+      </View>
     </PreferenceScreen>
   )
 }

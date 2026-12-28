@@ -3,7 +3,7 @@ import { Image } from 'expo-image'
 import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import { type Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { GestureDetector, type useNativeGesture } from 'react-native-gesture-handler'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
@@ -18,7 +18,7 @@ export function PreferenceScreen({
 }: {
   title: string
   children: ReactNode
-  scrollGesture?: ReturnType<typeof Gesture.Native>
+  scrollGesture?: ReturnType<typeof useNativeGesture>
 }) {
   const t = useTranslation()
   const content = (
