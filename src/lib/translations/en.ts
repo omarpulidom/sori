@@ -403,6 +403,7 @@ export const english = {
   'Los diagnósticos guardados se eliminarán de este dispositivo.':
     'Saved diagnostics will be deleted from this device.',
   'Icono de la app': 'App icon',
+  'Icono y tema': 'App icon and theme',
   Gris: 'Gray',
   Azul: 'Blue',
   Lavanda: 'Lavender',

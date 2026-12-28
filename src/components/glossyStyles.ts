@@ -96,6 +96,7 @@ function createAppAccent(
   }
   return {
     color,
+    glassTint,
     favoriteColor,
     styles: StyleSheet.create({
       button,
@@ -118,8 +119,12 @@ const iconAccents: Record<AlternateAppIcon, ReturnType<typeof createAppAccent>> 
   Pink: createAppAccent('196, 73, 143', '255, 154, 211', '#743653', '#af4479', '#dc81b3'),
 }
 
+export function appAccentForIcon(name: string | null) {
+  return name && Object.hasOwn(iconAccents, name)
+    ? iconAccents[name as AlternateAppIcon]
+    : grayAccent
+}
+
 export function useAppAccent() {
-  return useAppIcon(({ name }) =>
-    name && Object.hasOwn(iconAccents, name) ? iconAccents[name as AlternateAppIcon] : grayAccent,
-  )
+  return useAppIcon(({ name }) => appAccentForIcon(name))
 }
