@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Image } from 'expo-image'
-import type { ReactNode } from 'react'
-import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Image as NativeImage, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { GlossyStyles } from '@/components/glossyStyles'
 
@@ -10,7 +9,6 @@ type Choice<T> = {
   label: string
   icon: keyof typeof Ionicons.glyphMap
   image?: number
-  renderPreview?: (height: number) => ReactNode
 }
 
 export function PreferenceChoices<T extends string>({
@@ -27,8 +25,9 @@ export function PreferenceChoices<T extends string>({
   const previewHeight = stacked ? 190 : 164
   return (
     <View accessibilityRole='radiogroup' className={stacked ? 'gap-3' : 'flex-row gap-3'}>
-      {options.map(({ id, label, image, icon, renderPreview }) => {
+      {options.map(({ id, label, image, icon }) => {
         const checked = selected === id
+        const preview = image === undefined ? undefined : NativeImage.resolveAssetSource(image)
         return (
           <Pressable
             key={id}
@@ -41,17 +40,18 @@ export function PreferenceChoices<T extends string>({
             style={checked ? GlossyStyles.selected : GlossyStyles.button}
             className={`min-h-[56px] min-w-0 gap-2 rounded-[16px] p-3 ${stacked ? '' : 'flex-1'}`}
           >
-            {renderPreview ? (
-              renderPreview(previewHeight)
-            ) : image !== undefined ? (
+            {preview?.width && preview.height ? (
               <Image
-                source={image}
+                source={preview}
                 accessible={false}
                 contentFit='contain'
                 style={{
-                  width: '100%',
+                  alignSelf: 'center',
+                  aspectRatio: preview.width / preview.height,
+                  maxWidth: '100%',
                   height: previewHeight,
-                  borderRadius: 10,
+                  borderTopLeftRadius: 6,
+                  borderTopRightRadius: 6,
                 }}
               />
             ) : null}

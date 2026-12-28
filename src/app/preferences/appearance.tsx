@@ -1,7 +1,4 @@
-import MaskedView from '@react-native-masked-view/masked-view'
-import { Image } from 'expo-image'
-import type { ComponentType, ReactElement } from 'react'
-import { StyleSheet, View, type ViewProps } from 'react-native'
+import { View } from 'react-native'
 import { useNativeGesture } from 'react-native-gesture-handler'
 import {
   type AlternateIconOption,
@@ -19,40 +16,6 @@ import { type PlayerLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const currentPlayerPreview = require('../../assets/preferences/current.webp')
 const focusedPlayerPreview = require('../../assets/preferences/focused.webp')
-const ArtworkMask = MaskedView as unknown as ComponentType<
-  ViewProps & {
-    maskElement: ReactElement
-  }
->
-
-function FocusedArtworkPreview({ height }: { height: number }) {
-  return (
-    <View
-      pointerEvents='none'
-      accessibilityElementsHidden
-      importantForAccessibility='no-hide-descendants'
-      style={{
-        alignSelf: 'stretch',
-        height,
-      }}
-    >
-      <Image source={currentPlayerPreview} contentFit='contain' style={StyleSheet.absoluteFill} />
-      <ArtworkMask
-        style={StyleSheet.absoluteFill}
-        maskElement={
-          <View
-            style={{
-              flex: 1,
-              backgroundImage: 'linear-gradient(to bottom, #000000 55%, rgba(0, 0, 0, 0) 63%)',
-            }}
-          />
-        }
-      >
-        <Image source={focusedPlayerPreview} contentFit='contain' style={StyleSheet.absoluteFill} />
-      </ArtworkMask>
-    </View>
-  )
-}
 
 export default function AppearancePreferences() {
   const t = useTranslation()
@@ -94,7 +57,7 @@ export default function AppearancePreferences() {
             {
               id: 'focused-artwork',
               label: t('Portada enfocada'),
-              renderPreview: (height) => <FocusedArtworkPreview height={height} />,
+              image: focusedPlayerPreview,
               icon: 'image-outline',
             },
           ]}
