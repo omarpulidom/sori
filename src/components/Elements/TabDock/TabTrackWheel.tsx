@@ -30,8 +30,8 @@ export function TabTrackWheel({
   tracks: PlayerTrack[]
   active: boolean
   topOverlap: number
-  onDownload: () => void
-  emptyContent: ReactElement
+  onDownload?: () => void
+  emptyContent?: ReactElement
 }) {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()

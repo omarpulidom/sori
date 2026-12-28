@@ -18,7 +18,7 @@ import {
   SONG_LIST_ACTION_BOTTOM_PADDING,
   SongListActions,
 } from '@/components/Elements/CollectionHero/CollectionActions'
-import { DownloadList } from '@/components/Elements/Downloads/DownloadControls'
+import { DownloadList, PendingDownloadList } from '@/components/Elements/Downloads/DownloadControls'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
@@ -110,6 +110,7 @@ const SECTION_CONTROLS: Record<Section, SectionControls> = {
   },
   downloads: {
     action: 'search',
+    layout: 'songs',
     sort: 'songs',
   },
   all: {
@@ -179,6 +180,8 @@ export default function LibraryScreen() {
   const setLayout = useViewPreferences((state) => state.setLibraryLayout)
   const songLayout = useViewPreferences((state) => state.librarySongLayout)
   const setSongLayout = useViewPreferences((state) => state.setLibrarySongLayout)
+  const downloadLayout = useViewPreferences((state) => state.downloadLayout)
+  const setDownloadLayout = useViewPreferences((state) => state.setDownloadLayout)
   const [wheelRequested, setWheelRequested] = useState(false)
   const showSongList = songLayout === 'list' || searching
   const wheelVisible = section === 'songs' && !showSongList
@@ -594,6 +597,16 @@ export default function LibraryScreen() {
               }
             />
           )
+        ) : section === 'downloads' && downloadLayout === 'wheel' && readyDownloads.length ? (
+          <View
+            className='flex-1'
+            style={{
+              paddingTop: headerHeight,
+            }}
+          >
+            <PendingDownloadList records={pendingDownloads} />
+            <TabTrackWheel tracks={readyDownloads} active topOverlap={headerHeight} />
+          </View>
         ) : section === 'downloads' ? (
           <DownloadList
             topInset={headerHeight}
@@ -882,9 +895,10 @@ export default function LibraryScreen() {
       >
         {controls.layout === 'songs' ? (
           <SongLayoutOptions
-            layout={songLayout}
+            layout={section === 'downloads' ? downloadLayout : songLayout}
             onSelect={(layout) => {
-              setSongLayout(layout)
+              if (section === 'downloads') setDownloadLayout(layout)
+              else setSongLayout(layout)
               closeOptions()
             }}
           />

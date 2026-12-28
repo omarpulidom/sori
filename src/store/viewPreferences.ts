@@ -31,6 +31,7 @@ type ViewPreferences = {
   collectionLayout: CollectionLayout
   artistSongLayout: CollectionLayout
   librarySongLayout: CollectionLayout
+  downloadLayout: CollectionLayout
   libraryLayouts: Record<LayoutSection, LibraryLayout>
   librarySorts: Record<SortSection, SortPreference>
   collectionSorts: Record<string, SortPreference>
@@ -40,6 +41,7 @@ type ViewPreferences = {
   setCollectionLayout: (layout: CollectionLayout) => void
   setArtistSongLayout: (layout: CollectionLayout) => void
   setLibrarySongLayout: (layout: CollectionLayout) => void
+  setDownloadLayout: (layout: CollectionLayout) => void
   setLibraryLayout: (section: LayoutSection, layout: LibraryLayout) => void
 }
 
@@ -64,6 +66,7 @@ export const useViewPreferences = create<ViewPreferences>()(
       collectionLayout: 'wheel',
       artistSongLayout: 'list',
       librarySongLayout: 'list',
+      downloadLayout: 'list',
       libraryLayouts: {
         playlists: 'list',
         albums: 'list',
@@ -114,6 +117,10 @@ export const useViewPreferences = create<ViewPreferences>()(
         set({
           librarySongLayout: layout,
         }),
+      setDownloadLayout: (layout) =>
+        set({
+          downloadLayout: layout,
+        }),
       setLibraryLayout: (section, layout) =>
         set((state) => ({
           libraryLayouts: {
@@ -151,6 +158,7 @@ export const useViewPreferences = create<ViewPreferences>()(
         collectionLayout: state.collectionLayout,
         artistSongLayout: state.artistSongLayout,
         librarySongLayout: state.librarySongLayout,
+        downloadLayout: state.downloadLayout,
         libraryLayouts: state.libraryLayouts,
         librarySorts: state.librarySorts,
         collectionSorts: state.collectionSorts,

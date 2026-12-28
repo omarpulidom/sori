@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import { type ReactElement, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { TabLegendList } from '@/components/Elements/TabDock/DockContext'
@@ -272,6 +272,24 @@ function TransferRow({ record }: { record: DownloadRecord }) {
         {label}
       </Text>
     </View>
+  )
+}
+
+export function PendingDownloadList({ records }: { records: readonly DownloadRecord[] }) {
+  if (!records.length) return null
+
+  return (
+    <ScrollView
+      className='grow-0 px-[22px]'
+      style={{
+        maxHeight: 150,
+      }}
+      nestedScrollEnabled
+    >
+      {records.map((record) => (
+        <TransferRow key={record.trackId} record={record} />
+      ))}
+    </ScrollView>
   )
 }
 
