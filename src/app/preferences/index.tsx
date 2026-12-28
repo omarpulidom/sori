@@ -1,14 +1,19 @@
+import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
+import { Text, View } from 'react-native'
+import { Colors } from '@/components/colors'
 import {
   PreferenceGroup,
   PreferenceRow,
   PreferenceScreen,
 } from '@/components/Elements/Preferences/PreferenceControls'
+import { useAppAccent } from '@/components/glossyStyles'
 import { useLanguage, useTranslation } from '@/lib/i18n'
 import { useViewPreferences } from '@/store/viewPreferences'
 
 export default function PreferencesScreen() {
   const t = useTranslation()
+  const { favoriteColor } = useAppAccent()
   const preference = useViewPreferences((state) => state.language)
   const language = t(useLanguage() === 'en' ? 'Inglés' : 'Español')
   return (
@@ -52,6 +57,16 @@ export default function PreferencesScreen() {
           onPress={() => router.push('/preferences/about')}
         />
       </PreferenceGroup>
+      <View
+        accessible
+        accessibilityLabel='made with love by pm'
+        accessibilityLanguage='en'
+        className='flex-row flex-wrap items-center justify-center gap-1'
+      >
+        <Text className='font-inter-regular text-[13px] text-muted'>made with</Text>
+        <Ionicons name='heart' size={13} color={favoriteColor ?? Colors.muted} />
+        <Text className='font-inter-regular text-[13px] text-muted'>by pm</Text>
+      </View>
     </PreferenceScreen>
   )
 }
