@@ -5,6 +5,8 @@ import z from 'zod'
 import type { WebPoJob } from '@/lib/audio/useWebPo'
 import browserBundle from '@/lib/audio/webPoBrowser.bundle.json'
 import { diagnostic } from '@/lib/diagnostics'
+import { startupMark, startupOnce } from '@/lib/diagnostics/startup'
+import { webTimingFields, webTimingScript } from '@/lib/diagnostics/webTiming'
 
 const origin = 'https://www.youtube.com'
 const messageSchema = z.object({
@@ -25,6 +27,9 @@ export function WebPoView({
   onContextLost?: () => void
   onPageLoad?: (status: 'ready' | 'failed', loadMs?: number) => void
 }) {
+  useEffect(() => startupOnce('web_mounted'), [])
+  const navigation = useRef(0)
+  const measured = useRef(-1)
   const view = useRef<WebView<object>>(null)
   const running = useRef<number | null>(null)
   const injected = useRef(false)
@@ -57,6 +62,10 @@ export function WebPoView({
     running.current = job.id
     const script = injected.current ? '' : browserBundle.script
     injected.current = true
+    startupMark('web_job_dispatched', {
+      jobId: job.id,
+      generation,
+    })
     diagnostic('webpo', 'job_dispatched', {
       jobId: job.id,
       generation,
@@ -78,6 +87,18 @@ export function WebPoView({
     try {
       value = JSON.parse(event.nativeEvent.data)
     } catch {
+      return
+    }
+    const timing = webTimingFields(value)
+    if (timing) {
+      if (measured.current !== navigation.current) {
+        measured.current = navigation.current
+        startupMark('web_document', {
+          generation,
+          navigation: navigation.current,
+          ...timing,
+        })
+      }
       return
     }
     const parsed = messageSchema.safeParse(value)
@@ -154,11 +175,21 @@ export function WebPoView({
         ]}
         onShouldStartLoadWithRequest={(request) => {
           if (request.isTopFrame === false) return true
+          startupMark('web_policy_js', {
+            generation,
+          })
           return request.url === 'about:blank' || new URL(request.url).origin === origin
         }}
+        injectedJavaScript={webTimingScript}
+        injectedJavaScriptForMainFrameOnly
         onLoadStart={() => {
           if (currentGeneration.current !== generation) return
           loadStartedAt.current = performance.now()
+          navigation.current++
+          startupMark('web_js_start', {
+            generation,
+            navigation: navigation.current,
+          })
           injected.current = false
           running.current = null
           setLoaded(false)
@@ -166,6 +197,10 @@ export function WebPoView({
         onLoad={(event) => {
           if (currentGeneration.current !== generation) return
           if (new URL(event.nativeEvent.url).origin === origin) {
+            startupMark('web_js_finish', {
+              generation,
+              navigation: navigation.current,
+            })
             const elapsedMs =
               loadStartedAt.current === undefined
                 ? undefined

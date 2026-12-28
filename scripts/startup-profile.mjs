@@ -1,11 +1,76 @@
 import { readFileSync } from 'node:fs'
 
+export function startupSummary(timeline) {
+  const first = (name) => timeline.find((item) => item.event === name)
+  const at = (name) => first(name)?.atMs
+  const diff = (a, b) => (Number.isFinite(a) && Number.isFinite(b) && b >= a ? b - a : undefined)
+  const samples = timeline.filter(
+    (item) =>
+      [
+        'sample',
+        'stall',
+      ].includes(item.event) && !item.background,
+  )
+  const max = (key) =>
+    samples.reduce(
+      (v, item) => (Number.isFinite(item[key]) ? Math.max(v ?? 0, item[key]) : v),
+      undefined,
+    )
+  const doc = first('web_document')
+  const web = first('web_start')
+  const finish = first('web_finish')
+  const synchronized = first('js_entry')?.synced
+  const single =
+    timeline.filter((item) => item.event === 'web_start').length === 1 &&
+    timeline.filter((item) => item.event === 'web_js_start').length === 1
+  return {
+    launch: first('launch_context')?.launch,
+    processKnown: first('registered')?.processKnown,
+    delegate: at('delegate_init'),
+    entry: synchronized ? at('js_entry') : undefined,
+    imports: diff(at('js_entry'), at('layout_evaluated')),
+    fonts: at('fonts_ready'),
+    appReady: at('app_ready'),
+    hide: synchronized ? diff(at('hide_requested'), at('splash_removed')) : undefined,
+    removed: at('splash_removed'),
+    mainMax: max('mainDelayMs'),
+    jsMax: max('jsDelayMs'),
+    monitorMax: max('monitorDelayMs'),
+    refresh: at('refresh_after_splash'),
+    wkCreate: first('web_request')?.createMs ?? web?.createMs,
+    wkRequest: at('web_request'),
+    policy: single ? diff(at('web_policy_begin'), at('web_policy_end')) : undefined,
+    policyToJS:
+      single && synchronized ? diff(at('web_policy_begin'), at('web_policy_js')) : undefined,
+    wkStart: web?.atMs,
+    wkResponse: single ? diff(web?.atMs, at('web_response')) : undefined,
+    wkFinish: finish?.atMs,
+    delivery: single && synchronized ? diff(finish?.atMs, at('web_js_finish')) : undefined,
+    dns: doc?.dnsMs,
+    connect: doc?.connectMs,
+    ttfb: doc?.ttfbMs,
+    body: doc?.bodyMs,
+    dom: doc?.domAtMs,
+    resources: doc?.resourcesMs,
+    load: doc?.loadAtMs,
+    webWait:
+      first('web_job_queued')?.jobId === first('web_job_dispatched')?.jobId
+        ? diff(at('web_job_queued'), at('web_job_dispatched'))
+        : undefined,
+    job:
+      first('web_job_dispatched')?.jobId === first('web_job_completed')?.jobId
+        ? diff(at('web_job_dispatched'), at('web_job_completed'))
+        : undefined,
+  }
+}
+
 export function startupProfiles(events) {
   const sessions = new Map()
   for (const { sessionId, component, event, fields } of events) {
     if (
       ![
         'app',
+        'startup',
         'catalog',
         'webpo',
         'playback',
@@ -23,19 +88,38 @@ export function startupProfiles(events) {
     }
     const session = sessions.get(sessionId) ?? new Map()
     sessions.set(sessionId, session)
+    if (component === 'startup') {
+      const timeline = session.get('timeline') ?? []
+      timeline.push({
+        event,
+        ...fields,
+      })
+      session.set('timeline', timeline)
+      continue
+    }
     if (!session.has(event)) session.set(event, fields)
   }
   const rows = []
   for (const session of sessions.values()) {
+    const timeline = (session.get('timeline') ?? []).sort((a, b) => a.atMs - b.atMs)
     const splash = session.get('splash_hidden') ?? {}
-    const profile = splash.startupProfile
-    if (profile !== 1 && profile !== 2) continue
+    const profile = splash.startupProfile ?? (timeline.length ? 3 : undefined)
+    if (
+      ![
+        1,
+        2,
+        3,
+      ].includes(profile)
+    )
+      continue
     const info = session.get('session_start')
     const player = session.get('session_ready') ?? session.get('session_failed')
     const first = session.get('first_selection_finished')
     const engine = session.get('engine_ready')
     rows.push({
       profile,
+      timeline,
+      ...startupSummary(timeline),
       cache:
         player?.playerCacheHit === true
           ? 'hit'
@@ -133,6 +217,40 @@ if (import.meta.main) {
       'lagAfterRead',
       'lagOnHit',
     ],
+    [
+      'launch',
+      'processKnown',
+      'delegate',
+      'entry',
+      'imports',
+      'fonts',
+      'appReady',
+      'hide',
+      'removed',
+      'refresh',
+      'mainMax',
+      'jsMax',
+      'monitorMax',
+    ],
+    [
+      'wkCreate',
+      'wkRequest',
+      'policy',
+      'policyToJS',
+      'wkStart',
+      'wkResponse',
+      'wkFinish',
+      'delivery',
+      'dns',
+      'connect',
+      'ttfb',
+      'body',
+      'dom',
+      'resources',
+      'load',
+      'webWait',
+      'job',
+    ],
   ])
     console.table(
       formatted.map((row) =>
@@ -144,4 +262,15 @@ if (import.meta.main) {
         ),
       ),
     )
+
+  if (process.argv[3] !== undefined) {
+    const selected = rows[Number(process.argv[3])]
+    if (!selected) throw new Error('Índice de apertura inválido')
+    for (const { event, atMs, ...fields } of selected.timeline)
+      console.log(
+        Math.round(atMs),
+        event,
+        JSON.stringify(fields, (_, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)),
+      )
+  }
 }

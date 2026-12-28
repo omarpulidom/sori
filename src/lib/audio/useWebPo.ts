@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { startupMark } from '@/lib/diagnostics/startup'
 import {
   advanceSourceContext,
   attestationExpiresAt,
@@ -57,6 +58,9 @@ export function useWebPo() {
         const queuedAt = Date.now()
         let startedAt = queuedAt
         let challengeStartedAt: number | undefined
+        startupMark('web_job_queued', {
+          jobId: id,
+        })
         diagnostic('webpo', 'job_queued', {
           jobId: id,
           providerId: trackId,
@@ -128,6 +132,9 @@ export function useWebPo() {
           onToken: (token, estimatedTtlSecs) => {
             if (finish()) {
               const completedAt = Date.now()
+              startupMark('web_job_completed', {
+                jobId: id,
+              })
               diagnostic('webpo', 'job_completed', {
                 jobId: id,
                 providerId: trackId,

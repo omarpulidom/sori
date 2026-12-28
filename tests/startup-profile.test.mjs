@@ -59,3 +59,110 @@ test('profiles isolate launches and ignore old reports, browsing and interrupted
   expect(rows[0].progress).toBe('interrupted')
   expect(rows[1]['analysis%']).toBeUndefined()
 })
+
+test('process clock, thread stalls and WebKit milestones stay on the same launch', () => {
+  const mark = (event, atMs, extra = {}) => ({
+    sessionId: 'a',
+    component: 'startup',
+    event,
+    fields: {
+      atMs,
+      ...extra,
+    },
+  })
+  const events = [
+    mark('splash_removed', 3800),
+    mark('registered', 100, {
+      processKnown: true,
+    }),
+    mark('js_entry', 800, {
+      synced: true,
+    }),
+    mark('layout_evaluated', 1200),
+    mark('hide_requested', 3760),
+    mark('web_policy_begin', 1320),
+    mark('web_policy_js', 1520),
+    mark('web_policy_end', 1530),
+    mark('web_js_start', 1550),
+    mark('web_start', 1600, {
+      createMs: 30,
+    }),
+    mark('web_response', 1800),
+    mark('web_finish', 3900),
+    mark('web_js_finish', 4000),
+    mark('web_document', 4100, {
+      domAtMs: 200,
+    }),
+    mark('stall', 2000, {
+      jsDelayMs: 650,
+      mainDelayMs: 5,
+      monitorDelayMs: 1,
+    }),
+    mark('sample', 5000, {
+      background: true,
+      mainDelayMs: 9999,
+    }),
+    {
+      sessionId: 'a',
+      component: 'app',
+      event: 'splash_hidden',
+      fields: {
+        startupProfile: 3,
+      },
+    },
+  ]
+  const [row] = startupProfiles(events)
+  expect(row.imports).toBe(400)
+  expect(row.hide).toBe(40)
+  expect(row.delivery).toBe(100)
+  expect(row.policy).toBe(210)
+  expect(row.policyToJS).toBe(200)
+  expect(row.wkResponse).toBe(200)
+  expect(row.mainMax).toBe(5)
+  expect(row.jsMax).toBe(650)
+  expect(row.dom).toBe(200)
+  expect(row.timeline[0].event).toBe('registered')
+  expect(
+    startupProfiles([
+      ...events,
+      mark('web_start', 5300),
+    ])[0].delivery,
+  ).toBeUndefined()
+  expect(
+    startupProfiles([
+      mark('js_entry', 50, {
+        synced: false,
+      }),
+      mark('splash_removed', 500),
+    ])[0].entry,
+  ).toBeUndefined()
+})
+
+test('web timing ignores private values, malformed timestamps and credential messages', async () => {
+  const { webTimingFields } = await import('../src/lib/diagnostics/webTiming')
+  expect(
+    webTimingFields({
+      requestId: 1,
+      token: [
+        1,
+      ],
+    }),
+  ).toBeUndefined()
+  const fields = webTimingFields({
+    type: 'soriNavigationTiming',
+    request: 30,
+    response: 125,
+    received: 150,
+    dom: 220,
+    complete: 210,
+    load: Infinity,
+    url: 'https://invalid.example',
+    title: 'private',
+  })
+  expect(fields.ttfbMs).toBe(95)
+  expect(fields.bodyMs).toBe(25)
+  expect(fields.resourcesMs).toBeUndefined()
+  expect(fields.loadAtMs).toBeUndefined()
+  expect(JSON.stringify(fields)).not.toContain('private')
+  expect(JSON.stringify(fields)).not.toContain('http')
+})
