@@ -1,13 +1,16 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Image } from 'expo-image'
 import { router } from 'expo-router'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { GestureDetector, type useNativeGesture } from 'react-native-gesture-handler'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
-import { GlossyStyles } from '@/components/glossyStyles'
-import { useTranslation } from '@/lib/i18n'
+import { CollectionBackButton } from '@/components/Elements/CollectionHero/CollectionBackButton'
+import {
+  HEADER_BACKDROP_EXTENSION,
+  ScrollEdgeBackdrop,
+} from '@/components/Elements/ScrollEdgeBackdrop'
 
 type Icon = keyof typeof Ionicons.glyphMap
 
@@ -20,37 +23,57 @@ export function PreferenceScreen({
   children: ReactNode
   scrollGesture?: ReturnType<typeof useNativeGesture>
 }) {
-  const t = useTranslation()
+  const { top } = useSafeAreaInsets()
+  const [headerContentHeight, setHeaderContentHeight] = useState(72)
+  const headerHeight = top + headerContentHeight
   const content = (
-    <ScrollView contentContainerClassName='gap-5 px-[22px] pt-1 pb-8'>{children}</ScrollView>
+    <ScrollView
+      contentInsetAdjustmentBehavior='never'
+      contentContainerClassName='gap-5 px-[22px] pb-8'
+      contentContainerStyle={{
+        paddingTop: headerHeight + 4,
+      }}
+    >
+      {children}
+    </ScrollView>
   )
   return (
-    <SafeAreaView className='flex-1 bg-background'>
-      <View className='flex-row items-center gap-3 px-[22px] pt-3 pb-4'>
-        <Pressable
-          accessibilityRole='button'
-          accessibilityLabel={t('Volver')}
-          onPress={() => {
-            if (router.canGoBack()) router.back()
-            else router.replace('/')
-          }}
-          style={GlossyStyles.button}
-          className='h-[44px] w-[44px] items-center justify-center rounded-full'
-        >
-          <Ionicons name='chevron-back' color={Colors.primary} size={21} />
-        </Pressable>
-        <Text
-          accessibilityRole='header'
-          className='flex-1 font-inter-extrabold text-[27px] tracking-[-0.8px] text-primary'
-        >
-          {title}
-        </Text>
-      </View>
+    <SafeAreaView
+      edges={[
+        'left',
+        'right',
+        'bottom',
+      ]}
+      className='flex-1 bg-background'
+    >
       {scrollGesture ? (
         <GestureDetector gesture={scrollGesture}>{content}</GestureDetector>
       ) : (
         content
       )}
+      <ScrollEdgeBackdrop edge='top' height={headerHeight + HEADER_BACKDROP_EXTENSION} />
+      <View
+        className='absolute inset-x-0 z-30 flex-row items-center gap-3 px-[22px] pt-3 pb-4'
+        pointerEvents='box-none'
+        style={{
+          top,
+        }}
+        onLayout={(event) => setHeaderContentHeight(event.nativeEvent.layout.height)}
+      >
+        <CollectionBackButton
+          onPress={() => {
+            if (router.canGoBack()) router.back()
+            else router.replace('/')
+          }}
+        />
+        <Text
+          accessibilityRole='header'
+          pointerEvents='none'
+          className='flex-1 font-inter-extrabold text-[27px] tracking-[-0.8px] text-primary'
+        >
+          {title.slice(0, 1).toLowerCase() + title.slice(1)}
+        </Text>
+      </View>
     </SafeAreaView>
   )
 }

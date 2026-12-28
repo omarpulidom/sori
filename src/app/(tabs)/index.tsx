@@ -12,6 +12,7 @@ import { LastRelease } from '@/components/Elements/LastRelease/LastRelease'
 import { RecentlyPlayed } from '@/components/Elements/RecentlyPlayed/RecentlyPlayed'
 import { RecentPlaylists } from '@/components/Elements/RecentPlaylists/RecentPlaylists'
 import { RecentVinyls } from '@/components/Elements/RecentVinyls/RecentVinyls'
+import { HEADER_BACKDROP_EXTENSION } from '@/components/Elements/ScrollEdgeBackdrop'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { startupOnce } from '@/lib/diagnostics/startup'
@@ -20,8 +21,6 @@ import { recentLibraryAlbums } from '@/lib/musicData'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useLibraryAlbums } from '@/store/trackLibrary'
 import { useViewPreferences } from '@/store/viewPreferences'
-
-const BACKDROP_EXTENSION = 40
 
 export default function HomeScreen() {
   useEffect(() => startupOnce('home_mounted'), [])
@@ -68,7 +67,7 @@ function HomeContent() {
         contentContainerClassName='gap-[24px]'
         fadeEdges='backdrop'
         topInset={headerHeight}
-        topFadeHeight={headerHeight + BACKDROP_EXTENSION}
+        topFadeHeight={headerHeight + HEADER_BACKDROP_EXTENSION}
         onScrollActivity={refresh}
       >
         {sectionOrder.map((id) => sections[id])}

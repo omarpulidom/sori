@@ -43,6 +43,7 @@ import {
   SongActions,
   SongListActions,
 } from '@/components/Elements/CollectionHero/CollectionActions'
+import { CollectionBackButton } from '@/components/Elements/CollectionHero/CollectionBackButton'
 import {
   CollectionHero,
   CollectionHeroEditableTitle,
@@ -1434,15 +1435,7 @@ function CollectionContent({
               headerHeight.value = height
             }}
           >
-            <Pressable
-              className='w-[40px] h-[40px] rounded-full items-center justify-center'
-              style={GlossyStyles.translucentButton}
-              accessibilityRole='button'
-              accessibilityLabel={t('Volver')}
-              onPress={goBack}
-            >
-              <Ionicons name='chevron-back' size={28} color={Colors.primary} />
-            </Pressable>
+            <CollectionBackButton compact onPress={goBack} />
             {useHeroMetadataInCurve && (
               <View
                 className='flex-1'

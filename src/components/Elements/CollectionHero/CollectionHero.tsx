@@ -24,6 +24,7 @@ import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { COLLECTION_ARTWORK_FADE } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
+import { CollectionBackButton } from './CollectionBackButton'
 
 // MaskedView's declarations reference the removed React Native NativeMethods type.
 const ArtworkMask = MaskedView as unknown as ComponentType<
@@ -360,7 +361,6 @@ export function CollectionHeroToolbar({
     onPress: () => void
   }
 }) {
-  const t = useTranslation()
   const accent = useAppAccent()
 
   const color = motion.toolbarOnArtwork ? Colors.onPrimary : Colors.primary
@@ -401,15 +401,7 @@ export function CollectionHeroToolbar({
         ]}
         pointerEvents='box-none'
       >
-        <Pressable
-          className='w-[44px] h-[44px] items-center justify-center rounded-full'
-          style={GlossyStyles.translucentButton}
-          accessibilityRole='button'
-          accessibilityLabel={t('Volver')}
-          onPress={onBack}
-        >
-          <Ionicons name='chevron-back' size={25} color={color} />
-        </Pressable>
+        <CollectionBackButton color={color} onPress={onBack} />
         {options && (
           <Pressable
             className='w-[44px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
