@@ -53,6 +53,10 @@ export function startupSummary(timeline) {
     dom: doc?.domAtMs,
     resources: doc?.resourcesMs,
     load: doc?.loadAtMs,
+    postDomCount: doc?.postDomCount,
+    overlap: doc?.postDomBusyMs,
+    tail: doc?.tailMs,
+    longTasks: doc?.longTaskMs,
     webWait:
       first('web_job_queued')?.jobId === first('web_job_dispatched')?.jobId
         ? diff(at('web_job_queued'), at('web_job_dispatched'))
@@ -251,6 +255,7 @@ if (import.meta.main) {
       'webWait',
       'job',
     ],
+    ['resources', 'postDomCount', 'overlap', 'tail', 'longTasks'],
   ])
     console.table(
       formatted.map((row) =>

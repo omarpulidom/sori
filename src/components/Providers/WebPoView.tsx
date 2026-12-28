@@ -30,6 +30,7 @@ export function WebPoView({
   useEffect(() => startupOnce('web_mounted'), [])
   const navigation = useRef(0)
   const measured = useRef(-1)
+  const domNavigation = useRef(-1)
   const view = useRef<WebView<object>>(null)
   const running = useRef<number | null>(null)
   const injected = useRef(false)
@@ -63,6 +64,7 @@ export function WebPoView({
     const script = injected.current ? '' : browserBundle.script
     injected.current = true
     startupMark('web_job_dispatched', {
+      navigation: navigation.current,
       jobId: job.id,
       generation,
     })
@@ -87,6 +89,16 @@ export function WebPoView({
     try {
       value = JSON.parse(event.nativeEvent.data)
     } catch {
+      return
+    }
+    if (value && typeof value === 'object' && 'type' in value && value.type === 'soriDomReady') {
+      if (domNavigation.current !== navigation.current) {
+        domNavigation.current = navigation.current
+        startupMark('web_dom_ready', {
+          generation,
+          navigation: navigation.current,
+        })
+      }
       return
     }
     const timing = webTimingFields(value)
@@ -180,6 +192,8 @@ export function WebPoView({
           })
           return request.url === 'about:blank' || new URL(request.url).origin === origin
         }}
+        injectedJavaScriptBeforeContentLoaded={webTimingScript}
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         injectedJavaScript={webTimingScript}
         injectedJavaScriptForMainFrameOnly
         onLoadStart={() => {

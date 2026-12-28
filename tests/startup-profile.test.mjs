@@ -166,3 +166,176 @@ test('web timing ignores private values, malformed timestamps and credential mes
   expect(JSON.stringify(fields)).not.toContain('private')
   expect(JSON.stringify(fields)).not.toContain('http')
 })
+
+test('WebView reports only clipped, non-overlapping resource time and bounded public fields', async () => {
+  const { runInNewContext } = await import('node:vm')
+  const { webTimingScript, webTimingFields } = await import('../src/lib/diagnostics/webTiming')
+  const messages = []
+  const navigation = {
+    domContentLoadedEventEnd: 100,
+    domComplete: 300,
+    loadEventEnd: 320,
+  }
+  const resources = [
+    {
+      initiatorType: 'script',
+      startTime: 25,
+      responseEnd: 150,
+      transferSize: 15,
+      name: 'private',
+    },
+    {
+      initiatorType: 'img',
+      startTime: 125,
+      responseEnd: 170,
+      transferSize: 0,
+    },
+    {
+      initiatorType: 'link',
+      startTime: 200,
+      responseEnd: 250,
+      transferSize: 22,
+      name: 'private.woff2',
+    },
+    {
+      initiatorType: 'fetch',
+      startTime: 345,
+      responseEnd: 380,
+    },
+  ]
+  const window = {
+    ReactNativeWebView: {
+      postMessage: (message) => messages.push(JSON.parse(message)),
+    },
+  }
+  window.top = window
+  const context = {
+    window,
+    location: {
+      origin: 'https://www.youtube.com',
+    },
+    document: {
+      readyState: 'complete',
+    },
+    performance: {
+      now: () => 2,
+      getEntriesByType: (type) =>
+        type === 'navigation'
+          ? [
+              navigation,
+            ]
+          : resources,
+    },
+    setTimeout: (fn) => fn(),
+  }
+  runInNewContext(webTimingScript, context)
+  runInNewContext(webTimingScript, context)
+  expect(messages).toHaveLength(1)
+  expect(JSON.stringify(messages)).not.toContain('private')
+  const [message] = messages
+  message.details.url = 'private'
+  message.details.cssCount = -1
+  const fields = webTimingFields(message)
+  expect(fields).toMatchObject({
+    postDomCount: 3,
+    postDomBusyMs: 120,
+    tailMs: 50,
+    jsAssetMaxMs: 50,
+    fontCount: 1,
+    transferBytes: 37,
+    sizedCount: 2,
+    longTasksSupported: false,
+  })
+  const exported = sanitizeDiagnosticFields(fields)
+  expect(exported).toMatchObject({
+    jsAssetCount: 1,
+    jsAssetMaxMs: 50,
+    jsAssetBytes: 15,
+  })
+  expect(fields.longTaskMs).toBeUndefined()
+  expect(fields.cssCount).toBeUndefined()
+  expect(JSON.stringify(fields)).not.toContain('private')
+})
+
+test('WebView observes DOM before load and clips long tasks to document completion', async () => {
+  const { runInNewContext } = await import('node:vm')
+  const { webTimingScript, webTimingFields } = await import('../src/lib/diagnostics/webTiming')
+  const messages = []
+  const listeners = {}
+  const observers = []
+  class Observer {
+    static supportedEntryTypes = [
+      'longtask',
+      'resource',
+    ]
+    observe({ type }) {
+      this.type = type
+      observers.push(this)
+    }
+    takeRecords() {
+      return this.type === 'longtask'
+        ? [
+            {
+              startTime: 45,
+              duration: 90,
+            },
+            {
+              startTime: 190,
+              duration: 90,
+            },
+          ]
+        : [
+            {
+              startTime: 110,
+              responseEnd: 205,
+              initiatorType: 'script',
+            },
+          ]
+    }
+    disconnect() {
+      this.closed = true
+    }
+  }
+  const window = {
+    ReactNativeWebView: {
+      postMessage: (m) => messages.push(JSON.parse(m)),
+    },
+    addEventListener: (event, fn) => {
+      listeners[event] = fn
+    },
+  }
+  window.top = window
+  runInNewContext(webTimingScript, {
+    window,
+    PerformanceObserver: Observer,
+    location: {
+      origin: 'https://www.youtube.com',
+    },
+    document: {
+      readyState: 'loading',
+      addEventListener: window.addEventListener,
+    },
+    performance: {
+      now: () => 2,
+      getEntriesByType: () => [
+        {
+          domContentLoadedEventEnd: 100,
+          domComplete: 200,
+          loadEventEnd: 220,
+        },
+      ],
+    },
+    setTimeout: (fn) => fn(),
+  })
+  listeners.DOMContentLoaded()
+  expect(messages[0].type).toBe('soriDomReady')
+  listeners.load()
+  expect(webTimingFields(messages[1])).toMatchObject({
+    longTasksSupported: true,
+    longTaskCount: 2,
+    longTaskMs: 45,
+    postDomBusyMs: 90,
+    tailMs: 0,
+  })
+  expect(observers.every((observer) => observer.closed)).toBe(true)
+})
