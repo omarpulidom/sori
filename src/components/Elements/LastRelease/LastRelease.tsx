@@ -162,12 +162,20 @@ function useReleaseAudience() {
   ])
 }
 
-function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number }) {
+function ReleaseCard({
+  item,
+  cardWidth,
+  loadDetails,
+}: {
+  item: CatalogItem
+  cardWidth: number
+  loadDetails: boolean
+}) {
   const t = useTranslation()
   const accent = useAppAccent()
 
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('releases')
-  const { data: albumDetail } = CatalogHooks.useCollectionDetail(item, true)
+  const { data: albumDetail } = CatalogHooks.useCollectionDetail(item, true, loadDetails)
   const album = albumDetail?.item ?? item
   const [cachedArtist] = useState(() =>
     readNewReleaseArtistArtwork().find(({ releaseId }) => releaseId === item.id),
@@ -189,7 +197,7 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
       cachedArtist,
     ],
   )
-  const { data: artistDetail } = CatalogHooks.useCollectionDetail(artistItem, true)
+  const { data: artistDetail } = CatalogHooks.useCollectionDetail(artistItem, true, loadDetails)
   const resolvedArtist = artistDetail?.item
   const artist = resolvedArtist ?? artistItem
   useEffect(() => {
@@ -365,6 +373,25 @@ export function LastRelease() {
 
   const audience = useReleaseAudience()
   const focused = useIsFocused()
+  const [loadDetails, setLoadDetails] = useState(false)
+  useEffect(() => {
+    if (!focused || loadDetails) return
+    // Cached cards are available for the first paint. Start optional catalog
+    // requests once the interface has had a chance to handle input.
+    let idle: number | undefined
+    const frame = requestAnimationFrame(() => {
+      idle = requestIdleCallback(() => setLoadDetails(true), {
+        timeout: 1000,
+      })
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      if (idle !== undefined) cancelIdleCallback(idle)
+    }
+  }, [
+    focused,
+    loadDetails,
+  ])
   const [settledAudience, setSettledAudience] = useState(audience)
   useEffect(() => {
     if (!focused || audience === settledAudience) return
@@ -380,7 +407,8 @@ export function LastRelease() {
     audience.artistNames.length ||
     audience.albumIds.length
   )
-  const releases = CatalogHooks.useNewReleases(settledAudience, focused && hasAudience)
+  const mayFetch = focused && loadDetails
+  const releases = CatalogHooks.useNewReleases(settledAudience, mayFetch && hasAudience)
   const { railRef, refresh } = useHomeAlbumVisibility('releases')
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
@@ -418,7 +446,12 @@ export function LastRelease() {
           }}
         >
           {releases.data.map((release) => (
-            <ReleaseCard key={release.id} item={release} cardWidth={cardWidth} />
+            <ReleaseCard
+              key={release.id}
+              item={release}
+              cardWidth={cardWidth}
+              loadDetails={mayFetch}
+            />
           ))}
         </ScrollView>
       ) : (

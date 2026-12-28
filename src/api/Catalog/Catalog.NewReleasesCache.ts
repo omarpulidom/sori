@@ -24,6 +24,8 @@ const artistArtworkSchema = z.object({
 const artistArtworkCacheSchema = z.array(artistArtworkSchema).max(NEW_RELEASE_LIMIT)
 
 type ReleaseArtistArtwork = z.infer<typeof artistArtworkSchema>
+let lastArtistArtworkRaw: string | null | undefined
+let lastArtistArtwork: readonly ReleaseArtistArtwork[] = []
 
 export function readNewReleasesCache() {
   try {
@@ -48,12 +50,14 @@ export function writeNewReleasesCache(audienceKey: string, items: CatalogItem[])
   }
 }
 
-export function readNewReleaseArtistArtwork(): ReleaseArtistArtwork[] {
+export function readNewReleaseArtistArtwork(): readonly ReleaseArtistArtwork[] {
   try {
     const raw = clientStorage.getItem(artistArtworkKey)
-    if (!raw) return []
-    const cache = artistArtworkCacheSchema.safeParse(JSON.parse(raw))
-    return cache.success ? cache.data : []
+    if (raw === lastArtistArtworkRaw) return lastArtistArtwork
+    const parsed = raw ? artistArtworkCacheSchema.safeParse(JSON.parse(raw)) : undefined
+    lastArtistArtworkRaw = raw
+    lastArtistArtwork = parsed?.data ?? []
+    return lastArtistArtwork
   } catch {
     return []
   }
