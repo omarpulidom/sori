@@ -145,10 +145,14 @@ struct NativeSabrTest {
     FixtureURLProtocol.configure([(fixture.response, true), (fixture.tail, false)])
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [FixtureURLProtocol.self]
+    var readyJobs: [String] = []
     let job = SoriSabrJob(sessionId: supply.sessionId, descriptor: fixture.descriptor,
-      mode: .full, registry: registry, configuration: configuration)
+      mode: .full, registry: registry, configuration: configuration) { id in
+        readyJobs.append(id)
+      }
     job.start()
     await job.wait()
+    try expect(readyJobs == [job.id], "Expected exactly one first-buffer event across retries")
     let snapshot = job.snapshot()
     try expect(snapshot.state == "completed" && snapshot.supply?.rangeComplete == true,
       "Native HTTP retry failed: \(snapshot.state) \(snapshot.errorCategory ?? "")")

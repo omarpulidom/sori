@@ -202,6 +202,7 @@ final class SoriSabrJob: @unchecked Sendable {
   private let createdAt = ProcessInfo.processInfo.systemUptime
   private var firstSegment = true
   private var firstBuffer = true
+  private let onBufferReady: ((String) -> Void)?
   private var resumed = false
   private var state = "running"
   private var finalSupply: SoriAudioSupply?
@@ -211,7 +212,8 @@ final class SoriSabrJob: @unchecked Sendable {
   private var receivedBytes: Int64 = 0
 
   init(sessionId: String, descriptor: SoriSabrDescriptor, mode: Mode, registry: SoriAudioRegistry,
-       configuration: URLSessionConfiguration? = nil) {
+       configuration: URLSessionConfiguration? = nil, onBufferReady: ((String) -> Void)? = nil) {
+    self.onBufferReady = onBufferReady
     self.sessionId = sessionId
     self.descriptor = descriptor
     self.mode = mode
@@ -298,6 +300,7 @@ final class SoriSabrJob: @unchecked Sendable {
         firstBuffer = false
         log("buffer_available", fields: ["elapsedMs": (ProcessInfo.processInfo.systemUptime - createdAt) * 1000,
           "bufferedUntilMs": supply.bufferedUntilMs, "publishedUntilMs": supply.publishedUntilMs])
+        onBufferReady?(id)
       }
       log("segment_received", fields: ["segmentNumber": info.number, "startMs": info.startMs,
         "endMs": info.endMs, "bytes": bytes.count, "sourceId": supply.sourceId ?? "",
@@ -518,9 +521,9 @@ final class SoriSabrJobRegistry {
   private var jobs: [String: SoriSabrJob] = [:]
 
   func start(sessionId: String, descriptor: SoriSabrDescriptor, mode: SoriSabrJob.Mode,
-             registry: SoriAudioRegistry) throws -> String {
+             registry: SoriAudioRegistry, onBufferReady: @escaping (String) -> Void) throws -> String {
     _ = try registry.currentSupply(sessionId: sessionId)
-    let job = SoriSabrJob(sessionId: sessionId, descriptor: descriptor, mode: mode, registry: registry)
+    let job = SoriSabrJob(sessionId: sessionId, descriptor: descriptor, mode: mode, registry: registry, onBufferReady: onBufferReady)
     lock.lock()
     if jobs.values.contains(where: { $0.sessionId == sessionId }) {
       lock.unlock()

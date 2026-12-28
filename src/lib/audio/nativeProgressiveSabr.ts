@@ -19,6 +19,7 @@ import {
   requireNativeAudioRegistry,
 } from './nativeAudioRegistry'
 import type { ProgressiveSource } from './progressiveSabr'
+import { createSabrPoll } from './sabrPoll'
 import type { SabrMint, SourcePurpose } from './sourceResolution'
 
 type Options = {
@@ -46,24 +47,6 @@ class NativeSabrError extends Error {
   constructor(readonly status: NativeSabrSnapshot) {
     super(`SABR nativo · ${status.errorCategory ?? status.state}`)
   }
-}
-
-function waitForPoll(signal: AbortSignal, milliseconds: number) {
-  return new Promise<void>((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', abort)
-      reject(new Error('Transferencia de audio cancelada'))
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', abort)
-      resolve()
-    }, milliseconds)
-    signal.addEventListener('abort', abort, {
-      once: true,
-    })
-    if (signal.aborted) abort()
-  })
 }
 
 function createProducer(
@@ -280,10 +263,29 @@ function createProducer(
       itag: resolution.descriptor.format.itag,
       ...resolution.timing,
     })
+    const poll = createSabrPoll(signal, jobId)
+    let subscription:
+      | {
+          remove(): void
+        }
+      | undefined
     try {
+      // Subscribe before the first snapshot, which also covers a buffer already published.
+      if (publish && !ready && registry.supportsSabrBufferReadyEvent?.()) {
+        subscription = registry.addListener?.('onSabrBufferReady', (event) => {
+          if (poll.notify(event)) {
+            diagnostic('sabr', 'native_buffer_notified', {
+              ...attempt,
+              jobId,
+              transferId: sessionId,
+            })
+          }
+        })
+      }
       while (true) {
         signal.throwIfAborted()
         const raw = await read.call(registry, jobId)
+        signal.throwIfAborted()
         if (!raw) throw new Error('Transferencia nativa no disponible')
         const status = JSON.parse(raw) as NativeSabrSnapshot
         if (status.supply) {
@@ -309,9 +311,14 @@ function createProducer(
           signal.throwIfAborted()
           resume.call(registry, jobId)
         }
-        await waitForPoll(signal, 250)
+        if (ready && subscription) {
+          subscription.remove()
+          subscription = undefined
+        }
+        await poll.wait()
       }
     } finally {
+      subscription?.remove()
       await release.call(registry, jobId).catch(() => undefined)
     }
   }

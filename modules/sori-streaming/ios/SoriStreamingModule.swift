@@ -34,9 +34,12 @@ public final class SoriStreamingModule: Module {
     Function("startupPulse") { SoriStartup.shared.pulse() }
     #endif
     #if DEBUG
-    Events("onResumeFileSaved")
+    Events("onResumeFileSaved", "onSabrBufferReady")
     Function("supportsResumeFileSavedEvent") { true }
+    #else
+    Events("onSabrBufferReady")
     #endif
+    Function("supportsSabrBufferReadyEvent") { true }
 
     AsyncFunction("configureDiagnostics") { (directory: String, sessionId: String, enabled: Bool) in
       guard let url = URL(string: directory), url.isFileURL else { throw StreamingError.invalidPath }
@@ -271,7 +274,11 @@ public final class SoriStreamingModule: Module {
     AsyncFunction("startSabrTransfer") { (sessionId: String, descriptorJSON: String, mode: String) -> String in
       let descriptor = try JSONDecoder().decode(SoriSabrDescriptor.self, from: Data(descriptorJSON.utf8))
       guard let mode = SoriSabrJob.Mode(rawValue: mode) else { throw SoriSabrFault.invalidDescriptor }
-      return try self.sabrJobs.start(sessionId: sessionId, descriptor: descriptor, mode: mode, registry: self.registry)
+      return try self.sabrJobs.start(sessionId: sessionId, descriptor: descriptor, mode: mode, registry: self.registry) { [weak self] jobId in
+        DispatchQueue.main.async { [weak self] in
+          self?.sendEvent("onSabrBufferReady", ["jobId": jobId])
+        }
+      }
     }
 
     AsyncFunction("sabrTransferSnapshot") { (jobId: String) -> String? in

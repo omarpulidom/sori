@@ -76,7 +76,14 @@ export type NativeSabrSnapshot = {
 type NativeSabrMode = 'full' | 'initialBuffer' | 'waitAfterBuffer'
 
 type NativeRegistry = {
+  supportsSabrBufferReadyEvent?(): boolean
   supportsResumeFileSavedEvent?(): boolean
+  addListener?(
+    event: 'onSabrBufferReady',
+    listener: (payload: { jobId: string }) => void,
+  ): {
+    remove(): void
+  }
   addListener?(
     event: 'onResumeFileSaved',
     listener: (payload: { bytes: number }) => void,
