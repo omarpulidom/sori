@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Text, useWindowDimensions, View } from 'react-native'
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   Easing,
   interpolate,
@@ -434,7 +434,7 @@ function FloatingDock({
       >
         <Pressable
           className='flex-1 items-center justify-center rounded-full'
-          style={GlossyStyles.surface}
+          style={styles.compactButton}
           accessibilityRole='button'
           accessibilityLabel={t('Mostrar pestañas')}
           onPress={() => {
@@ -472,7 +472,7 @@ function FloatingDock({
       >
         <Pressable
           className='flex-1 items-center justify-center rounded-full'
-          style={GlossyStyles.surface}
+          style={styles.compactButton}
           accessibilityRole='button'
           accessibilityLabel={t('Buscar')}
           onPress={() => selectTab('search')}
@@ -533,3 +533,11 @@ function FloatingDock({
     </View>
   )
 }
+
+const styles = StyleSheet.create({
+  compactButton: {
+    ...GlossyStyles.surface,
+    borderWidth: 0,
+    boxShadow: '0px 5px 14px rgba(41, 55, 81, 0.10), inset 0px -1px 2px rgba(202, 214, 230, 0.24)',
+  },
+})
