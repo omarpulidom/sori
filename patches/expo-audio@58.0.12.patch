@@ -1183,7 +1183,7 @@ index 3194a8e..f75d662 100644
    audioSampleUpdate(data: AudioSample): void;
  };
 diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
-index 38e158f..08491dc 100644
+index 38e158f..8c9587e 100644
 --- a/ios/AudioPlaylist.swift
 +++ b/ios/AudioPlaylist.swift
 @@ -1,14 +1,45 @@
@@ -1299,7 +1299,7 @@ index 38e158f..08491dc 100644
      ref.currentItem?.cancelPendingSeeks()
      owningRegistry?.remove(self)
      cancellables.removeAll()
-@@ -433,3 +475,1080 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -433,3 +475,1107 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
      ref.removeAllItems()
    }
  }
@@ -1373,6 +1373,7 @@ index 38e158f..08491dc 100644
 +  private var promotionTask: Task<Void, Never>?
 +  private var promotionStartedAt: Double = 0
 +  private var timer: DispatchSourceTimer?
++  private var readyObservation: NSKeyValueObservation?
 +  private var endObserver: NSObjectProtocol?
 +  private var revision = 0
 +  private var sequence = 0
@@ -1639,7 +1640,12 @@ index 38e158f..08491dc 100644
 +    promotion = nil
 +  }
 +
++  private func clearStartObservers() {
++    readyObservation = nil
++  }
++
 +  private func detachItems() {
++    clearStartObservers()
 +    player.pause()
 +    seekGeneration += 1
 +    pendingSeek = false
@@ -1742,12 +1748,29 @@ index 38e158f..08491dc 100644
 +    log("selected")
 +  }
 +
++  // KVO can arrive off-main, or synchronously during registration. Revalidate
++  // the live item on main before using the same state machine as the watchdog.
++  private func observeReadiness() {
++    clearStartObservers()
++    guard let item = currentItem else { return }
++    let expected = generation
++    readyObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
++      guard item.status != .unknown else { return }
++      DispatchQueue.main.async { [weak self, weak item] in
++        guard let self, let item, self.generation == expected, self.currentItem === item,
++              self.player.currentItem === item, self.pendingSeek else { return }
++        self.tick()
++      }
++    }
++  }
++
 +  private func prepareAttached() {
 +    pendingSeek = true
 +    seeking = false
 +    state = "loading"
 +    attachedAt = ProcessInfo.processInfo.systemUptime
 +    lastProgressAt = attachedAt
++    observeReadiness()
 +    rebuildFuture()
 +  }
 +
@@ -1897,6 +1920,7 @@ index 38e158f..08491dc 100644
 +
 +  private func resumeIfAllowed() {
 +    if intent && !mediaResetPending && !interrupted && !pendingSeek && !seeking && currentItem != nil {
++      if startedGeneration != generation { log("play_requested") }
 +      player.playImmediately(atRate: 1)
 +    }
 +  }
@@ -2181,6 +2205,8 @@ index 38e158f..08491dc 100644
 +    }
 +    if pendingSeek {
 +      if item.status == .readyToPlay {
++        readyObservation = nil
++        log("item_ready", fields: ["elapsedMs": (now - attachedAt) * 1000])
 +        let nativeDuration = item.duration.seconds * 1000
 +        if source.kind != "hls", (!nativeDuration.isFinite || abs(nativeDuration - source.durationMs) > 2000) {
 +          requestSource(position: targetMs, cause: "duration_mismatch", retry: true)
@@ -2375,6 +2401,7 @@ index 38e158f..08491dc 100644
 +  }
 +
 +  deinit {
++    clearStartObservers()
 +    for id in registryReferences { SoriAudioRegistry.shared.release(token: referenceToken(id)) }
 +    timer?.cancel()
 +    if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
