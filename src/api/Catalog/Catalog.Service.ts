@@ -335,6 +335,27 @@ async function createSession(retrievePlayer: boolean) {
   })
   registerCatalogParsers()
   let stopJsSampling = retrievePlayer ? sampleJsDelay() : undefined
+  // Per-session measurements populated by the Bun patch, never shared across requests.
+  const timings =
+    retrievePlayer && diagnosticsAvailable
+      ? ({
+          start: startedAt,
+        } as Record<string, number>)
+      : undefined
+  const playerMetrics = () =>
+    timings && {
+      playerCacheHit: timings.cacheHit === undefined ? undefined : timings.cacheHit === 1,
+      playerCacheLookupMs: timings.lookupMs,
+      configMs: timings.configMs,
+      discoveryMs: timings.discoveryMs,
+      downloadMs: timings.downloadMs,
+      analyzerMs: timings.analyzerMs,
+      extractorMs: timings.extractorMs,
+      buildMs: timings.buildMs,
+      analysisMs: timings.analysisMs,
+      constructMs: timings.constructMs,
+      playerMs: timings.playerMs,
+    }
   const created = await Innertube.create({
     lang: 'es',
     location: 'MX',
@@ -342,22 +363,27 @@ async function createSession(retrievePlayer: boolean) {
     retrieve_player: retrievePlayer,
     enable_session_cache: false,
     fail_fast: true,
-    fetch: (input, init) =>
-      catalogFetch(
-        input,
-        init,
-        catalogSessionId,
-        (finishedAt) => {
-          playerBodyFinishedAt = finishedAt
-          if (stopJsSampling) {
-            jsDelayBeforeBodyMs = stopJsSampling()
-            stopJsSampling = sampleJsDelay()
-          }
-        },
-        (status) => {
-          configStatus = status
-        },
-      ),
+    fetch: Object.assign(
+      (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
+        catalogFetch(
+          input,
+          init,
+          catalogSessionId,
+          (finishedAt) => {
+            playerBodyFinishedAt = finishedAt
+            if (stopJsSampling) {
+              jsDelayBeforeBodyMs = stopJsSampling()
+              stopJsSampling = sampleJsDelay()
+            }
+          },
+          (status) => {
+            configStatus = status
+          },
+        ),
+      {
+        soriPlayerTimings: timings,
+      },
+    ),
   }).catch((error: unknown) => {
     diagnosticFailure(
       'catalog',
@@ -370,6 +396,7 @@ async function createSession(retrievePlayer: boolean) {
         elapsedMs: performance.now() - startedAt,
         jsDelayBeforeBodyMs,
         jsDelayMs: stopJsSampling?.(),
+        ...playerMetrics(),
       },
       'warn',
     )
@@ -383,6 +410,7 @@ async function createSession(retrievePlayer: boolean) {
     playback: retrievePlayer,
     configStatus,
     elapsedMs: finishedAt - startedAt,
+    ...playerMetrics(),
     jsDelayBeforeBodyMs,
     jsDelayMs,
     afterBodyReadMs:

@@ -1,0 +1,92 @@
+diff --git a/dist/src/core/Player.js b/dist/src/core/Player.js
+--- a/dist/src/core/Player.js
++++ b/dist/src/core/Player.js
+@@ -18,6 +18,9 @@
+         this.data = data;
+     }
+     static async create(cache, fetch = Platform.shim.fetch, po_token, player_id) {
++        const timings = fetch.soriPlayerTimings;
++        const playerStart = timings ? performance.now() : 0;
++        if (timings) timings.configMs = playerStart - timings.start;
+         if (!player_id) {
+             const url = new URL('/iframe_api', Constants.URLS.YT_BASE);
+             const res = await fetch(url);
+@@ -26,20 +29,28 @@
+             const js = await res.text();
+             player_id = getStringBetweenStrings(js, 'player\\/', '\\/');
+         }
++        if (timings) timings.discoveryMs = performance.now() - playerStart;
+         Log.info(TAG, `Using player id (${player_id}). Checking for cached players..`);
+         if (!player_id)
+             throw new PlayerError('Failed to get player id');
+         // We have the player id, now we can check if we have a cached player.
+         if (cache) {
++            const lookupStart = timings ? performance.now() : 0;
+             const cached_player = await Player.fromCache(cache, player_id);
++            if (timings) {
++                timings.lookupMs = performance.now() - lookupStart;
++                timings.cacheHit = cached_player ? 1 : 0;
++            }
+             if (cached_player) {
+                 Log.info(TAG, 'Found up-to-date player data in cache.');
+                 cached_player.po_token = po_token;
++                if (timings) timings.playerMs = performance.now() - playerStart;
+                 return cached_player;
+             }
+         }
+         const player_url = new URL(`/s/player/${player_id}/player_es6.vflset/en_US/base.js`, Constants.URLS.YT_BASE);
+         Log.info(TAG, `Could not find any cached player. Will download a new player from ${player_url}.`);
++        const downloadStart = timings ? performance.now() : 0;
+         const player_res = await fetch(player_url, {
+             headers: {
+                 'user-agent': getRandomUserAgent('desktop')
+@@ -49,6 +60,8 @@
+             throw new PlayerError(`Failed to get player data: ${player_res.status}`);
+         }
+         const player_js = await player_res.text();
++        const analysisStart = timings ? performance.now() : 0;
++        if (timings) timings.downloadMs = analysisStart - downloadStart;
+         const nsigFunctionName = 'nsigFunction';
+         const timestampVarName = 'signatureTimestampVar';
+         const extractions = [
+@@ -56,12 +69,21 @@
+             { friendlyName: timestampVarName, match: timestampMatcher, collectDependencies: false }
+         ];
+         const jsAnalyzer = new JsAnalyzer(player_js, { extractions });
++        const analyzerEnd = timings ? performance.now() : 0;
+         const jsExtractor = new JsExtractor(jsAnalyzer);
++        const buildStart = timings ? performance.now() : 0;
+         const result = jsExtractor.buildScript({
+             disallowSideEffectInitializers: true,
+             exportRawValues: true,
+             rawValueOnly: [timestampVarName]
+         });
++        if (timings) {
++            const buildEnd = performance.now();
++            timings.analyzerMs = analyzerEnd - analysisStart;
++            timings.extractorMs = buildStart - analyzerEnd;
++            timings.buildMs = buildEnd - buildStart;
++            timings.analysisMs = buildEnd - analysisStart;
++        }
+         if (result.exportedRawValues && !(timestampVarName in result.exportedRawValues)) {
+             Log.warn(TAG, 'Failed to extract signature timestamp.');
+         }
+@@ -69,12 +91,18 @@
+             Log.warn(TAG, 'Failed to extract n/sig decipher function.');
+         }
+         const signatureTimestamp = result.exportedRawValues?.[timestampVarName];
++        const constructStart = timings ? performance.now() : 0;
+         const player = await Player.fromSource(player_id, {
+             cache,
+             signature_timestamp: parseInt(signatureTimestamp) || 0,
+             data: result
+         });
+         player.po_token = po_token;
++        if (timings) {
++            const end = performance.now();
++            timings.constructMs = end - constructStart;
++            timings.playerMs = end - playerStart;
++        }
+         return player;
+     }
+     async decipher(url, signature_cipher, cipher, this_response_nsig_cache) {
