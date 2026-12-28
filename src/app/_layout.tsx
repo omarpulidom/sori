@@ -26,7 +26,7 @@ import { useTrackLibrary } from '@/store/trackLibrary'
 
 const splashStartedAt = performance.now()
 const splashExtraWaitMs = 2500
-const prepareSessionAtLaunch = !__DEV__ || process.env.EXPO_PUBLIC_SORI_PROFILE_STARTUP === '1'
+const prepareSessionAtLaunch = !__DEV__ || process.env.EXPO_PUBLIC_SORI_PROFILE_STARTUP !== '0'
 void SplashScreen.preventAutoHideAsync()
 AdaptiveStatusBar.enable({
   strategy: 'automatic',

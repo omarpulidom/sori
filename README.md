@@ -40,14 +40,15 @@ Las consultas usan el cliente común definido en `src/lib/qc.ts` y pueden persis
 
 ### Pantalla de arranque
 
-El plugin `expo-splash-screen` en `app.json` define el fondo, la imagen y el ancho del splash nativo de iOS y Android. `android.adaptiveIcon` define el icono predeterminado del lanzador Android. Mientras el splash está visible, Sori prepara las fuentes, la caché de portadas y la WebView de WebPO. Una vez lista la interfaz, da hasta 2,5 segundos adicionales a la WebView. En las compilaciones de distribución, ese mismo margen también cubre la preparación de la sesión de reproducción. En desarrollo, la sesión de reproducción se crea cuando se necesita.
+El plugin `expo-splash-screen` en `app.json` define el fondo, la imagen y el ancho del splash nativo de iOS y Android. `android.adaptiveIcon` define el icono predeterminado del lanzador Android. Mientras el splash está visible, Sori prepara las fuentes, la caché de portadas, la WebView de WebPO y la sesión de reproducción. Una vez lista la interfaz, da hasta 2,5 segundos adicionales a la WebView y a la sesión.
 
 1. Guarda el nuevo diseño de arranque como un PNG cuadrado con transparencia y el logo centrado. Configura `image`, `backgroundColor` e `imageWidth` en el plugin. Sori usa actualmente `adaptive-icon-gray.png` como imagen de arranque.
 2. Aplica la configuración con `bun run prebuild --no-install` y recompila con `bun ios` o `bun android`.
 3. Comprueba un arranque en frío en una compilación de distribución. El cliente de desarrollo y Expo Go pueden presentar diferencias. [Documentación de Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/splash-screen/)
 
-Para medir la preparación anticipada en el cliente de desarrollo, inicia Metro con
-`EXPO_PUBLIC_SORI_PROFILE_STARTUP=1 bun dev`. El diario registra el primer
+En el cliente de desarrollo, `bun dev` activa la preparación anticipada por defecto.
+Para comparar contra la preparación al tocar Play, usa
+`EXPO_PUBLIC_SORI_PROFILE_STARTUP=0 bun dev`. El diario registra el primer
 frame de JavaScript para la interfaz, el retraso del primer toque en Reproducidos
 recientemente y la demora máxima del hilo de JavaScript antes y después de leer
 el cuerpo del script del reproductor. Se pueden cruzar con `splash_hidden` y
