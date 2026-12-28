@@ -8,13 +8,19 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { type MusicReleaseAudience, NEW_RELEASE_LIMIT } from '@/lib/musicReleaseAudience'
+import {
+  collectionCacheFreshMs,
+  readCollectionSnapshot,
+  writeCollectionSnapshot,
+} from './Catalog.CollectionCache'
 import { readNewReleasesCache, writeNewReleasesCache } from './Catalog.NewReleasesCache'
-import type {
-  CatalogBrowseReference,
-  CatalogItem,
-  CatalogKind,
-  CatalogPage,
-  CatalogSearchKind,
+import {
+  type CatalogBrowseReference,
+  CatalogDetailSchema,
+  type CatalogItem,
+  type CatalogKind,
+  type CatalogPage,
+  type CatalogSearchKind,
 } from './Catalog.Schemas'
 import { CatalogService, catalogDetailKey } from './Catalog.Service'
 import { hasAudioVersion, isMusicVideo, isSearchVideoCandidate } from './Catalog.VideoFallback'
@@ -26,6 +32,19 @@ function nextCursor(
   cursors: (string | undefined)[],
 ) {
   return page.cursor && !cursors.includes(page.cursor) ? page.cursor : undefined
+}
+
+function detailOptions(item: CatalogItem | null, enabled = true, freshMs = Infinity) {
+  return queryOptions({
+    queryKey: catalogDetailKey(item),
+    queryFn: ({ signal }) => {
+      if (!item) throw new Error('Selecciona una colección o canción')
+      return CatalogService.detail(item, signal)
+    },
+    enabled: enabled && item !== null,
+    staleTime: (query) =>
+      item?.kind === 'album' && query.state.data?.items.some(isMusicVideo) ? 5 * 60_000 : freshMs,
+  })
 }
 
 export function mergeCatalogItems(items: readonly CatalogItem[]) {
@@ -320,17 +339,46 @@ export class CatalogHooks {
   }
 
   static useDetail(item: CatalogItem | null) {
-    return useQuery({
-      queryKey: CatalogHooks.KEYS.detail(item),
-      queryFn: ({ signal }) => {
-        if (!item) throw new Error('Selecciona una colección o canción')
-        return CatalogService.detail(item, signal)
-      },
-      enabled: item !== null,
-      staleTime: (query) =>
-        item?.kind === 'album' && query.state.data?.items.some(isMusicVideo)
-          ? 5 * 60_000
-          : Infinity,
+    return useQuery(detailOptions(item))
+  }
+
+  static useCollectionDetail(item: CatalogItem | null, persist: boolean, enabled = true) {
+    const cacheKey =
+      persist && (item?.kind === 'album' || item?.kind === 'artist')
+        ? hashKey(catalogDetailKey(item))
+        : undefined
+    const cached = useMemo(
+      () =>
+        enabled && cacheKey ? readCollectionSnapshot(cacheKey, CatalogDetailSchema) : undefined,
+      [
+        cacheKey,
+        enabled,
+      ],
+    )
+    const detail = useQuery({
+      ...detailOptions(item, enabled, cacheKey ? collectionCacheFreshMs : Infinity),
+      initialData: cached?.data,
+      initialDataUpdatedAt: cached?.updatedAt,
+      placeholderData: cached?.data,
     })
+    const data = detail.isPlaceholderData ? undefined : detail.data
+    const updatedAt = detail.dataUpdatedAt
+    const cachedAt = cached?.updatedAt ?? 0
+    useEffect(() => {
+      if (enabled && cacheKey && data && updatedAt > cachedAt)
+        writeCollectionSnapshot(cacheKey, data, updatedAt)
+    }, [
+      cacheKey,
+      cachedAt,
+      data,
+      enabled,
+      updatedAt,
+    ])
+    return {
+      detail,
+      data: detail.data ?? cached?.data,
+      isPersistedData:
+        cached !== undefined && (!data || (data === cached.data && updatedAt === cachedAt)),
+    }
   }
 }

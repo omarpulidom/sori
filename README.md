@@ -46,6 +46,13 @@ El plugin `expo-splash-screen` en `app.json` define el fondo, la imagen y el anc
 2. Aplica la configuración con `bun run prebuild --no-install` y recompila con `bun ios` o `bun android`.
 3. Comprueba un arranque en frío en una compilación de distribución. El cliente de desarrollo y Expo Go pueden presentar diferencias. [Documentación de Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/splash-screen/)
 
+Sori guarda en SQLite los detalles consultados de álbumes y artistas de Últimos
+lanzamientos, Reproducidos recientemente y Biblioteca, que incluye Añadidos
+recientemente. Últimos lanzamientos también guarda los detalles que ya consulta
+para sus tarjetas. Se conservan hasta 256 detalles y se actualizan en segundo
+plano cuando quedan desactualizados. La caché de metadatos funciona
+independientemente de las descargas de audio.
+
 ## Diagnósticos automáticos en Supabase
 
 Sori usa una sesión anónima de Supabase para identificar cada instalación sin pedir

@@ -165,6 +165,34 @@ export class MusicRepository {
     return this.catalog.readAlbumTracks(id)
   }
 
+  readCollectionCache(key: string) {
+    return this.db.getFirstSync<{
+      payload: string
+      updated_at: number
+    }>('SELECT payload, updated_at FROM catalog_collection_cache WHERE cache_key = ?', key)
+  }
+
+  writeCollectionCache(key: string, payload: string, updatedAt: number) {
+    this.db.withTransactionSync(() => {
+      const result = this.db.runSync(
+        `INSERT INTO catalog_collection_cache (cache_key, payload, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(cache_key) DO UPDATE SET
+           payload = excluded.payload, updated_at = excluded.updated_at
+         WHERE excluded.updated_at > catalog_collection_cache.updated_at`,
+        key,
+        payload,
+        updatedAt,
+      )
+      if (result.changes > 0)
+        this.db.runSync(
+          `DELETE FROM catalog_collection_cache WHERE cache_key IN (
+             SELECT cache_key FROM catalog_collection_cache
+             ORDER BY updated_at DESC, cache_key LIMIT -1 OFFSET 256
+           )`,
+        )
+    })
+  }
+
   isTrackInSavedAlbum(trackId: string): boolean {
     return !!this.db.getFirstSync(
       `SELECT 1 FROM album_tracks

@@ -107,7 +107,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readCatalogItems('album')).toEqual([])
   expect(repository.readCatalogItems('song')).toEqual([])
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(8)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(9)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -315,7 +315,7 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
   db.close()
   connections.splice(connections.indexOf(db), 1)
   const { db: reopenedDb, repository: reopened } = connect(filename)
-  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(8)
+  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(9)
   expect(
     reopenedDb
       .query('PRAGMA table_info(playlists)')
@@ -1917,10 +1917,10 @@ test('downloads migrate from version 5 and share an asset between collections', 
   const { db, repository, adapter } = connect()
   repository.rememberCatalogItem(remoteTrack)
   db.exec(
-    'DROP TABLE download_lyrics; DROP TABLE download_requests; DROP TABLE audio_downloads; DROP TABLE playlist_imports; PRAGMA user_version = 5;',
+    'DROP TABLE catalog_collection_cache; DROP TABLE download_lyrics; DROP TABLE download_requests; DROP TABLE audio_downloads; DROP TABLE playlist_imports; PRAGMA user_version = 5;',
   )
   const migrated = new MusicRepository(adapter)
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(8)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(9)
   expect(migrated.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
   migrated.requestDownloads(
     [
@@ -1997,7 +1997,9 @@ test('download lyrics migrate from version 7 and follow the verified download', 
     'playlist:two',
   )
   repository.completeDownload(remoteTrackId, asset)
-  db.exec('DROP TABLE download_lyrics; PRAGMA user_version = 7;')
+  db.exec(
+    'DROP TABLE catalog_collection_cache; DROP TABLE download_lyrics; PRAGMA user_version = 7;',
+  )
 
   const migrated = new MusicRepository(adapter)
   expect(migrated.readDownloads()[0]).toMatchObject(asset)
@@ -2017,6 +2019,40 @@ test('download lyrics migrate from version 7 and follow the verified download', 
   reopened.removeDownloads('playlist:two')
   reopened.writeDownloadLyrics(remoteTrackId, asset.providerId, lyrics)
   expect(db.query('SELECT * FROM download_lyrics').all()).toEqual([])
+})
+
+test('version 8 migrates album detail snapshots independently of downloads', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sori-album-cache-test-'))
+  temporaryDirs.push(dir)
+  const filename = join(dir, 'music.sqlite')
+  const { db, repository, adapter } = connect(filename)
+  repository.rememberAlbum(remoteAlbum, [
+    remoteTrack,
+  ])
+  db.exec('DROP TABLE catalog_collection_cache; PRAGMA user_version = 8;')
+
+  const migrated = new MusicRepository(adapter)
+  const key = 'detail:album:MPREtest'
+  const snapshot = JSON.stringify({
+    item: remoteAlbum,
+    items: [
+      remoteTrack,
+    ],
+  })
+  migrated.writeCollectionCache(key, snapshot, 200)
+  migrated.writeCollectionCache(key, '{}', 100)
+  const reopened = connect(filename).repository
+  expect(reopened.readAlbumCatalogTracks(remoteAlbum.id)).toHaveLength(1)
+  expect(reopened.readDownloads()).toEqual([])
+  expect(reopened.readCollectionCache(key)).toEqual({
+    payload: snapshot,
+    updated_at: 200,
+  })
+  for (let index = 0; index < 256; index++) {
+    reopened.writeCollectionCache(`cache:${index}`, snapshot, 201 + index)
+  }
+  expect(reopened.readCollectionCache(key)).toBeNull()
+  expect(db.query('SELECT count(*) AS count FROM catalog_collection_cache').get().count).toBe(256)
 })
 
 test('import finalization keeps duplicate occurrences, order and is idempotent', () => {

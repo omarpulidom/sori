@@ -29,6 +29,7 @@ export type Collection = {
   id: string
   catalogItem?: string
   view?: 'library'
+  cacheDetail?: '1'
 }
 type Rect = {
   x: number

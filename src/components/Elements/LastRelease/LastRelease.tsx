@@ -167,8 +167,8 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
   const accent = useAppAccent()
 
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('releases')
-  const albumQuery = CatalogHooks.useDetail(item)
-  const album = albumQuery.data?.item ?? item
+  const { data: albumDetail } = CatalogHooks.useCollectionDetail(item, true)
+  const album = albumDetail?.item ?? item
   const [cachedArtist] = useState(() =>
     readNewReleaseArtistArtwork().find(({ releaseId }) => releaseId === item.id),
   )
@@ -189,9 +189,9 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
       cachedArtist,
     ],
   )
-  const artistQuery = CatalogHooks.useDetail(artistItem)
-  const artist = artistQuery.data?.item ?? artistItem
-  const resolvedArtist = artistQuery.data?.item
+  const { data: artistDetail } = CatalogHooks.useCollectionDetail(artistItem, true)
+  const resolvedArtist = artistDetail?.item
+  const artist = resolvedArtist ?? artistItem
   useEffect(() => {
     if (!resolvedArtist?.artworkUri) return
     const retained = rememberNewReleaseArtistArtwork({
@@ -230,6 +230,7 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
     ? {
         kind: 'artist' as const,
         id: artist.id,
+        cacheDetail: '1' as const,
         catalogItem: JSON.stringify({
           ...artist,
           artworkUri: artistArtworkUri,
@@ -239,14 +240,15 @@ function ReleaseCard({ item, cardWidth }: { item: CatalogItem; cardWidth: number
   const albumCollection = {
     kind: 'album' as const,
     id: album.id,
+    cacheDetail: '1' as const,
     catalogItem: JSON.stringify(album),
   }
   const tracks = useMemo(
     () =>
-      albumQuery.data?.items.filter((entry) => entry.kind === 'song').map(catalogTrack) ??
+      albumDetail?.items.filter((entry) => entry.kind === 'song').map(catalogTrack) ??
       getAlbumTracks(album.id),
     [
-      albumQuery.data?.items,
+      albumDetail?.items,
       album.id,
     ],
   )

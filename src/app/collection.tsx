@@ -124,6 +124,7 @@ type CollectionParams = {
   id: string
   view?: string
   catalogItem?: string
+  cacheDetail?: string
 }
 
 export default function CollectionScreen() {
@@ -152,6 +153,7 @@ function CollectionScreenContent() {
           key={`${item.kind}:${item.id}:${params.view ?? ''}`}
           item={item}
           view={params.view}
+          cacheDetail={params.cacheDetail === '1'}
         />
       )
     }
@@ -170,6 +172,7 @@ function CollectionScreenContent() {
         key={`${savedItem.kind}:${savedItem.id}:${params.view ?? ''}`}
         item={savedItem}
         view={params.view}
+        cacheDetail={params.cacheDetail === '1'}
       />
     )
   return <CollectionContent key={`${params.kind}:${params.id}:${params.view ?? ''}`} {...params} />
@@ -187,8 +190,15 @@ function reconcileAlbumTracks(albumId: string, remoteTracks?: readonly CatalogIt
   }
 }
 
-function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: string }) {
-  const detail = CatalogHooks.useDetail(item)
+function RemoteCollectionContent({
+  item,
+  view,
+  cacheDetail,
+}: {
+  item: CatalogItem
+  view?: string
+  cacheDetail: boolean
+}) {
   const albumSaved = useAlbumLibrary(
     (state) =>
       item.kind === 'album' &&
@@ -201,35 +211,46 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
       item.kind === 'artist' &&
       (state.addedAtById[item.id] !== undefined || state.favoriteIds.includes(item.id)),
   )
-  const resolvedDetail = detail.data
+  const recentlyPlayed = usePlayerStore((state) =>
+    state.recentlyPlayed.some((entry) => entry.kind === item.kind && entry.id === item.id),
+  )
+  const {
+    detail,
+    data: resolvedDetail,
+    isPersistedData,
+  } = CatalogHooks.useCollectionDetail(
+    item,
+    cacheDetail || albumSaved || artistSaved || recentlyPlayed,
+  )
+  const freshDetail = isPersistedData ? undefined : resolvedDetail
+  const remoteItems = resolvedDetail?.items
   const catalogVersion = useCatalogVersion()
   // biome-ignore lint/correctness/useExhaustiveDependencies: A newly cached album recording can replace a video in an open detail.
   const albumTrackList = useMemo(
-    () =>
-      item.kind === 'album' ? reconcileAlbumTracks(item.id, resolvedDetail?.items) : undefined,
+    () => (item.kind === 'album' ? reconcileAlbumTracks(item.id, remoteItems) : undefined),
     [
       item.id,
       item.kind,
-      resolvedDetail?.items,
+      remoteItems,
       catalogVersion,
     ],
   )
   useEffect(() => {
     if (item.kind === 'album' && albumSaved) {
-      const { items, updated } = reconcileAlbumTracks(item.id, resolvedDetail?.items)
+      const { items, updated } = reconcileAlbumTracks(item.id, freshDetail?.items)
       const repository = getMusicRepository()
-      if (items.length && (resolvedDetail || updated)) {
-        if (repository.rememberAlbum(resolvedDetail?.item ?? item, items)) refreshLibraryArtwork()
-      } else if (resolvedDetail) {
-        repository.rememberCatalogItem(resolvedDetail.item)
+      if (items.length && (freshDetail || updated)) {
+        if (repository.rememberAlbum(freshDetail?.item ?? item, items)) refreshLibraryArtwork()
+      } else if (freshDetail) {
+        repository.rememberCatalogItem(freshDetail.item)
         refreshLibraryArtwork()
       }
-    } else if (resolvedDetail && artistSaved) {
-      getMusicRepository().rememberCatalogItem(resolvedDetail.item)
+    } else if (freshDetail && artistSaved) {
+      getMusicRepository().rememberCatalogItem(freshDetail.item)
       refreshLibraryArtwork()
     }
   }, [
-    resolvedDetail,
+    freshDetail,
     albumSaved,
     artistSaved,
     item,
@@ -239,14 +260,14 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
   )
   const remote = useMemo(
     () => ({
-      ...detail.data,
-      item: detail.data?.item ?? item,
+      ...resolvedDetail,
+      item: resolvedDetail?.item ?? item,
       items: songs.data
         ? mergeCatalogItems(songs.data.pages.flatMap((page) => page.items))
-        : (albumTrackList?.items ?? detail.data?.items ?? []),
+        : (albumTrackList?.items ?? resolvedDetail?.items ?? []),
     }),
     [
-      detail.data,
+      resolvedDetail,
       item,
       songs.data,
       albumTrackList,
@@ -289,7 +310,7 @@ function RemoteCollectionContent({ item, view }: { item: CatalogItem; view?: str
       id={item.id}
       view={view}
       remote={remote}
-      remoteReady={detail.data !== undefined}
+      remoteReady={resolvedDetail !== undefined}
       remoteLoading={loading}
       remoteError={error}
       remoteRetry={retry}
