@@ -24,7 +24,6 @@ import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import {
   MUSIC_LIST_HEADER_CONTENT_HEIGHT,
-  MUSIC_LIST_HEADER_FADE_HEIGHT,
   ScrollEdgeBackdrop,
 } from '@/components/Elements/ScrollEdgeBackdrop'
 import { AlbumRow, CollectionRow } from '@/components/Elements/TabDock/AlbumRow'
@@ -736,7 +735,7 @@ export default function LibraryScreen() {
             />
           </View>
         )}
-        <ScrollEdgeBackdrop edge='top' height={headerHeight + MUSIC_LIST_HEADER_FADE_HEIGHT} />
+        <ScrollEdgeBackdrop edge='top' height={headerHeight} trackScroll={false} />
         <View
           className='absolute inset-x-0 z-30'
           pointerEvents='box-none'
