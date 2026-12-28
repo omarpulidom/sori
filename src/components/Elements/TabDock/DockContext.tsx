@@ -79,6 +79,26 @@ export function useTabDock() {
   return dock
 }
 
+export function updateDockFromPan(
+  compact: SharedValue<number>,
+  panTravel: SharedValue<number>,
+  delta: number,
+) {
+  'worklet'
+  if (Math.abs(delta) < 0.5) return
+
+  const travel = panTravel.value
+  panTravel.value = Math.sign(travel) === Math.sign(delta) ? travel + delta : delta
+
+  if (panTravel.value >= 24) {
+    compact.value = 1
+    panTravel.value = 0
+  } else if (panTravel.value <= -20) {
+    compact.value = 0
+    panTravel.value = 0
+  }
+}
+
 type ScrollContext = {
   lastY: number
   travel: number
@@ -135,18 +155,7 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
       if (!focused.value) return
       const delta = panLastY.value - event.translationY
       panLastY.value = event.translationY
-      if (Math.abs(delta) < 0.5) return
-
-      const travel = panTravel.value
-      panTravel.value = Math.sign(travel) === Math.sign(delta) ? travel + delta : delta
-
-      if (panTravel.value >= 24) {
-        compact.value = 1
-        panTravel.value = 0
-      } else if (panTravel.value <= -20) {
-        compact.value = 0
-        panTravel.value = 0
-      }
+      updateDockFromPan(compact, panTravel, delta)
     },
     onFinalize: () => {
       panTracking.value = false

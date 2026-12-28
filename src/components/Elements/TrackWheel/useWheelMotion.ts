@@ -8,6 +8,7 @@ import {
   withTiming,
 } from 'react-native-reanimated'
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
+import { updateDockFromPan, useTabDock } from '@/components/Elements/TabDock/DockContext'
 import {
   clampWheelPosition,
   type WheelMetrics,
@@ -39,6 +40,7 @@ export function useWheelMotion({
   onPlay,
   onOptions,
 }: WheelMotionOptions) {
+  const { compact } = useTabDock()
   const count = keys.length
   const generation = useSharedValue(0)
   const animating = useSharedValue(false)
@@ -47,6 +49,8 @@ export function useWheelMotion({
   const startPosition = useSharedValue(0)
   const dragGeneration = useSharedValue(-1)
   const lastMovementAt = useSharedValue(0)
+  const panLastY = useSharedValue(0)
+  const panTravel = useSharedValue(0)
 
   const stop = useCallback(() => {
     'worklet'
@@ -121,6 +125,8 @@ export function useWheelMotion({
       dragGeneration.value = stop()
       startPosition.value = position.value
       lastMovementAt.value = performance.now()
+      panLastY.value = 0
+      panTravel.value = 0
     },
     onUpdate: (event) => {
       if (dragGeneration.value !== generation.value || !Number.isFinite(event.translationY)) return
@@ -130,6 +136,11 @@ export function useWheelMotion({
       )
       if (Math.abs(nextPosition - position.value) > 0.005) lastMovementAt.value = performance.now()
       position.value = nextPosition
+      if (count > 1) {
+        const delta = panLastY.value - event.translationY
+        panLastY.value = event.translationY
+        updateDockFromPan(compact, panTravel, delta)
+      }
     },
     onDeactivate: (event) => {
       if (dragGeneration.value !== generation.value) return

@@ -1382,12 +1382,7 @@ function CollectionContent({
         paddingLeft: insets.left,
       }}
     >
-      <View
-        className='flex-1 relative'
-        style={{
-          paddingBottom: layout === 'wheel' ? dockBottom + TAB_HEIGHT + 8 : 0,
-        }}
-      >
+      <View className='flex-1 relative'>
         {wheelArtwork && (
           <CurveArtworkBackdrop
             artwork={wheelArtwork}

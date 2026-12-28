@@ -7,7 +7,6 @@ import Animated, {
   useDerivedValue,
   useSharedValue,
 } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import {
   COLLECTION_ACTION_SIZE,
@@ -16,7 +15,7 @@ import {
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
-import { DOCK_BOTTOM, DOCK_GAP, PLAYER_HEIGHT, TAB_HEIGHT, useTabDock } from './DockContext'
+import { useTabDock } from './DockContext'
 
 const ACTION_TOP = 19
 
@@ -34,7 +33,6 @@ export function TabTrackWheel({
   emptyContent?: ReactElement
 }) {
   const { compact } = useTabDock()
-  const insets = useSafeAreaInsets()
   const queue = usePlayerStore((state) => state.queue)
   const trackIndex = usePlayerStore((state) => state.trackIndex)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
@@ -70,9 +68,6 @@ export function TabTrackWheel({
       if (visible !== previous) scheduleOnRN(setActionsVisible, visible)
     },
   )
-  const dockHeight =
-    Math.max(insets.bottom, 12) + DOCK_BOTTOM + PLAYER_HEIGHT + DOCK_GAP + TAB_HEIGHT
-
   useFocusEffect(
     useCallback(() => {
       if (active) compact.value = 0
@@ -121,12 +116,7 @@ export function TabTrackWheel({
   }
 
   return (
-    <View
-      className='flex-1'
-      style={{
-        paddingBottom: dockHeight + 8,
-      }}
-    >
+    <View className='flex-1'>
       {tracks.length > 0 ? (
         <TrackWheel
           tracks={tracks}
