@@ -1,4 +1,3 @@
-import { Image } from 'expo-image'
 import {
   PreferenceGroup,
   PreferenceRow,
@@ -35,25 +34,6 @@ export default function LanguagePreferences() {
           onPress={() => setLanguage('en')}
         />
       </PreferenceGroup>
-      <Image
-        source={
-          language === 'en'
-            ? require('../../assets/preferences/english.webp')
-            : require('../../assets/preferences/spanish.webp')
-        }
-        accessible
-        accessibilityLabel={t(
-          language === 'en'
-            ? 'Vista previa de Preferencias en inglés'
-            : 'Vista previa de Preferencias en español',
-        )}
-        contentFit='contain'
-        style={{
-          alignSelf: 'center',
-          width: '100%',
-          height: 232,
-        }}
-      />
     </PreferenceScreen>
   )
 }

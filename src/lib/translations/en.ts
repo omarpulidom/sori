@@ -372,8 +372,6 @@ export const english = {
   'Importar archivo': 'Import file',
   'Eliminar de búsquedas recientes': 'Remove from recent searches',
   'Ir a Inicio': 'Go to Home',
-  'Vista previa de Preferencias en español': 'Preview Preferences in Spanish',
-  'Vista previa de Preferencias en inglés': 'Preview Preferences in English',
   'Demostración de cómo arrastrar una sección': 'Demonstration of dragging a section',
 
   'No se pudieron consultar los registros.': 'Could not read the logs.',
