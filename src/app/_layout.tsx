@@ -14,6 +14,7 @@ import { PlaybackProvider } from '@/components/Providers/PlaybackProvider'
 import { initializeArtworkCache, refreshLibraryArtwork } from '@/lib/artworkCache'
 import { diagnostic, initializeDiagnostics } from '@/lib/diagnostics'
 import { diagnosticCrash } from '@/lib/diagnostics/events'
+import { sampleJsDelay } from '@/lib/diagnostics/jsDelay'
 import { startDiagnosticsSync } from '@/lib/diagnostics/sync'
 import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
@@ -54,6 +55,15 @@ export default function RootLayout() {
   )
   const [webViewLoad, setWebViewLoad] = useState<'pending' | 'ready' | 'failed'>('pending')
   const splashHiddenAt = useRef<number | undefined>(undefined)
+  const stopStartupSampling = useRef<(() => number) | undefined>(undefined)
+  useEffect(() => {
+    if (splashHiddenAt.current !== undefined) return
+    const stop = sampleJsDelay()
+    stopStartupSampling.current = stop
+    return () => {
+      if (stopStartupSampling.current === stop) stop()
+    }
+  }, [])
   const webViewLogged = useRef(false)
   const onWebViewLoad = useCallback((status: 'ready' | 'failed', loadMs?: number) => {
     if (status === 'ready' && !webViewLogged.current) {
@@ -206,7 +216,11 @@ export default function RootLayout() {
     const now = performance.now()
     splashHiddenAt.current = now
     void SplashScreen.hideAsync()
+    const startupJsDelayMs = stopStartupSampling.current?.()
+    stopStartupSampling.current = undefined
     diagnostic('app', 'splash_hidden', {
+      startupProfile: 1,
+      startupJsDelayMs,
       elapsedMs: now - splashStartedAt,
       extraWaitMs:
         splashWaitStartedAt.current === undefined ? 0 : now - splashWaitStartedAt.current,

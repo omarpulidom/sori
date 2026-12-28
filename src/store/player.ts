@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { diagnostic, diagnosticsAvailable } from '@/lib/diagnostics'
 import { zustandMMKVStorage } from '@/lib/mmkv'
 import {
   catalogTrack,
@@ -237,6 +238,7 @@ export const usePlayerStore = create<PlayerState>()(
         )
       }
 
+      let firstSelection = true
       function startQueue(
         tracks: PlayerTrack[],
         index: number,
@@ -244,7 +246,32 @@ export const usePlayerStore = create<PlayerState>()(
         shuffleOrder: number[] | null = null,
       ) {
         if (!tracks[index]) return
+        const startedAt = performance.now()
         if (tracks !== get().queue) rememberTracks(tracks)
+        if (firstSelection && diagnosticsAvailable) {
+          firstSelection = false
+          const playbackId = get().playbackId + 1
+          const seekRevision = get().seekRevision
+          const rememberMs = performance.now() - startedAt
+          diagnostic('playback', 'first_selection', {
+            playbackId,
+            rememberMs,
+          })
+          const unsubscribe = usePlayerStore.subscribe((state) => {
+            const cancelled =
+              state.playbackId !== playbackId ||
+              !state.playRequested ||
+              state.seekRevision !== seekRevision
+            if (!cancelled && (!state.isPlaying || state.positionMs <= 0)) return
+            unsubscribe()
+            diagnostic('playback', 'first_selection_finished', {
+              playbackId,
+              outcome: cancelled ? 'interrupted' : 'advanced',
+              elapsedMs: performance.now() - startedAt,
+              positionMs: cancelled ? undefined : state.positionMs,
+            })
+          })
+        }
         set((state) => ({
           ...selectTrack(state, index),
           durationMs: tracks[index].durationMs,

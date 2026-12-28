@@ -1019,11 +1019,13 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
       appState: AppState.currentState,
     })
     try {
+      const modeStart = performance.now()
       await setAudioModeAsync({
         playsInSilentMode: true,
         shouldPlayInBackground: true,
         interruptionMode: 'doNotMix',
       })
+      const modeMs = performance.now() - modeStart
       await selectProgressiveResumeTrack(providerTrackId(track))
       if (!current(session)) return
       let source: Source | undefined =
@@ -1075,6 +1077,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
         }
         source.activate()
       }
+      const createStart = performance.now()
       const player = createAudioPlayer(
         {
           uri: progressive(source) ? source.uri : source.file.uri,
@@ -1084,6 +1087,12 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
           keepAudioSessionActive: true,
         },
       )
+      diagnostic('playback', 'engine_ready', {
+        engine: 'single_player',
+        playbackId: session.id,
+        modeMs,
+        createMs: performance.now() - createStart,
+      })
       bindPlayer(session, player, track, source)
     } catch (error) {
       fail(session, error)

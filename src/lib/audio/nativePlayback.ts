@@ -225,9 +225,11 @@ export function pauseNativeProjectionForDiagnostics(durationMs: number) {
 
 export function startNativePlayback(options: Options) {
   if (Platform.OS !== 'ios' || typeof ExpoAudio.createAudioPlaylist !== 'function') return
+  const engineStart = performance.now()
   const playlist = ExpoAudio.createAudioPlaylist({
     updateInterval: 250,
   })
+  const createMs = performance.now() - engineStart
   const native = playlist as unknown as NativeQueue
   if (typeof native.soriEnable !== 'function') {
     playlist.destroy()
@@ -1157,11 +1159,21 @@ export function startNativePlayback(options: Options) {
   })
 
   void enqueue(async () => {
+    const enableStart = performance.now()
     await native.soriEnable()
+    const modeStart = performance.now()
     await ExpoAudio.setAudioModeAsync({
       playsInSilentMode: true,
       shouldPlayInBackground: true,
       interruptionMode: 'doNotMix',
+    })
+    const ready = performance.now()
+    diagnostic('playback', 'engine_ready', {
+      engine: 'native_queue',
+      createMs,
+      enableMs: modeStart - enableStart,
+      modeMs: ready - modeStart,
+      elapsedMs: ready - engineStart,
     })
   }).catch(() => undefined)
   applyQueue(usePlayerStore.getState(), true)
