@@ -1,3 +1,4 @@
+import { useRoute } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
 import { useReducedMotion } from 'react-native-reanimated'
 import { Colors } from '@/components/colors'
@@ -7,6 +8,7 @@ import { useTranslation } from '@/lib/i18n'
 
 export default function TabsLayout() {
   const t = useTranslation()
+  const { key } = useRoute()
 
   const reducedMotion = useReducedMotion()
   return (
@@ -20,7 +22,7 @@ export default function TabsLayout() {
             backgroundColor: Colors.background,
           },
         }}
-        tabBar={(props) => <FloatingTabBar {...props} />}
+        tabBar={(props) => <FloatingTabBar {...props} routeKey={key} />}
       >
         <Tabs.Screen
           name='index'

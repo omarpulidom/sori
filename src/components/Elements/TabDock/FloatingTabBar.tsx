@@ -1,7 +1,16 @@
 import { Ionicons } from '@expo/vector-icons'
-import { type Href, router, useRootNavigationState } from 'expo-router'
+import { type Href, router, useRootNavigationState, useRoute } from 'expo-router'
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
-import { useState } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   Easing,
@@ -54,7 +63,101 @@ type TabName = (typeof TABS)[number]['name']
 
 const CIRCLE_SIZE = 58
 
-export function FloatingTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+type DockRegistration = {
+  activeName?: string
+  onSelectTab: (name: TabName) => boolean | undefined
+  motion: ReturnType<typeof useTabDock>
+}
+
+const DockRegistrationContext = createContext<
+  ((key: string, registration: DockRegistration | undefined) => void) | null
+>(null)
+
+function useDockStack() {
+  const state = useRootNavigationState()
+  return state?.routes.find((route) => route.name === '__root')?.state ?? state
+}
+
+export function FloatingDockHost({ children }: { children: ReactNode }) {
+  const stack = useDockStack()
+  const insets = useSafeAreaInsets()
+  const [registrations, setRegistrations] = useState<Record<string, DockRegistration>>({})
+  const register = useCallback((key: string, registration: DockRegistration | undefined) => {
+    setRegistrations((previous) => {
+      if (registration)
+        return {
+          ...previous,
+          [key]: registration,
+        }
+      if (!previous[key]) return previous
+      const next = {
+        ...previous,
+      }
+      delete next[key]
+      return next
+    })
+  }, [])
+
+  // Native swipe-back updates the stack when the dismissal completes. The dock
+  // stays on the current route while both native scenes move underneath it.
+  const route = stack?.routes[stack.index ?? stack.routes.length - 1]
+  const dock = route?.key ? registrations[route.key] : undefined
+  return (
+    <DockRegistrationContext.Provider value={register}>
+      {children}
+      {dock && <FloatingDock {...dock} insets={insets} />}
+    </DockRegistrationContext.Provider>
+  )
+}
+
+function useRegisterDock(
+  routeKey: string,
+  activeName: string | undefined,
+  selectTab: DockRegistration['onSelectTab'],
+) {
+  const register = useContext(DockRegistrationContext)
+  const motion = useTabDock()
+  const selectTabRef = useRef(selectTab)
+  useLayoutEffect(() => {
+    selectTabRef.current = selectTab
+  }, [
+    selectTab,
+  ])
+  const registration = useMemo<DockRegistration>(
+    () => ({
+      activeName,
+      motion,
+      onSelectTab: (name) => selectTabRef.current(name),
+    }),
+    [
+      activeName,
+      motion,
+    ],
+  )
+  useLayoutEffect(() => {
+    register?.(routeKey, registration)
+  }, [
+    register,
+    routeKey,
+    registration,
+  ])
+  useLayoutEffect(
+    () => () => register?.(routeKey, undefined),
+    [
+      register,
+      routeKey,
+    ],
+  )
+}
+
+export function FloatingTabBar({
+  state,
+  emitter,
+  navigateToTab,
+  routeKey,
+}: BottomTabBarProps & {
+  routeKey: string
+}) {
   function selectTab(name: TabName) {
     const route = state.routes.find((route) => route.name === name)
     if (!route?.key) return
@@ -70,19 +173,18 @@ export function FloatingTabBar({ state, emitter, navigateToTab, insets }: Bottom
     return false
   }
 
-  return (
-    <FloatingDock
-      activeName={state.routes[state.index]?.name}
-      insets={insets}
-      onSelectTab={selectTab}
-    />
-  )
+  useRegisterDock(routeKey, state.routes[state.index]?.name, selectTab)
+  return null
 }
 
 export function CollectionDock({ onNavigate }: { onNavigate?: (href: Href) => void }) {
-  const state = useRootNavigationState()
-  const tabs = state?.routes.findLast((route) => route.name === '(tabs)')?.state
-  const insets = useSafeAreaInsets()
+  const { key } = useRoute()
+  const stack = useDockStack()
+  const routeIndex = stack?.routes.findIndex((route) => route.key === key) ?? -1
+  const tabs =
+    routeIndex >= 0
+      ? stack?.routes.slice(0, routeIndex).findLast((route) => route.name === '(tabs)')?.state
+      : undefined
   const activeName = tabs?.routes[tabs.index ?? 0]?.name
 
   function selectTab(name: TabName) {
@@ -93,16 +195,16 @@ export function CollectionDock({ onNavigate }: { onNavigate?: (href: Href) => vo
     return true
   }
 
-  return <FloatingDock activeName={activeName} onSelectTab={selectTab} insets={insets} />
+  useRegisterDock(key, activeName, selectTab)
+  return null
 }
 
 function FloatingDock({
   activeName,
   onSelectTab,
+  motion,
   insets,
-}: {
-  activeName?: string
-  onSelectTab: (name: TabName) => boolean | undefined
+}: DockRegistration & {
   insets: EdgeInsets
 }) {
   const t = useTranslation()
@@ -112,7 +214,7 @@ function FloatingDock({
   const availableWidth = width - insets.left - insets.right
   const dockWidth = Math.min(availableWidth - 28, 530)
   const compactPlayerWidth = dockWidth - (CIRCLE_SIZE + DOCK_GAP) * 2
-  const { compact, progress } = useTabDock()
+  const { compact, progress } = motion
   const hasPlayer = usePlayerStore((state) => !!state.queue[state.trackIndex])
   const [isCompact, setIsCompact] = useState(false)
   const activeTab = TABS.find((tab) => tab.name === activeName) ?? TABS[0]
@@ -322,6 +424,7 @@ function FloatingDock({
             bottom: 0,
             width: CIRCLE_SIZE,
             height: CIRCLE_SIZE,
+            zIndex: 1,
           },
           compactStyle,
         ]}
@@ -338,18 +441,18 @@ function FloatingDock({
             compact.value = 0
           }}
         >
-          {!searchSelected && (
-            <View
-              pointerEvents='none'
-              className='absolute inset-0 rounded-full'
-              style={accent.styles.selectedFilter}
-            />
-          )}
-          <Ionicons
-            name={compactTab.icon}
-            size={26}
-            color={searchSelected ? Colors.primary : '#fff'}
+          <View
+            pointerEvents='none'
+            className='absolute inset-0 rounded-full'
+            style={searchSelected ? undefined : accent.styles.selectedFilter}
           />
+          <View pointerEvents='none' className='z-10'>
+            <Ionicons
+              name={compactTab.icon}
+              size={26}
+              color={searchSelected ? Colors.primary : '#fff'}
+            />
+          </View>
         </Pressable>
       </Animated.View>
       <Animated.View

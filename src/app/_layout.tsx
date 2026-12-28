@@ -8,6 +8,7 @@ import { AppState } from 'react-native'
 import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { Colors } from '@/components/colors'
 import { CollectionTransitionProvider } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import { FloatingDockHost } from '@/components/Elements/TabDock/FloatingTabBar'
 import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
 import { PlaybackProvider } from '@/components/Providers/PlaybackProvider'
@@ -264,32 +265,34 @@ export default function RootLayout() {
       {appReady && (
         <AppProviders>
           <CollectionTransitionProvider>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: {
-                  backgroundColor: Colors.background,
-                },
-              }}
-            >
-              <Stack.Screen name='(tabs)' />
-              <Stack.Screen name='playlist-import' />
-              <Stack.Screen name='observability' />
-              <Stack.Screen
-                name='collection'
-                dangerouslySingular={(_, params) =>
-                  params.kind === 'artist' &&
-                  params.view === 'songs' &&
-                  typeof params.id === 'string'
-                    ? `artist-songs:${params.id}`
-                    : undefined
-                }
-                options={{
-                  animation: 'fade',
-                  animationDuration: 120,
+            <FloatingDockHost>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: {
+                    backgroundColor: Colors.background,
+                  },
                 }}
-              />
-            </Stack>
+              >
+                <Stack.Screen name='(tabs)' />
+                <Stack.Screen name='playlist-import' />
+                <Stack.Screen name='observability' />
+                <Stack.Screen
+                  name='collection'
+                  dangerouslySingular={(_, params) =>
+                    params.kind === 'artist' &&
+                    params.view === 'songs' &&
+                    typeof params.id === 'string'
+                      ? `artist-songs:${params.id}`
+                      : undefined
+                  }
+                  options={{
+                    animation: 'fade',
+                    animationDuration: 120,
+                  }}
+                />
+              </Stack>
+            </FloatingDockHost>
           </CollectionTransitionProvider>
         </AppProviders>
       )}
