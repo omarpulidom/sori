@@ -1,4 +1,5 @@
 import { fetch as expoFetch } from 'expo/fetch'
+import { createMMKV } from 'react-native-mmkv'
 import Innertube, {
   Constants,
   GridContinuation,
@@ -30,6 +31,7 @@ import { albumFromSong } from '@/lib/recentMusic'
 import { type Translator, translators } from '@/lib/translations/messages'
 import { albumTrackTitle, preferAlbumTrackAudio } from './Catalog.AlbumTracks'
 import { registerCatalogParsers } from './Catalog.Parser'
+import { PlayerCache } from './Catalog.PlayerCache'
 import { readReleaseType, resolveReleaseType } from './Catalog.ReleaseTypes'
 import {
   type CatalogArtistReleaseSources,
@@ -323,7 +325,16 @@ async function catalogFetch(
   }
 }
 
+let playerStorage: ReturnType<typeof createMMKV> | undefined
+function getPlayerStorage() {
+  playerStorage ??= createMMKV({
+    id: 'sori-player-cache-v1',
+  })
+  return playerStorage
+}
+
 async function createSession(retrievePlayer: boolean) {
+  const cache = retrievePlayer ? new PlayerCache(getPlayerStorage) : undefined
   const catalogSessionId = ++nextCatalogSessionId
   const startedAt = performance.now()
   let playerBodyFinishedAt: number | undefined
@@ -344,6 +355,7 @@ async function createSession(retrievePlayer: boolean) {
       : undefined
   const playerMetrics = () =>
     timings && {
+      ...cache?.metrics(),
       playerCacheHit: timings.cacheHit === undefined ? undefined : timings.cacheHit === 1,
       playerCacheLookupMs: timings.lookupMs,
       configMs: timings.configMs,
@@ -361,6 +373,7 @@ async function createSession(retrievePlayer: boolean) {
     location: 'MX',
     device_category: 'mobile',
     retrieve_player: retrievePlayer,
+    cache,
     enable_session_cache: false,
     fail_fast: true,
     fetch: Object.assign(

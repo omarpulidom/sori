@@ -90,3 +90,26 @@ diff --git a/dist/src/core/Player.js b/dist/src/core/Player.js
          return player;
      }
      async decipher(url, signature_cipher, cipher, this_response_nsig_cache) {
+@@ -180,6 +208,9 @@
+                 Log.warn(TAG, `Cached player data is from a different library version (${deserializedCache.libraryVersion}). Ignoring it.`);
+                 return null;
+             }
++            if (deserializedCache.playerId !== player_id || !Number.isFinite(deserializedCache.signatureTimestamp) ||
++                typeof deserializedCache.data?.output !== 'string' || !deserializedCache.data.output ||
++                !Array.isArray(deserializedCache.data.exported)) return null;
+             return new Player(deserializedCache.playerId, deserializedCache.signatureTimestamp, deserializedCache.data);
+         }
+         catch (e) {
+@@ -189,7 +220,11 @@
+     }
+     static async fromSource(player_id, options) {
+         const player = new Player(player_id, options.signature_timestamp, options.data);
+-        await player.cache(options.cache);
++        try {
++            await player.cache(options.cache);
++        } catch {
++            // Serialization failures must not prevent using a freshly built player.
++        }
+         return player;
+     }
+     async cache(cache) {

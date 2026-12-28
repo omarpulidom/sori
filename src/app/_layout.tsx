@@ -219,7 +219,7 @@ export default function RootLayout() {
     const startupJsDelayMs = stopStartupSampling.current?.()
     stopStartupSampling.current = undefined
     diagnostic('app', 'splash_hidden', {
-      startupProfile: 1,
+      startupProfile: 2,
       startupJsDelayMs,
       elapsedMs: now - splashStartedAt,
       extraWaitMs:

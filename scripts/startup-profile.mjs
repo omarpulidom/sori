@@ -29,13 +29,30 @@ export function startupProfiles(events) {
   for (const session of sessions.values()) {
     const splash = session.get('splash_hidden') ?? {}
     const profile = splash.startupProfile
-    if (profile !== 1) continue
+    if (profile !== 1 && profile !== 2) continue
     const info = session.get('session_start')
     const player = session.get('session_ready') ?? session.get('session_failed')
     const first = session.get('first_selection_finished')
     const engine = session.get('engine_ready')
     rows.push({
       profile,
+      cache:
+        player?.playerCacheHit === true
+          ? 'hit'
+          : player?.playerCacheHit === false
+            ? player.playerCacheFound
+              ? 'rejected'
+              : 'miss'
+            : undefined,
+      lookup: player?.playerCacheLookupMs,
+      read: player?.playerCacheReadMs,
+      write: player?.playerCacheWriteMs,
+      bytes: player?.playerCacheBytes,
+      stored: player?.playerCacheStored,
+      cacheError:
+        player?.playerCacheReadError ||
+        player?.playerCacheWriteError ||
+        player?.playerCacheOversized,
       mode: info ? (info.development ? 'dev' : 'release') : undefined,
       splash: splash.elapsedMs,
       warmup: splash.catalogLoad,
@@ -58,6 +75,7 @@ export function startupProfiles(events) {
           : undefined,
       construct: player?.constructMs,
       lagAfterRead: player?.afterBodyReadMs === undefined ? undefined : player.jsDelayMs,
+      lagOnHit: player?.playerCacheHit ? player.jsDelayMs : undefined,
       engine: engine?.elapsedMs ?? (engine ? engine.createMs + engine.modeMs : undefined),
       progress: first?.outcome === 'advanced' ? first.elapsedMs : first?.outcome,
     })
@@ -92,6 +110,15 @@ if (import.meta.main) {
       'progress',
     ],
     [
+      'cache',
+      'lookup',
+      'read',
+      'write',
+      'bytes',
+      'stored',
+      'cacheError',
+    ],
+    [
       'session',
       'failed',
       'config',
@@ -104,6 +131,7 @@ if (import.meta.main) {
       'analysis%',
       'construct',
       'lagAfterRead',
+      'lagOnHit',
     ],
   ])
     console.table(
