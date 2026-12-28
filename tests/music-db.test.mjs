@@ -9,6 +9,28 @@ import { withMusicPersistence } from '../src/lib/musicDb/persistence'
 import { MusicRepository } from '../src/lib/musicDb/repository'
 import { sortSongs } from '../src/lib/musicSorting'
 
+// Keep native diagnostics and catalog storage outside the SQLite test runtime.
+mock.module('../src/lib/diagnostics', () => ({
+  diagnosticsAvailable: false,
+  diagnostic: () => undefined,
+  diagnosticFailure: () => undefined,
+}))
+mock.module('../src/lib/artworkCache', () => ({
+  refreshLibraryArtwork: () => undefined,
+  getCachedArtwork: () => undefined,
+}))
+mock.module('../src/api/Catalog/Catalog.TrackReleases', () => ({
+  trackReleaseQuery: () => ({}),
+}))
+mock.module('../src/lib/qc', () => ({
+  queryClient: {
+    fetchQuery: async () => ({
+      items: [],
+      appearances: [],
+    }),
+  },
+}))
+
 const connections = []
 const temporaryDirs = []
 const remoteArtist = {
@@ -1136,9 +1158,6 @@ test('playback retries recover at the last position and stop after a bounded num
     providerId: remoteTrack.id,
   }
   const playerUris = []
-  mock.module('../src/lib/artworkCache', () => ({
-    getCachedArtwork: () => undefined,
-  }))
   mock.module('../src/store/trackDownloads', () => ({
     useTrackDownloads: {
       subscribe: () => () => {},
@@ -1162,6 +1181,9 @@ test('playback retries recover at the last position and stop after a bounded num
             release: () => localReleases++,
           }
         : undefined,
+  }))
+  mock.module('../src/lib/i18n', () => ({
+    translateNow: (message) => message,
   }))
   mock.module('react-native', () => ({
     Platform: {
@@ -1507,7 +1529,6 @@ test('native playback projects autonomous transitions, preserves duplicate occur
   let runningTransfers = 0
   let maxTransfers = 0
   let rejectCurrent = false
-  let transportResets = 0
   let sourceFailures = 0
   let progressiveSignal
   let progressiveDisposals = 0
@@ -1708,9 +1729,6 @@ test('native playback projects autonomous transitions, preserves duplicate occur
         : undefined,
     clearCached() {},
     setActiveProgressive() {},
-    resetTransport() {
-      transportResets++
-    },
   })
   expect(typeof stop).toBe('function')
   const waitFor = async (condition) => {
@@ -1853,7 +1871,11 @@ test('native playback projects autonomous transitions, preserves duplicate occur
     AppState.currentState = 'active'
     publish()
     await waitFor(() => usePlayerStore.getState().isPlaying && transferred.length === 9)
-    expect(transportResets).toBeGreaterThan(0)
+    expect(transferred.at(-1)).toEqual({
+      trackId: deferred.id,
+      prefetch: false,
+    })
+    expect(nativeState.occurrenceId).toBe(usePlayerStore.getState().queueOccurrenceIds[0])
     expect(sourceFailures).toBe(0)
 
     // The native snapshot can synchronously acknowledge the HLS source before
