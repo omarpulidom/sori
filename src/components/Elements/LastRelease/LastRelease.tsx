@@ -16,6 +16,7 @@ import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { HomeSectionEmptyState } from '@/components/Elements/HomeSectionEmptyState'
 import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { useAppAccent } from '@/components/glossyStyles'
 import { retainReleaseArtistArtwork } from '@/lib/artworkCache'
@@ -38,6 +39,11 @@ import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useSearchHistory } from '@/store/searchHistory'
 import { useTrackLibrary } from '@/store/trackLibrary'
+
+const ARTIST_ARTWORK_SIZE = 44
+const RELEASE_CARD_MIN_HEIGHT = 96
+const RELEASE_CARD_SPACING = 8
+const RAIL_PADDING_BOTTOM = 4
 
 function useReleaseAudience() {
   const playlists = usePlaylistStore((state) => state.playlists)
@@ -269,9 +275,9 @@ function ReleaseCard({
 
   return (
     <View
-      className='gap-[8px]'
       style={{
         width: cardWidth,
+        gap: RELEASE_CARD_SPACING,
       }}
     >
       <Pressable
@@ -289,14 +295,22 @@ function ReleaseCard({
           <Artwork
             ref={artworkRef(artistCollection, artistArt)}
             source={artistArt}
-            size={44}
-            className='w-[44px] h-[44px] rounded-full bg-surface'
+            size={ARTIST_ARTWORK_SIZE}
+            className='rounded-full bg-surface'
             style={{
+              width: ARTIST_ARTWORK_SIZE,
+              height: ARTIST_ARTWORK_SIZE,
               opacity: isArtworkHidden(artistCollection) ? 0 : 1,
             }}
           />
         ) : (
-          <View className='w-[44px] h-[44px] rounded-full bg-surface items-center justify-center'>
+          <View
+            className='rounded-full bg-surface items-center justify-center'
+            style={{
+              width: ARTIST_ARTWORK_SIZE,
+              height: ARTIST_ARTWORK_SIZE,
+            }}
+          >
             <Ionicons name='person-outline' size={22} color={Colors.muted} />
           </View>
         )}
@@ -309,7 +323,12 @@ function ReleaseCard({
           )}
         </View>
       </Pressable>
-      <View className='flex-row items-center rounded-[14px] bg-surface p-[12px] gap-[8px] min-h-[96px]'>
+      <View
+        className='flex-row items-center rounded-[14px] bg-surface p-[12px] gap-[8px]'
+        style={{
+          minHeight: RELEASE_CARD_MIN_HEIGHT,
+        }}
+      >
         <Pressable
           className='flex-1 flex-row items-center gap-[12px] min-w-0'
           accessibilityRole='button'
@@ -419,13 +438,22 @@ export function LastRelease() {
   const insets = useSafeAreaInsets()
   const cardWidth = Math.round(Math.min(370, Math.max(250, width * 0.83)))
   const trailingInset = Math.max(16, width - insets.left - insets.right - cardWidth - 16)
+  const railHeight =
+    ARTIST_ARTWORK_SIZE + RELEASE_CARD_SPACING + RELEASE_CARD_MIN_HEIGHT + RAIL_PADDING_BOTTOM
 
-  if (!hasAudience) return null
+  if (!hasAudience || (releases.isSuccess && !releases.data.length))
+    return (
+      <HomeSectionEmptyState
+        title={t('Últimos lanzamientos')}
+        icon='sparkles-outline'
+        message={t(hasAudience ? 'Sin novedades de tus artistas' : 'Sin novedades todavía')}
+        railHeight={railHeight}
+      />
+    )
 
   const firstRelease = releases.data?.[0]
-
   return (
-    <View className='mt-[24px] gap-[12px]'>
+    <View className='gap-[12px]'>
       <HomeSectionHeading
         title={t('Últimos lanzamientos')}
         onPress={
@@ -454,7 +482,7 @@ export function LastRelease() {
           contentContainerStyle={{
             paddingLeft: 16,
             paddingRight: trailingInset,
-            paddingBottom: 4,
+            paddingBottom: RAIL_PADDING_BOTTOM,
             gap: 12,
           }}
         >
@@ -469,13 +497,7 @@ export function LastRelease() {
         </ScrollView>
       ) : (
         <CatalogStatus
-          message={
-            releases.isPending
-              ? 'Cargando novedades…'
-              : releases.isError
-                ? 'No se pudieron cargar las novedades'
-                : 'Sin novedades de tus artistas'
-          }
+          message={releases.isError ? 'No se pudieron cargar las novedades' : 'Cargando novedades…'}
           onRetry={releases.isError ? () => void releases.refetch() : undefined}
         />
       )}

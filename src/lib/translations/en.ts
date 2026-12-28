@@ -228,6 +228,8 @@ export const english = {
   'Agregados recientemente': 'Recently added',
   'Reproducidos recientemente': 'Recently played',
   'Últimos lanzamientos': 'Latest releases',
+  'Sin reproducciones recientes': 'No recent plays',
+  'Sin novedades todavía': 'No new releases yet',
   'Orden de las secciones': 'Section order',
   'Restablecer orden': 'Reset order',
   'Subir {section}': 'Move {section} up',

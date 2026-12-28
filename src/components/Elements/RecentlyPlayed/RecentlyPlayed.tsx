@@ -4,8 +4,10 @@ import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { HomeSectionEmptyState } from '@/components/Elements/HomeSectionEmptyState'
 import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { diagnostic } from '@/lib/diagnostics'
+import { homeArtworkRailHeight } from '@/lib/homeSections'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { catalogAlbum, readAlbumItem, readArtistItem } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
@@ -16,8 +18,9 @@ export function RecentlyPlayed() {
   const t = useTranslation()
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('recent')
   const { railRef, refresh } = useHomeAlbumVisibility('recent')
-  const { width } = useWindowDimensions()
+  const { width, fontScale } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(122, Math.max(90, width * 0.275)))
+  const railHeight = homeArtworkRailHeight(cardWidth, fontScale)
   const recent = usePlayerStore((state) => state.recentlyPlayed)
   const cards = recent.flatMap((entry) => {
     const artist = entry.kind === 'artist'
@@ -35,10 +38,18 @@ export function RecentlyPlayed() {
   })
 
   const first = cards[0]
-  if (!first) return null
+  if (!first)
+    return (
+      <HomeSectionEmptyState
+        title={t('Reproducidos recientemente')}
+        icon='time-outline'
+        message={t('Sin reproducciones recientes')}
+        railHeight={railHeight}
+      />
+    )
 
   return (
-    <View className='mt-[24px] gap-[12px]'>
+    <View className='gap-[12px]'>
       <HomeSectionHeading
         title={t('Reproducidos recientemente')}
         onPress={() => openCollection(first.entry, first.album.artwork, first.radius)}
@@ -55,6 +66,7 @@ export function RecentlyPlayed() {
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingBottom: 4,
+          minHeight: railHeight,
           gap: 12,
           alignItems: 'flex-start',
         }}

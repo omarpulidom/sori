@@ -5,11 +5,13 @@ import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import { HomeSectionEmptyState } from '@/components/Elements/HomeSectionEmptyState'
 import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { AddToPlaylistOptions } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
 import { MenuAction, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { PlaylistOptions } from '@/components/Elements/OptionsMenu/PlaylistOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
+import { homeArtworkRailHeight } from '@/lib/homeSections'
 import { useTranslation } from '@/lib/i18n'
 import { getPlaylistTracks } from '@/lib/musicData'
 import { sortSongs } from '@/lib/musicSorting'
@@ -25,8 +27,9 @@ export function RecentPlaylists() {
   const t = useTranslation()
 
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
-  const { width, height } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(Math.max(width * 0.36, 140), 166))
+  const railHeight = homeArtworkRailHeight(cardWidth, fontScale)
   const playlists = usePlaylistStore((state) => state.playlists)
   const markPlayed = usePlaylistStore((state) => state.markPlayed)
   const playQueue = usePlayerStore((state) => state.playQueue)
@@ -74,7 +77,7 @@ export function RecentPlaylists() {
   }
 
   const rail = (
-    <View className='mt-[24px] gap-[14px]'>
+    <View className='gap-[12px]'>
       <HomeSectionHeading
         title={t('Playlists')}
         onPress={() =>
@@ -91,7 +94,10 @@ export function RecentPlaylists() {
         nestedScrollEnabled
         showsHorizontalScrollIndicator={false}
         className='grow-0'
-        contentContainerClassName='px-[16px] gap-[10px] pb-[5px]'
+        contentContainerClassName='px-[16px] gap-[10px] pb-[4px]'
+        contentContainerStyle={{
+          minHeight: railHeight,
+        }}
       >
         {recent.map((playlist) => {
           const tracks = getPlaylistTracks(playlist)
@@ -184,7 +190,16 @@ export function RecentPlaylists() {
 
   return (
     <>
-      {recent.length > 0 && rail}
+      {recent.length > 0 ? (
+        rail
+      ) : (
+        <HomeSectionEmptyState
+          title={t('Playlists')}
+          icon='list-outline'
+          message={t('Sin playlists')}
+          railHeight={railHeight}
+        />
+      )}
       <OptionsMenu
         visible={!!menuPlaylist}
         onClose={closeMenu}

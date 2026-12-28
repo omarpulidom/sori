@@ -22,6 +22,12 @@ export function normalizeHomeSectionOrder(value: unknown): HomeSection[] {
   return Array.from(order)
 }
 
+export function homeArtworkRailHeight(artworkSize: number, fontScale: number) {
+  const titleHeight = Math.ceil(16 * fontScale)
+  const subtitleHeight = Math.ceil(14 * fontScale)
+  return artworkSize + 4 + titleHeight + 2 + subtitleHeight + 4
+}
+
 export function moveHomeSection(order: HomeSection[], from: number, to: number) {
   if (from === to || !order[from] || !order[to]) return order
   const next = order.slice()

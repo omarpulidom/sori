@@ -6,7 +6,6 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewInstance,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native'
@@ -30,6 +29,7 @@ import {
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
 import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { Pressable } from '@/components/Elements/Pressable'
+import { LibraryEmptyState } from '@/components/Elements/TabDock/LibraryEmptyState'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { getInitialVinylIndex } from '@/lib/musicData'
 
@@ -153,14 +153,14 @@ const VinylItem = memo(function VinylItem({
       className='justify-center'
       style={{
         width: itemWidth,
-        height: coverSize + 34,
+        height: coverSize + 28,
       }}
     >
       <Animated.View
         style={[
           {
             position: 'absolute',
-            top: 18,
+            top: 12,
             left: (itemWidth - coverSize) / 2,
             width: coverSize,
             height: coverSize,
@@ -257,9 +257,86 @@ const VinylItem = memo(function VinylItem({
 
 export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
   const t = useTranslation()
-  const { width } = useWindowDimensions()
-  const carouselWidth = width
+  const { width: carouselWidth } = useWindowDimensions()
   const coverSize = Math.round(Math.min(carouselWidth * 0.36, 194))
+  const hasAlbums = albums.length > 0
+  const shelfTop = coverSize - 17
+  const shelfSurfaceHeight = 34
+
+  return (
+    <View
+      className='self-center'
+      style={{
+        width: carouselWidth,
+      }}
+    >
+      <HomeSectionHeading
+        title={t('Agregados recientemente')}
+        onPress={
+          hasAlbums
+            ? () =>
+                router.navigate({
+                  pathname: '/(tabs)/library',
+                  params: {
+                    section: 'albums',
+                  },
+                })
+            : undefined
+        }
+      />
+      <View
+        style={{
+          height: coverSize + 40,
+        }}
+      >
+        <View
+          pointerEvents='none'
+          className='absolute inset-x-0 h-[53px]'
+          style={{
+            top: shelfTop,
+          }}
+        >
+          <View
+            className='absolute inset-x-0 bottom-[19px] bg-shelf border-t-hairline border-shelfEdge'
+            style={{
+              height: shelfSurfaceHeight,
+              backgroundImage: `linear-gradient(to bottom, ${Colors.shelfBack}, ${Colors.shelf})`,
+            }}
+          />
+          <View
+            className='absolute inset-x-0 bottom-0 h-[19px] bg-shelfFront border-y border-shelfEdge border-t-shelf'
+            style={{
+              backgroundImage: `linear-gradient(to bottom, ${Colors.elevated}, ${Colors.shelfFront})`,
+              boxShadow: `0px 10px 16px ${Colors.shadow}`,
+            }}
+          />
+        </View>
+        {hasAlbums ? (
+          <VinylCarousel albums={albums} carouselWidth={carouselWidth} coverSize={coverSize} />
+        ) : (
+          <View
+            className='justify-center'
+            style={{
+              minHeight: shelfTop + shelfSurfaceHeight,
+            }}
+          >
+            <LibraryEmptyState icon='disc-outline' message={t('Sin álbumes')} compact />
+          </View>
+        )}
+      </View>
+    </View>
+  )
+}
+
+function VinylCarousel({
+  albums,
+  carouselWidth,
+  coverSize,
+}: {
+  albums: readonly VinylAlbum[]
+  carouselWidth: number
+  coverSize: number
+}) {
   const itemWidth = Math.round(Math.min(carouselWidth * 0.59, coverSize * 1.65))
   const horizontalInset = (carouselWidth - itemWidth) / 2
   const initialIndex = getInitialVinylIndex(albums.length)
@@ -334,90 +411,43 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
     selectIndex,
   ])
 
-  if (!albums.length) return null
-
   return (
-    <View
-      className='self-center'
-      style={{
-        width: carouselWidth,
+    <Animated.ScrollView
+      ref={attachScrollView}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      decelerationRate='fast'
+      snapToInterval={itemWidth}
+      snapToAlignment='start'
+      disableIntervalMomentum
+      bounces={false}
+      overScrollMode='never'
+      scrollEventThrottle={16}
+      contentContainerStyle={{
+        paddingHorizontal: horizontalInset,
       }}
+      contentOffset={{
+        x: initialIndex * itemWidth,
+        y: 0,
+      }}
+      onContentSizeChange={syncInitialOffset}
+      onLayout={refresh}
+      onScroll={scrollHandler}
+      onScrollEndDrag={settleScroll}
+      onMomentumScrollEnd={settleScroll}
     >
-      <HomeSectionHeading
-        title={t('Agregados recientemente')}
-        onPress={() =>
-          router.navigate({
-            pathname: '/(tabs)/library',
-            params: {
-              section: 'albums',
-            },
-          })
-        }
-      />
-      <View
-        style={{
-          height: coverSize + 57,
-        }}
-      >
-        <View
-          pointerEvents='none'
-          className='absolute inset-x-0 h-[53px]'
-          style={{
-            top: coverSize - 11,
-          }}
-        >
-          <View
-            className='absolute inset-x-0 bottom-[19px] h-[34px] bg-shelf border-t-hairline border-shelfEdge'
-            style={{
-              backgroundImage: `linear-gradient(to bottom, ${Colors.shelfBack}, ${Colors.shelf})`,
-            }}
-          />
-          <View
-            className='absolute inset-x-0 bottom-0 h-[19px] bg-shelfFront border-y border-shelfEdge border-t-shelf'
-            style={{
-              backgroundImage: `linear-gradient(to bottom, ${Colors.elevated}, ${Colors.shelfFront})`,
-              boxShadow: `0px 10px 16px ${Colors.shadow}`,
-            }}
-          />
-        </View>
-        <Animated.ScrollView
-          ref={attachScrollView}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          decelerationRate='fast'
-          snapToInterval={itemWidth}
-          snapToAlignment='start'
-          disableIntervalMomentum
-          bounces={false}
-          overScrollMode='never'
-          scrollEventThrottle={16}
-          contentContainerStyle={{
-            paddingHorizontal: horizontalInset,
-          }}
-          contentOffset={{
-            x: initialIndex * itemWidth,
-            y: 0,
-          }}
-          onContentSizeChange={syncInitialOffset}
-          onLayout={refresh}
-          onScroll={scrollHandler}
-          onScrollEndDrag={settleScroll}
-          onMomentumScrollEnd={settleScroll}
-        >
-          {albums.map((album, index) => (
-            <VinylItem
-              key={album.id}
-              album={album}
-              index={index}
-              itemWidth={itemWidth}
-              coverSize={coverSize}
-              scrollX={scrollX}
-              selected={index === activeIndex}
-              onPress={selectIndex}
-            />
-          ))}
-        </Animated.ScrollView>
-      </View>
-    </View>
+      {albums.map((album, index) => (
+        <VinylItem
+          key={album.id}
+          album={album}
+          index={index}
+          itemWidth={itemWidth}
+          coverSize={coverSize}
+          scrollX={scrollX}
+          selected={index === activeIndex}
+          onPress={selectIndex}
+        />
+      ))}
+    </Animated.ScrollView>
   )
 }

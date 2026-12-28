@@ -56,7 +56,7 @@ function HomeContent() {
   )
   const sectionOrder = useViewPreferences((state) => state.homeSectionOrder)
   const sections = {
-    'recently-added': albums.length > 0 && <RecentVinyls key='recently-added' albums={albums} />,
+    'recently-added': <RecentVinyls key='recently-added' albums={albums} />,
     'recently-played': <RecentlyPlayed key='recently-played' />,
     'last-releases': <LastRelease key='last-releases' />,
     playlists: <RecentPlaylists key='playlists' />,
@@ -65,6 +65,7 @@ function HomeContent() {
   return (
     <>
       <TabScrollView
+        contentContainerClassName='gap-[24px]'
         fadeEdges='backdrop'
         topInset={headerHeight}
         topFadeHeight={headerHeight + BACKDROP_EXTENSION}
