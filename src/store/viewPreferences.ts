@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { type DockTab, defaultDockTabOrder, normalizeDockTabOrder } from '@/lib/dockTabs'
 import {
   defaultHomeSectionOrder,
   type HomeSection,
@@ -23,9 +24,11 @@ export type LanguagePreference = 'system' | 'es' | 'en'
 
 type ViewPreferences = {
   homeSectionOrder: HomeSection[]
+  dockTabOrder: DockTab[]
   playerLayout: PlayerLayout
   language: LanguagePreference
   setHomeSectionOrder: (order: HomeSection[]) => void
+  setDockTabOrder: (order: DockTab[]) => void
   setPlayerLayout: (layout: PlayerLayout) => void
   setLanguage: (language: LanguagePreference) => void
   collectionLayout: CollectionLayout
@@ -49,11 +52,16 @@ export const useViewPreferences = create<ViewPreferences>()(
   persist(
     (set) => ({
       homeSectionOrder: defaultHomeSectionOrder,
+      dockTabOrder: defaultDockTabOrder,
       playerLayout: 'current',
       language: 'system',
       setHomeSectionOrder: (order) =>
         set({
           homeSectionOrder: normalizeHomeSectionOrder(order),
+        }),
+      setDockTabOrder: (order) =>
+        set({
+          dockTabOrder: normalizeDockTabOrder(order),
         }),
       setPlayerLayout: (playerLayout) =>
         set({
@@ -138,6 +146,7 @@ export const useViewPreferences = create<ViewPreferences>()(
           ...current,
           ...saved,
           homeSectionOrder: normalizeHomeSectionOrder(saved?.homeSectionOrder),
+          dockTabOrder: normalizeDockTabOrder(saved?.dockTabOrder),
           playerLayout: saved?.playerLayout === 'focused-artwork' ? 'focused-artwork' : 'current',
           language:
             saved?.language === 'system' || saved?.language === 'en' || saved?.language === 'es'
@@ -153,6 +162,7 @@ export const useViewPreferences = create<ViewPreferences>()(
       },
       partialize: (state) => ({
         homeSectionOrder: state.homeSectionOrder,
+        dockTabOrder: state.dockTabOrder,
         playerLayout: state.playerLayout,
         language: state.language,
         collectionLayout: state.collectionLayout,

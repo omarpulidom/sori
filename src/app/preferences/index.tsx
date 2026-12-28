@@ -27,6 +27,12 @@ export default function PreferencesScreen() {
           divider
         />
         <PreferenceRow
+          label={t('Pantalla de inicio')}
+          icon='home-outline'
+          onPress={() => router.push('/preferences/home-screen')}
+          divider
+        />
+        <PreferenceRow
           label={t('Idioma')}
           value={
             preference === 'system'

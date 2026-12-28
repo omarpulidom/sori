@@ -26,8 +26,10 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 import { Pressable } from '@/components/Elements/Pressable'
 import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
+import { type DockTab, dockTabs } from '@/lib/dockTabs'
 import { useTranslation } from '@/lib/i18n'
 import { usePlayerStore } from '@/store/player'
+import { useViewPreferences } from '@/store/viewPreferences'
 import {
   DOCK_GAP,
   DOCK_HEIGHT,
@@ -38,34 +40,11 @@ import {
 } from './DockContext'
 import { MiniPlayer } from './MiniPlayer'
 
-const TABS = [
-  {
-    name: 'index',
-    href: '/',
-    label: 'Inicio',
-    icon: 'home-outline',
-  },
-  {
-    name: 'library',
-    href: '/(tabs)/library',
-    label: 'Biblioteca',
-    icon: 'albums-outline',
-  },
-  {
-    name: 'search',
-    href: '/(tabs)/search',
-    label: 'Buscar',
-    icon: 'search-outline',
-  },
-] as const
-
-type TabName = (typeof TABS)[number]['name']
-
 const CIRCLE_SIZE = 58
 
 type DockRegistration = {
   activeName?: string
-  onSelectTab: (name: TabName) => boolean | undefined
+  onSelectTab: (name: DockTab) => boolean | undefined
   motion: ReturnType<typeof useTabDock>
 }
 
@@ -158,7 +137,7 @@ export function FloatingTabBar({
 }: BottomTabBarProps & {
   routeKey: string
 }) {
-  function selectTab(name: TabName) {
+  function selectTab(name: DockTab) {
     const route = state.routes.find((route) => route.name === name)
     if (!route?.key) return
     const event = emitter.emit({
@@ -187,9 +166,8 @@ export function CollectionDock({ onNavigate }: { onNavigate?: (href: Href) => vo
       : undefined
   const activeName = tabs?.routes[tabs.index ?? 0]?.name
 
-  function selectTab(name: TabName) {
-    const tab = TABS.find((item) => item.name === name)
-    if (!tab) return false
+  function selectTab(name: DockTab) {
+    const tab = dockTabs[name]
     if (onNavigate) onNavigate(tab.href)
     else router.dismissTo(tab.href)
     return true
@@ -217,11 +195,12 @@ function FloatingDock({
   const { compact, progress } = motion
   const hasPlayer = usePlayerStore((state) => !!state.queue[state.trackIndex])
   const [isCompact, setIsCompact] = useState(false)
-  const activeTab = TABS.find((tab) => tab.name === activeName) ?? TABS[0]
-  const compactTab = activeTab.name === 'search' ? TABS[0] : activeTab
-  const searchSelected = activeTab.name === 'search'
-  const activeIndex = TABS.indexOf(activeTab)
-  const tabWidth = useSharedValue((dockWidth - 11) / TABS.length)
+  const tabOrder = useViewPreferences((state) => state.dockTabOrder)
+  const activeTab = tabOrder.find((tab) => tab === activeName) ?? 'index'
+  const searchSelected = activeTab === 'search'
+  const compactTab = dockTabs[searchSelected ? 'index' : activeTab]
+  const activeIndex = tabOrder.indexOf(activeTab)
+  const tabWidth = useSharedValue((dockWidth - 11) / tabOrder.length)
   const selectedPosition = useDerivedValue(() =>
     withTiming(activeIndex, {
       duration: 220,
@@ -343,7 +322,7 @@ function FloatingDock({
     ],
   }))
 
-  function selectTab(name: TabName) {
+  function selectTab(name: DockTab) {
     if (onSelectTab(name)) compact.value = 0
   }
 
@@ -376,7 +355,7 @@ function FloatingDock({
           <View
             className='flex-1 flex-row relative'
             onLayout={(event) => {
-              tabWidth.value = event.nativeEvent.layout.width / TABS.length
+              tabWidth.value = event.nativeEvent.layout.width / tabOrder.length
             }}
           >
             <Animated.View
@@ -387,16 +366,17 @@ function FloatingDock({
                 selectionStyle,
               ]}
             />
-            {TABS.map((tab) => {
-              const selected = activeTab.name === tab.name
+            {tabOrder.map((name) => {
+              const tab = dockTabs[name]
+              const selected = activeTab === name
               return (
                 <Pressable
-                  key={tab.name}
+                  key={name}
                   accessibilityRole='tab'
                   accessibilityState={{
                     selected,
                   }}
-                  onPress={() => selectTab(tab.name)}
+                  onPress={() => selectTab(name)}
                   className='flex-1 rounded-full items-center justify-center gap-[3px]'
                 >
                   <Ionicons name={tab.icon} size={23} color={selected ? '#fff' : Colors.muted} />

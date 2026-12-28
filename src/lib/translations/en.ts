@@ -209,6 +209,8 @@ export const english = {
   'Las grabaciones, composiciones, portadas, letras y marcas pertenecen a sus respectivos titulares.':
     'Recordings, compositions, artwork, lyrics and trademarks belong to their respective owners.',
   Apariencia: 'Appearance',
+  'Pantalla de inicio': 'Home screen',
+  'Orden de las pestañas del dock': 'Dock tab order',
   'Reproductor grande': 'Full player',
   Actual: 'Current',
   'Portada enfocada': 'Artwork focus',
