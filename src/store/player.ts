@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { diagnostic, diagnosticsAvailable } from '@/lib/diagnostics'
+import { startupOnce } from '@/lib/diagnostics/startup'
 import { zustandMMKVStorage } from '@/lib/mmkv'
 import {
   catalogTrack,
@@ -247,6 +248,7 @@ export const usePlayerStore = create<PlayerState>()(
       ) {
         if (!tracks[index]) return
         const startedAt = performance.now()
+        startupOnce('selection_begin')
         if (tracks !== get().queue) rememberTracks(tracks)
         if (firstSelection && diagnosticsAvailable) {
           firstSelection = false
@@ -264,6 +266,9 @@ export const usePlayerStore = create<PlayerState>()(
               state.seekRevision !== seekRevision
             if (!cancelled && (!state.isPlaying || state.positionMs <= 0)) return
             unsubscribe()
+            startupOnce('selection_finished', {
+              cancelled,
+            })
             diagnostic('playback', 'first_selection_finished', {
               playbackId,
               outcome: cancelled ? 'interrupted' : 'advanced',

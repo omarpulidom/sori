@@ -1,4 +1,5 @@
 import type { StateStorage } from 'zustand/middleware'
+import { watchStartupIO } from '@/lib/diagnostics/startup'
 import { reactQueryStorage, storageMMKV } from './stores'
 import type { JSONStorage } from './type'
 
@@ -27,3 +28,9 @@ export const zustandMMKVStorage: StateStorage = {
     storageMMKV.remove(name)
   },
 }
+
+watchStartupIO(zustandMMKVStorage, 'mmkv', [
+  'getItem',
+  'setItem',
+  'removeItem',
+])

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router } from 'expo-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
@@ -14,6 +14,7 @@ import { RecentPlaylists } from '@/components/Elements/RecentPlaylists/RecentPla
 import { RecentVinyls } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { TabScrollView } from '@/components/Elements/TabDock/DockContext'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { startupOnce } from '@/lib/diagnostics/startup'
 import { useTranslation } from '@/lib/i18n'
 import { recentLibraryAlbums } from '@/lib/musicData'
 import { useTrackDownloads } from '@/store/trackDownloads'
@@ -23,6 +24,7 @@ import { useViewPreferences } from '@/store/viewPreferences'
 const BACKDROP_EXTENSION = 40
 
 export default function HomeScreen() {
+  useEffect(() => startupOnce('home_mounted'), [])
   return (
     <SafeAreaView
       edges={[

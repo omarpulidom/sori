@@ -9,6 +9,7 @@ import {
   diagnosticError,
   sanitizeDiagnosticFields,
 } from './events'
+import { connectStartup, startupOnce } from './startup'
 import type { JournalReport } from './uploadRecords'
 
 type Summary = {
@@ -20,6 +21,7 @@ type Summary = {
 }
 
 type NativeDiagnostics = {
+  startupPulse?: () => number
   diagnosticsBuildVersion?: () => string | null
   configureDiagnostics: (directory: string, sessionId: string, enabled: boolean) => Promise<void>
   recordDiagnostics: (component: string, event: string, level: string, json: string) => void
@@ -108,6 +110,8 @@ export function diagnostic(
     })
 }
 
+if (diagnosticsAvailable) connectStartup(diagnostic, native?.startupPulse?.bind(native))
+
 export function diagnosticFailure(
   component: string,
   event: string,
@@ -150,15 +154,18 @@ function removeOldDiagnostics(root: Directory, active: Directory, legacyFile: Re
 export function initializeDiagnostics() {
   if (!native || !diagnosticsAvailable) return Promise.resolve()
   if (configuration) return configuration
+  startupOnce('journal_begin')
   configuration = native
     .configureDiagnostics(directory.uri, sessionId, true)
     .then(() => {
+      startupOnce('journal_configured')
       removeOldDiagnostics(journalRoot, directory, /^journal-.*\.jsonl$/)
       removeOldDiagnostics(
         exportRoot,
         exportDirectory,
         /^(sori-diagnostics-.*\.json|sori-sync-snapshot\.tmp)$/,
       )
+      startupOnce('journal_pruned')
       initialized = true
       for (const entry of pending.splice(0))
         write(entry.component, entry.event, entry.level, entry.json)

@@ -15,6 +15,7 @@ import { initializeArtworkCache, refreshLibraryArtwork } from '@/lib/artworkCach
 import { diagnostic, initializeDiagnostics } from '@/lib/diagnostics'
 import { diagnosticCrash } from '@/lib/diagnostics/events'
 import { sampleJsDelay } from '@/lib/diagnostics/jsDelay'
+import { recordRuntimeTiming, startupMark, startupOnce } from '@/lib/diagnostics/startup'
 import { startDiagnosticsSync } from '@/lib/diagnostics/sync'
 import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
@@ -26,6 +27,7 @@ import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary } from '@/store/trackLibrary'
 
 const splashStartedAt = performance.now()
+startupMark('layout_evaluated', {}, splashStartedAt)
 const splashExtraWaitMs = 2500
 const prepareSessionAtLaunch = !__DEV__ || process.env.EXPO_PUBLIC_SORI_PROFILE_STARTUP !== '0'
 void SplashScreen.preventAutoHideAsync()
@@ -75,6 +77,19 @@ export default function RootLayout() {
   const [splashWaitExpired, setSplashWaitExpired] = useState(false)
   const splashWaitStartedAt = useRef<number | undefined>(undefined)
   const startupFrameLogged = useRef(false)
+  useEffect(() => {
+    startupOnce('layout_mounted')
+    recordRuntimeTiming()
+  }, [])
+  useEffect(() => {
+    if (loaded || error)
+      startupOnce('fonts_ready', {
+        failed: !!error,
+      })
+  }, [
+    loaded,
+    error,
+  ])
   useEffect(startDiagnosticsSync, [])
   useEffect(startAppIconSync, [])
   useEffect(() => {
@@ -151,10 +166,13 @@ export default function RootLayout() {
   const [cacheReady, setCacheReady] = useState(false)
   useEffect(() => {
     let mounted = true
+    startupOnce('artwork_begin')
     void initializeArtworkCache()
       .then(() => {
         if (!mounted) return
+        startupOnce('artwork_ready')
         preloadInitialHomeAlbumArtwork()
+        startupOnce('artwork_preload_scheduled')
         setCacheReady(true)
       })
       .catch((error) => {
@@ -191,7 +209,9 @@ export default function RootLayout() {
   const warmupPending = catalogLoad === 'pending' || webViewLoad === 'pending'
   useEffect(() => {
     if (!appReady || startupFrameLogged.current) return
+    startupOnce('app_ready')
     const frame = requestAnimationFrame(() => {
+      startupOnce('js_frame')
       startupFrameLogged.current = true
       diagnostic('app', 'startup_ui_frame', {
         elapsedMs: performance.now() - splashStartedAt,
@@ -215,11 +235,13 @@ export default function RootLayout() {
       return
     const now = performance.now()
     splashHiddenAt.current = now
+    startupOnce('hide_requested')
     void SplashScreen.hideAsync()
+    requestAnimationFrame(() => startupOnce('js_frame_after_hide'))
     const startupJsDelayMs = stopStartupSampling.current?.()
     stopStartupSampling.current = undefined
     diagnostic('app', 'splash_hidden', {
-      startupProfile: 2,
+      startupProfile: 3,
       startupJsDelayMs,
       elapsedMs: now - splashStartedAt,
       extraWaitMs:

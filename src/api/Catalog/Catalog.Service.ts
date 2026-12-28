@@ -18,6 +18,7 @@ import {
 } from '@/lib/audio/sourceResolution'
 import { diagnostic, diagnosticFailure, diagnosticsAvailable } from '@/lib/diagnostics'
 import { sampleJsDelay } from '@/lib/diagnostics/jsDelay'
+import { startupMark } from '@/lib/diagnostics/startup'
 import {
   artistCreditNames,
   artistNameKey,
@@ -211,11 +212,30 @@ async function catalogFetch(
     abort()
   }, 15000)
   const started = Date.now()
+  const startupRequest = [
+    'session_bootstrap',
+    'config',
+    'player_discovery',
+    'player_script',
+  ].includes(operation)
+  if (startupRequest)
+    startupMark('request_begin', {
+      operation,
+      catalogSessionId,
+      catalogRequestId,
+    })
   try {
     const response = await fetch(input, {
       ...init,
       signal: controller.signal,
     })
+    if (startupRequest)
+      startupMark('response_received', {
+        operation,
+        catalogSessionId,
+        catalogRequestId,
+        status: response.status,
+      })
     if (operation === 'config') recordConfigStatus(response.status)
     diagnostic(
       'catalog',
@@ -416,6 +436,10 @@ async function createSession(retrievePlayer: boolean) {
     throw error
   })
   const finishedAt = performance.now()
+  if (retrievePlayer)
+    startupMark('session_prepared', {
+      catalogSessionId,
+    })
   const jsDelayMs = stopJsSampling?.()
   catalogSessionIds.set(created, catalogSessionId)
   diagnostic('catalog', 'session_ready', {

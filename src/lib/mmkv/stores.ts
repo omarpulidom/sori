@@ -1,5 +1,7 @@
 import { createMMKV } from 'react-native-mmkv'
+import { startupMark } from '@/lib/diagnostics/startup'
 
+startupMark('mmkv_begin')
 const MAIN_STORE_ID = 'main-store-id'
 const ENCRYPTION_KEY = 'encryption-key'
 
@@ -16,6 +18,8 @@ const reactQueryStorage = createMMKV({
   id: REACT_QUERY_STORAGE_ID,
   encryptionKey: REACT_QUERY_ENCRYPTION_KEY,
 })
+
+startupMark('mmkv_ready')
 
 function WARNING_CLEAR_ALL_MMKVS_INSTANCES() {
   console.log('Clearing all MMKV instances...')

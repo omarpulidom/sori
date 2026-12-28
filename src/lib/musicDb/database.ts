@@ -1,5 +1,6 @@
 import { openDatabaseSync } from 'expo-sqlite'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { startupMark, watchStartupIO } from '@/lib/diagnostics/startup'
 import { MusicRepository } from './repository'
 import { MUSIC_DATABASE_VERSION, type MusicDatabase } from './schema'
 
@@ -11,6 +12,7 @@ export function getMusicRepository() {
   const started = Date.now()
   let database: ReturnType<typeof openDatabaseSync> | undefined
   try {
+    startupMark('sqlite_begin')
     database = openDatabaseSync(DATABASE_NAME)
     const db = database
     const observed: MusicDatabase = {
@@ -33,8 +35,15 @@ export function getMusicRepository() {
         }
       },
     }
+    watchStartupIO(observed, 'sqlite', [
+      'execSync',
+      'runSync',
+      'getAllSync',
+      'getFirstSync',
+    ])
     const instance = new MusicRepository(observed)
     repository = instance
+    startupMark('sqlite_ready')
     diagnostic('database', 'opened', {
       schemaVersion: MUSIC_DATABASE_VERSION,
       elapsedMs: Date.now() - started,

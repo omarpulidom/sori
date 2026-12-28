@@ -4,6 +4,7 @@ import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { musicalTitle } from '@/api/Catalog/Catalog.Versions'
 import { getCachedArtwork } from '@/lib/artworkCache'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { startupOnce } from '@/lib/diagnostics/startup'
 import { translateNow } from '@/lib/i18n'
 import { type PlayerTrack, type RecentMusicEntry, readTrackItem } from '@/lib/musicData'
 import { albumFromSong } from '@/lib/recentMusic'
@@ -225,11 +226,15 @@ export function pauseNativeProjectionForDiagnostics(durationMs: number) {
 
 export function startNativePlayback(options: Options) {
   if (Platform.OS !== 'ios' || typeof ExpoAudio.createAudioPlaylist !== 'function') return
+  startupOnce('playlist_create_begin')
   const engineStart = performance.now()
   const playlist = ExpoAudio.createAudioPlaylist({
     updateInterval: 250,
   })
   const createMs = performance.now() - engineStart
+  startupOnce('playlist_created', {
+    createMs,
+  })
   const native = playlist as unknown as NativeQueue
   if (typeof native.soriEnable !== 'function') {
     playlist.destroy()
@@ -237,7 +242,9 @@ export function startNativePlayback(options: Options) {
   }
 
   try {
+    startupOnce('registry_begin')
     initializePlaybackCache()
+    startupOnce('registry_ready')
   } catch (error) {
     diagnosticFailure('cache', 'initialization_failed', error)
   }
