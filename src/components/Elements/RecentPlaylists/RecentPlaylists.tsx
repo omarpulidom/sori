@@ -5,6 +5,7 @@ import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionArtwork } from '@/components/Elements/CollectionTransition/CollectionTransition'
+import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { AddToPlaylistOptions } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
 import { MenuAction, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { PlaylistOptions } from '@/components/Elements/OptionsMenu/PlaylistOptions'
@@ -74,12 +75,17 @@ export function RecentPlaylists() {
 
   const rail = (
     <View className='mt-[24px] gap-[14px]'>
-      <Text
-        accessibilityRole='header'
-        className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
-      >
-        {t('Playlists').toLowerCase()}
-      </Text>
+      <HomeSectionHeading
+        title={t('Playlists')}
+        onPress={() =>
+          router.navigate({
+            pathname: '/(tabs)/library',
+            params: {
+              section: 'playlists',
+            },
+          })
+        }
+      />
       <ScrollView
         horizontal
         nestedScrollEnabled

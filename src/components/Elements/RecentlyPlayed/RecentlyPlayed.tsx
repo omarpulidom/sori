@@ -4,6 +4,7 @@ import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { diagnostic } from '@/lib/diagnostics'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { catalogAlbum, readAlbumItem, readArtistItem } from '@/lib/musicData'
@@ -18,17 +19,30 @@ export function RecentlyPlayed() {
   const { width } = useWindowDimensions()
   const cardWidth = Math.round(Math.min(122, Math.max(90, width * 0.275)))
   const recent = usePlayerStore((state) => state.recentlyPlayed)
+  const cards = recent.flatMap((entry) => {
+    const artist = entry.kind === 'artist'
+    const item = artist ? readArtistItem(entry.id) : readAlbumItem(entry.id)
+    if (!item) return []
+    const album = catalogAlbum(item)
+    if (!album.artwork || !album.title) return []
+    return [
+      {
+        entry,
+        album,
+        radius: artist ? cardWidth / 2 : 8,
+      },
+    ]
+  })
 
-  if (!recent.length) return null
+  const first = cards[0]
+  if (!first) return null
 
   return (
     <View className='mt-[24px] gap-[12px]'>
-      <Text
-        accessibilityRole='header'
-        className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
-      >
-        {t('Reproducidos recientemente').toLowerCase()}
-      </Text>
+      <HomeSectionHeading
+        title={t('Reproducidos recientemente')}
+        onPress={() => openCollection(first.entry, first.album.artwork, first.radius)}
+      />
       <ScrollView
         ref={railRef}
         horizontal
@@ -45,14 +59,9 @@ export function RecentlyPlayed() {
           alignItems: 'flex-start',
         }}
       >
-        {recent.map((entry) => {
-          const artist = entry.kind === 'artist'
-          const item = artist ? readArtistItem(entry.id) : readAlbumItem(entry.id)
-          if (!item) return null
-          const album = catalogAlbum(item)
+        {cards.map(({ entry, album, radius }) => {
           const { artwork, title } = album
           const subtitle = catalogCredit(t, album)
-          if (!artwork || !title) return null
 
           return (
             <Pressable
@@ -73,7 +82,7 @@ export function RecentlyPlayed() {
                       inputDelayMs >= 0 && inputDelayMs < 30_000 ? inputDelayMs : undefined,
                   })
                 }
-                openCollection(entry, artwork, artist ? cardWidth / 2 : 8)
+                openCollection(entry, artwork, radius)
               }}
             >
               <Artwork
@@ -85,7 +94,7 @@ export function RecentlyPlayed() {
                 style={{
                   width: cardWidth,
                   height: cardWidth,
-                  borderRadius: artist ? cardWidth / 2 : 8,
+                  borderRadius: radius,
                   opacity: isArtworkHidden(entry) ? 0 : 1,
                 }}
               />

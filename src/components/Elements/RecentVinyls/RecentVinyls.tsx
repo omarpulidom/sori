@@ -1,3 +1,4 @@
+import { router } from 'expo-router'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Image,
@@ -27,6 +28,7 @@ import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { Pressable } from '@/components/Elements/Pressable'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { getInitialVinylIndex } from '@/lib/musicData'
@@ -341,12 +343,17 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
         width: carouselWidth,
       }}
     >
-      <Text
-        accessibilityRole='header'
-        className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
-      >
-        {t('Agregados recientemente').toLowerCase()}
-      </Text>
+      <HomeSectionHeading
+        title={t('Agregados recientemente')}
+        onPress={() =>
+          router.navigate({
+            pathname: '/(tabs)/library',
+            params: {
+              section: 'albums',
+            },
+          })
+        }
+      />
       <View
         style={{
           height: coverSize + 57,

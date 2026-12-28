@@ -156,12 +156,17 @@ export default function LibraryScreen() {
   const [favoriteOnly, setFavoriteOnly] = useState(false)
   useFocusEffect(
     useCallback(() => {
-      if (requestedSection !== 'downloads') return
+      if (
+        requestedSection !== 'downloads' &&
+        requestedSection !== 'albums' &&
+        requestedSection !== 'playlists'
+      )
+        return
       setSearching(false)
       setQuery('')
       setFavoriteOnly(false)
       setMenu(null)
-      setSection('downloads')
+      setSection(requestedSection)
       router.setParams({
         section: '',
       })

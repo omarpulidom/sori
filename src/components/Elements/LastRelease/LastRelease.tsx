@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useIsFocused } from 'expo-router'
+import { router, useIsFocused } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -16,6 +16,7 @@ import {
   useHomeAlbumArtwork,
   useHomeAlbumVisibility,
 } from '@/components/Elements/HomeAlbumPreload/HomeAlbumPreload'
+import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { useAppAccent } from '@/components/glossyStyles'
 import { retainReleaseArtistArtwork } from '@/lib/artworkCache'
 import { useTranslation } from '@/lib/i18n'
@@ -162,6 +163,15 @@ function useReleaseAudience() {
   ])
 }
 
+function releaseAlbumCollection(album: CatalogItem) {
+  return {
+    kind: 'album' as const,
+    id: album.id,
+    cacheDetail: '1' as const,
+    catalogItem: JSON.stringify(album),
+  }
+}
+
 function ReleaseCard({
   item,
   cardWidth,
@@ -245,12 +255,7 @@ function ReleaseCard({
         }),
       }
     : undefined
-  const albumCollection = {
-    kind: 'album' as const,
-    id: album.id,
-    cacheDetail: '1' as const,
-    catalogItem: JSON.stringify(album),
-  }
+  const albumCollection = releaseAlbumCollection(album)
   const tracks = useMemo(
     () =>
       albumDetail?.items.filter((entry) => entry.kind === 'song').map(catalogTrack) ??
@@ -417,14 +422,22 @@ export function LastRelease() {
 
   if (!hasAudience) return null
 
+  const firstRelease = releases.data?.[0]
+
   return (
     <View className='mt-[24px] gap-[12px]'>
-      <Text
-        accessibilityRole='header'
-        className='font-inter-extrabold text-3xl tracking-[-0.8px] text-primary mx-[16px]'
-      >
-        {t('Últimos lanzamientos').toLowerCase()}
-      </Text>
+      <HomeSectionHeading
+        title={t('Últimos lanzamientos')}
+        onPress={
+          firstRelease
+            ? () =>
+                router.push({
+                  pathname: '/collection',
+                  params: releaseAlbumCollection(firstRelease),
+                })
+            : undefined
+        }
+      />
       {releases.data?.length ? (
         <ScrollView
           ref={railRef}
