@@ -1,0 +1,86 @@
+diff --git a/apple/RNCWebViewImpl.m b/apple/RNCWebViewImpl.m
+--- a/apple/RNCWebViewImpl.m
++++ b/apple/RNCWebViewImpl.m
+@@ -122,6 +122,9 @@
+ RCTAutoInsetsProtocol>
+ 
+ @property (nonatomic, copy) RNCWKWebView *webView;
++@property (nonatomic) NSTimeInterval soriCreateStart;
++@property (nonatomic) NSTimeInterval soriCreateEnd;
++@property (nonatomic) NSUInteger soriNavigation;
+ @property (nonatomic, strong) WKUserScript *postMessageScript;
+ @property (nonatomic, strong) WKUserScript *injectedObjectJsonScript;
+ @property (nonatomic, strong) WKUserScript *atStartScript;
+@@ -512,11 +515,32 @@
+   return wkWebViewConfig;
+ }
+ 
++- (void)soriStartupMark:(NSString *)phase
++{
++  if (![_source[@"uri"] isEqual:@"https://www.youtube.com/?app=desktop"]) return;
++  [[NSNotificationCenter defaultCenter] postNotificationName:@"SoriStartupWeb" object:nil
++    userInfo:@{@"phase":phase, @"created":@(_soriCreateStart), @"ready":@(_soriCreateEnd),
++               @"navigation":@(_soriNavigation)}];
++}
++
++- (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation
++{
++  _soriNavigation++;
++  [self soriStartupMark:@"web_start"];
++}
++
++- (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation
++{
++  [self soriStartupMark:@"web_commit"];
++}
++
+ - (void)didMoveToWindow
+ {
+   if (self.window != nil && _webView == nil) {
++    _soriCreateStart = NSProcessInfo.processInfo.systemUptime;
+     WKWebViewConfiguration *wkWebViewConfig = [self setUpWkWebViewConfig];
+     _webView = [[RNCWKWebView alloc] initWithFrame:self.bounds configuration: wkWebViewConfig];
++    _soriCreateEnd = NSProcessInfo.processInfo.systemUptime;
+     [self setBackgroundColor: _savedBackgroundColor];
+ #if !TARGET_OS_OSX
+     // Apply once at creation time. The prop is documented as non-reactive —
+@@ -889,6 +913,7 @@
+       return;
+     }
+     if (request.URL.host) {
++      [self soriStartupMark:@"web_request"];
+       [webView loadRequest:request];
+     }
+     else {
+@@ -1379,6 +1404,7 @@
+     if (_onShouldStartLoadWithRequest) {
+         int lockIdentifier = [[RNCWebViewDecisionManager getInstance] setDecisionHandler: ^(BOOL shouldStart){
+             dispatch_async(dispatch_get_main_queue(), ^{
++                if (isTopFrame) [self soriStartupMark:@"web_policy_end"];
+                 if (!shouldStart) {
+                     decisionHandler(WKNavigationActionPolicyCancel);
+                     return;
+@@ -1413,6 +1439,7 @@
+             @"hasTargetFrame": @(hasTargetFrame),
+             @"lockIdentifier": @(lockIdentifier)
+         }];
++        if (isTopFrame) [self soriStartupMark:@"web_policy_begin"];
+         _onShouldStartLoadWithRequest(event);
+         // decisionHandler(WKNavigationActionPolicyAllow);
+         return;
+@@ -1455,6 +1482,7 @@
+   decidePolicyForNavigationResponse:(WKNavigationResponse *)navigationResponse
+                     decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler
+ {
++  if (navigationResponse.forMainFrame) [self soriStartupMark:@"web_response"];
+   WKNavigationResponsePolicy policy = WKNavigationResponsePolicyAllow;
+   if ([navigationResponse.response isKindOfClass:[NSHTTPURLResponse class]]) {
+     NSHTTPURLResponse *response = (NSHTTPURLResponse *)navigationResponse.response;
+@@ -1582,6 +1610,7 @@
+ - (void)webView:(WKWebView *)webView
+ didFinishNavigation:(WKNavigation *)navigation
+ {
++  [self soriStartupMark:@"web_finish"];
+   if (_ignoreSilentHardwareSwitch) {
+     [self forceIgnoreSilentHardwareSwitch:true];
+   }

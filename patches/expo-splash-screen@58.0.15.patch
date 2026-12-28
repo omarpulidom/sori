@@ -1,0 +1,25 @@
+diff --git a/ios/SplashScreenManager.swift b/ios/SplashScreenManager.swift
+--- a/ios/SplashScreenManager.swift
++++ b/ios/SplashScreenManager.swift
+@@ -41,6 +41,7 @@
+       guard let self, let rootView, isLoadingViewVisible() else {
+         return
+       }
++      NotificationCenter.default.post(name: Notification.Name("SoriStartupSplashHide"), object: nil)
+       let duration = options.duration / 1000
+       if options.fade {
+         UIView.transition(with: rootView, duration: duration, options: .transitionCrossDissolve) {
+@@ -48,11 +49,13 @@
+         } completion: { _ in
+           self.loadingView?.removeFromSuperview()
+           self.loadingView = nil
++          NotificationCenter.default.post(name: Notification.Name("SoriStartupSplashRemoved"), object: nil)
+         }
+       } else {
+         loadingView?.isHidden = true
+         loadingView?.removeFromSuperview()
+         loadingView = nil
++        NotificationCenter.default.post(name: Notification.Name("SoriStartupSplashRemoved"), object: nil)
+       }
+     }
+   }

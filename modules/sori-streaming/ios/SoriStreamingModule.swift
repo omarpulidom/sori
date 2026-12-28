@@ -30,6 +30,9 @@ public final class SoriStreamingModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("SoriStreaming")
+    #if os(iOS)
+    Function("startupPulse") { SoriStartup.shared.pulse() }
+    #endif
     #if DEBUG
     Events("onResumeFileSaved")
     Function("supportsResumeFileSavedEvent") { true }
@@ -39,6 +42,7 @@ public final class SoriStreamingModule: Module {
       guard let url = URL(string: directory), url.isFileURL else { throw StreamingError.invalidPath }
       try self.diagnostics.configure(directory: url, sessionId: sessionId, enabled: enabled)
       #if os(iOS)
+      if enabled { SoriStartup.shared.attach() }
       var systemInfo = utsname()
       uname(&systemInfo)
       let model = withUnsafeBytes(of: &systemInfo.machine) { bytes in
@@ -105,6 +109,9 @@ public final class SoriStreamingModule: Module {
     AsyncFunction("clearDiagnostics") { try self.diagnostics.clear() }
 
     OnCreate {
+      #if os(iOS)
+      SoriStartup.shared.mark("streaming_module")
+      #endif
       #if DEBUG
       self.resumeFileObserver = NotificationCenter.default.addObserver(
         forName: SoriAudioRegistry.resumeFileSavedNotification, object: nil, queue: nil
