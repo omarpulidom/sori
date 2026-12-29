@@ -20,6 +20,14 @@ mock.module('expo-router', () => ({
 mock.module('../src/lib/i18n', () => ({
   useTranslation: () => (key) => key,
 }))
+const removeDownload = mock()
+mock.module('../src/store/trackDownloads', () => ({
+  useTrackDownloads: {
+    getState: () => ({
+      remove: removeDownload,
+    }),
+  },
+}))
 mock.module('../src/store/playlists', () => ({
   usePlaylistStore: (selector) =>
     selector({
@@ -75,6 +83,7 @@ test('P08 cancellation and failure stay in detail, confirmation returns once or 
     .onPress()
   expect(actions).toEqual([])
   expect(alerts.at(-1)[0]).toBe('No se pudo guardar la playlist.')
+  expect(removeDownload).not.toHaveBeenCalled()
   fail = false
   confirm()
     .find((b) => b.style === 'destructive')
@@ -84,6 +93,8 @@ test('P08 cancellation and failure stay in detail, confirmation returns once or 
     'close',
     'back',
   ])
+  expect(removeDownload).toHaveBeenCalledTimes(1)
+  expect(removeDownload).toHaveBeenCalledWith('playlist', 'local')
   history = false
   confirm()
     .find((b) => b.style === 'destructive')
