@@ -10,6 +10,7 @@ import { translateNow } from '@/lib/i18n'
 import { type PlayerTrack, type RecentMusicEntry, readTrackItem } from '@/lib/musicData'
 import { albumFromSong } from '@/lib/recentMusic'
 import {
+  flushPlayerProgress,
   getQueueOccurrenceIds,
   queueOrder,
   setNativeQueueCommandSink,
@@ -586,6 +587,11 @@ export function startNativePlayback(options: Options) {
           Object.entries(patch).some(([key, value]) => state[key as keyof State] !== value)
         )
           usePlayerStore.setState(patch)
+        if (
+          (next.reason === 'seek' && previous?.reason !== 'seek') ||
+          (next.interrupted && !previous?.interrupted)
+        )
+          flushPlayerProgress()
       }
       if (changed) {
         projectedGeneration = next.generation
@@ -732,6 +738,7 @@ export function startNativePlayback(options: Options) {
           }),
         ),
       )
+      if (command === 'seek') flushPlayerProgress()
     }).catch(() => undefined)
   }
 
@@ -1105,6 +1112,7 @@ export function startNativePlayback(options: Options) {
       }).catch(() => undefined)
   }, 1000)
   const appState = AppState.addEventListener('change', (state) => {
+    if (state !== 'active') flushPlayerProgress()
     if (state !== 'active' || stopped) return
     failedPrefetch.clear()
     if (deferredSource)

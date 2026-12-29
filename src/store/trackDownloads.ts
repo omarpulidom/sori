@@ -297,7 +297,7 @@ function* prepare(batch: Batch) {
     const additions = songs.filter((song) => !existing.has(song.id))
     for (let i = 0; i < additions.length; i += sliceSize) {
       const start = performance.now()
-      repository.prepareDownloadCatalog(additions.slice(i, i + sliceSize))
+      repository.rememberCatalogSongs(additions.slice(i, i + sliceSize))
       writeMs += performance.now() - start
       yield
     }

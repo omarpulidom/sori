@@ -476,8 +476,8 @@ export class MusicRepository {
     this.db.runSync('DELETE FROM download_batches WHERE id=?', id)
   }
 
-  prepareDownloadCatalog(items: readonly CatalogItem[]) {
-    const write = this.catalog.prepareDownloadSongs(items)
+  rememberCatalogSongs(items: readonly CatalogItem[]) {
+    const write = this.catalog.prepareSongs(items)
     if (!write) return
     let changed = false
     this.db.withTransactionSync(() => {
@@ -489,7 +489,7 @@ export class MusicRepository {
   requestDownloads(items: readonly CatalogItem[], scope?: string, preparedBatch?: number) {
     const songs = items.filter((item) => item.kind === 'song')
     if (!songs.length) return
-    const write = preparedBatch === undefined ? this.catalog.prepareDownloadSongs(songs) : undefined
+    const write = preparedBatch === undefined ? this.catalog.prepareSongs(songs) : undefined
     let changed = false
     let committed = false
     const now = Date.now()

@@ -160,7 +160,7 @@ export class CatalogRepository {
   // the latest merged snapshot even when several songs share a release.
   private batch?: Partial<Record<CatalogKind, Map<string, CatalogItem>>>
 
-  prepareDownloadSongs(songs: readonly CatalogItem[]) {
+  prepareSongs(songs: readonly CatalogItem[]) {
     if (!songs.length) return
     const previous = this.readByIds(
       'song',

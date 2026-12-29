@@ -1,4 +1,3 @@
-import type { StateStorage } from 'zustand/middleware'
 import { watchStartupIO } from '@/lib/diagnostics/startup'
 import { reactQueryStorage, storageMMKV } from './stores'
 import type { JSONStorage } from './type'
@@ -16,7 +15,7 @@ export const clientStorage: JSONStorage = {
   },
 }
 
-export const zustandMMKVStorage: StateStorage = {
+export const zustandMMKVStorage: JSONStorage = {
   setItem: (name, value) => {
     return storageMMKV.set(name, value)
   },

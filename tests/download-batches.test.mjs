@@ -294,7 +294,7 @@ test('cancel while queued never resurrects the scope and other batches still run
 test('resume a staged job after a partial catalog commit without submitting another iOS task', async () => {
   const tracks = many(250)
   repo.stageDownloadBatch(tracks, 'playlist:resume')
-  repo.prepareDownloadCatalog(tracks.slice(0, 128).map((t) => t.catalogItem))
+  repo.rememberCatalogSongs(tracks.slice(0, 128).map((t) => t.catalogItem))
   repo = new MusicRepository(adapter)
   await resumeDownloadBatches()
   await resumeDownloadBatches()

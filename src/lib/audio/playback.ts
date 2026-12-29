@@ -13,7 +13,7 @@ import { translateNow } from '@/lib/i18n'
 import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { albumFromSong } from '@/lib/recentMusic'
-import { getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
+import { flushPlayerProgress, getUpcomingQueueIndices, usePlayerStore } from '@/store/player'
 import { acquireDownloadedAudio, getDownloadedRecord } from '@/store/trackDownloads'
 import { startNativePlayback } from './nativePlayback'
 import { completedSourceReason, isExpectedPlaybackEnd } from './playbackRecovery'
@@ -1240,6 +1240,7 @@ export function startPlayback(mintToken: MintToken, resetWebPo: () => void) {
     }
   })
   const appStateSubscription = AppState.addEventListener('change', (state) => {
+    if (state !== 'active') flushPlayerProgress()
     diagnostic('playback', 'app_state_changed', {
       state,
       playbackId: active?.id,

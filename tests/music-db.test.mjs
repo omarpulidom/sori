@@ -1399,6 +1399,20 @@ test('playback retries recover at the last position and stop after a bounded num
       playing: true,
     })
     expect(usePlayerStore.getState().positionMs).toBe(32000)
+    const { zustandMMKVStorage } = await import('../src/lib/mmkv')
+    const savedPosition = () =>
+      JSON.parse(zustandMMKVStorage.getItem('sori-recently-played:progress')).positionMs
+    nativePlayer.emit({
+      currentTime: 32.25,
+      playing: true,
+    })
+    expect(savedPosition()).toBe(32000)
+    appStateListener('background')
+    expect(savedPosition()).toBe(32250)
+    nativePlayer.emit({
+      currentTime: 32,
+      playing: true,
+    })
     // A native failure noticed on foreground should recover even without an error event.
     Object.assign(nativePlayer.currentStatus, {
       playbackState: 'failed',
@@ -1844,6 +1858,20 @@ test('native playback projects autonomous transitions, preserves duplicate occur
       occurrenceId: ids[2],
       positionMs: 50000,
     })
+    const { zustandMMKVStorage } = await import('../src/lib/mmkv')
+    const persistedPosition = () =>
+      JSON.parse(zustandMMKVStorage.getItem('sori-recently-played:progress')).positionMs
+    await usePlayerStore.getState().seek(track.id, 50234, transitioned)
+    expect(persistedPosition()).toBe(50234)
+    nativeState.positionMs = 50321
+    nativeState.interrupted = true
+    nativeState.playing = false
+    publish()
+    await waitFor(() => usePlayerStore.getState().positionMs === 50321)
+    expect(persistedPosition()).toBe(50321)
+    nativeState.interrupted = false
+    nativeState.playing = true
+    publish()
     usePlayerStore.getState().removeFromQueue(4)
     await waitFor(() => !sources.has(ids[3]))
     expect(usePlayerStore.getState().queueOccurrenceIds).toEqual([
@@ -3290,4 +3318,299 @@ test('P04 release history reuses saved credits and only reads new references', a
   })
   expect(reads).toHaveBeenCalledTimes(1)
   reads.mockRestore()
+})
+
+test('P05 batches saved queues and restores exact progress on pause, seek, background and interruption', async () => {
+  const { repository, adapter } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const storage = new Map()
+  const writes = []
+  mock.module('../src/lib/mmkv', () => ({
+    zustandMMKVStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => {
+        writes.push(key)
+        storage.set(key, value)
+      },
+      removeItem: (key) => storage.delete(key),
+    },
+  }))
+  const { usePlayerStore: player, flushPlayerProgress } = await import('../src/store/player.ts?p05')
+  const { catalogTrack } = await import('../src/lib/musicData')
+  const state = player.getState
+  const batch = spyOn(adapter, 'getAllSync')
+  const single = spyOn(adapter, 'getFirstSync')
+  const write = spyOn(adapter, 'runSync')
+  for (const n of [
+    100,
+    1000,
+    5000,
+  ]) {
+    const songs = Array.from(
+      {
+        length: n,
+      },
+      (_, i) => ({
+        ...remoteTrack,
+        id: `track-${i}`,
+        album: undefined,
+        artists: undefined,
+      }),
+    )
+    repository.rememberCatalogSongs(songs)
+    const tracks = songs.map(catalogTrack)
+    for (const op of [
+      () => state().playQueue(tracks),
+      () => player.persist.rehydrate(),
+    ]) {
+      batch.mockClear()
+      single.mockClear()
+      write.mockClear()
+      await op()
+      expect(state().queue.length).toBe(n)
+      expect(single).not.toHaveBeenCalled()
+      expect(batch).toHaveBeenCalledTimes(Math.ceil(n / 500))
+      expect(write).not.toHaveBeenCalled()
+    }
+    state().togglePlaying()
+    state().reportPlayback(true, 100, 105000)
+    writes.length = 0
+    for (let i = 0; i < 100; i++) state().reportPlayback(true, 100 + i * 200, 105000)
+    expect(writes).toHaveLength(19)
+    expect(new Set(writes)).toEqual(
+      new Set([
+        'sori-recently-played:progress',
+      ]),
+    )
+    expect(storage.get(writes[0]).length).toBeLessThan(256)
+    await player.persist.rehydrate()
+    expect(state().positionMs).toBe(19100)
+    expect(state().isPlaying).toBe(false)
+    expect(state().playRequested).toBe(false)
+  }
+  const progress = () => JSON.parse(storage.get('sori-recently-played:progress')).positionMs
+  state().togglePlaying()
+  state().reportPlayback(true, 19200, 105000)
+  state().reportPlayback(true, 19333, 105000)
+  flushPlayerProgress()
+  expect(progress()).toBe(19333)
+  state().seek(state().queue[0].id, 19444)
+  expect(progress()).toBe(19444)
+  state().reportPlayback(true, 19555, 105000)
+  state().togglePlaying()
+  expect(progress()).toBe(19555)
+  state().reportPlayback(false, 19666, 105000)
+  expect(progress()).toBe(19666)
+  await player.persist.rehydrate()
+  expect(state().positionMs).toBe(19666)
+  const changed = catalogTrack({
+    ...remoteTrack,
+    title: 'Updated',
+  })
+  state().playQueue(
+    [
+      state().queue[0],
+      changed,
+      changed,
+    ],
+    2,
+  )
+  expect(repository.getCatalogItem('song', remoteTrack.id).title).toBe('Updated')
+  const ids = state().queueOccurrenceIds
+  expect(new Set(ids).size).toBe(3)
+  state().cycleRepeat()
+  state().cycleRepeat()
+  state().finishTrack()
+  await player.persist.rehydrate()
+  expect(state().repeatMode).toBe('one')
+  expect(state().trackIndex).toBe(2)
+  state().cycleRepeat()
+  state().cycleRepeat()
+  state().finishTrack()
+  state().moveUpcomingTrack(0, 1)
+  await player.persist.rehydrate()
+  expect(state().repeatMode).toBe('all')
+  expect(state().trackIndex).toBe(0)
+  expect(state().queueOccurrenceIds).toEqual([
+    ids[0],
+    ids[2],
+    ids[1],
+  ])
+})
+
+test('P05 migrates across builds, tolerates torn commits and remaps shuffled duplicates by occurrence', async () => {
+  const { repository } = connect()
+  repository.rememberCatalogItem(remoteTrack)
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const name = 'sori-recently-played'
+  const head = `${name}:head`
+  const progress = `${name}:progress`
+  const legacy = {
+    queueIds: [
+      'youtube-music:gone',
+      remoteTrackId,
+      remoteTrackId,
+      'youtube-music:missing',
+    ],
+    queueOccurrenceIds: [
+      'gone',
+      'first',
+      'second',
+      'missing',
+    ],
+    trackIndex: 2,
+    shuffleOrder: [
+      1,
+      3,
+      2,
+      0,
+    ],
+    positionMs: 7654,
+    durationMs: 105000,
+    repeatMode: 'all',
+    recentlyPlayed: [
+      null,
+      {},
+    ],
+  }
+  const storage = new Map()
+  function seed(patch = {}) {
+    storage.clear()
+    storage.set(
+      name,
+      JSON.stringify({
+        state: {
+          ...legacy,
+          ...patch,
+        },
+        version: 0,
+      }),
+    )
+  }
+  seed()
+  let fail = true
+  mock.module('../src/lib/mmkv', () => ({
+    zustandMMKVStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => {
+        if (fail && key === head) throw new Error('simulated shutdown')
+        storage.set(key, value)
+      },
+      removeItem: (key) => storage.delete(key),
+    },
+  }))
+  const { usePlayerStore: player } = await import('../src/store/player.ts?p05migration')
+  expect(storage.has(name)).toBe(true)
+  expect(storage.has(head)).toBe(false)
+  fail = false
+  const reopen = async () => {
+    await player.persist.rehydrate()
+    expect(player.persist.hasHydrated()).toBe(true)
+    expect(player.getState().playRequested).toBe(false)
+    expect(player.getState().isPlaying).toBe(false)
+    return player.getState()
+  }
+  expect(await reopen()).toMatchObject({
+    trackIndex: 1,
+    positionMs: 7654,
+    queueOccurrenceIds: [
+      'first',
+      'second',
+    ],
+    shuffleOrder: [
+      0,
+      1,
+    ],
+  })
+  expect(storage.has(name)).toBe(false)
+  expect(storage.has(head)).toBe(true)
+  const upgraded = (await import('../src/store/player.ts?p05newbuild')).usePlayerStore
+  expect(upgraded.getState().positionMs).toBe(7654)
+  player.getState().seek(remoteTrackId, 7890)
+  fail = true
+  expect(() =>
+    player.getState().addToQueue([
+      player.getState().queue[0],
+    ]),
+  ).toThrow('simulated shutdown')
+  fail = false
+  expect(await reopen()).toMatchObject({
+    positionMs: 7890,
+    queueOccurrenceIds: [
+      'first',
+      'second',
+    ],
+  })
+  storage.set(
+    progress,
+    JSON.stringify({
+      revision: 'stale',
+      trackIndex: 0,
+      positionMs: 9999,
+    }),
+  )
+  expect(await reopen()).toMatchObject({
+    trackIndex: 1,
+    positionMs: 7654,
+  })
+  storage.set(progress, '{')
+  expect((await reopen()).positionMs).toBe(7654)
+  seed({
+    trackIndex: 3,
+  })
+  expect(await reopen()).toMatchObject({
+    trackIndex: 1,
+    positionMs: 0,
+    queueOccurrenceIds: [
+      'first',
+      'second',
+    ],
+  })
+  seed({
+    trackIndex: 0,
+    shuffleOrder: [
+      1,
+      2,
+      3,
+      0,
+    ],
+  })
+  expect(await reopen()).toMatchObject({
+    trackIndex: 0,
+    positionMs: 0,
+  })
+  seed({
+    queueIds: [
+      'youtube-music:gone',
+    ],
+  })
+  expect(await reopen()).toMatchObject({
+    queue: [],
+    trackIndex: 0,
+    positionMs: 0,
+  })
+  seed({
+    shuffleOrder: [
+      0,
+      0,
+    ],
+    queueOccurrenceIds: [
+      'x',
+      'x',
+      'x',
+      'x',
+    ],
+  })
+  expect((await reopen()).shuffleOrder).toBeNull()
+  expect(new Set(player.getState().queueOccurrenceIds).size).toBe(2)
+  const slot = JSON.parse(storage.get(head)).slot
+  storage.set(`${name}:queue:${slot}`, '{')
+  expect((await reopen()).queue).toEqual([])
+  storage.set(head, '{')
+  storage.set(name, 'invalid')
+  expect((await reopen()).queue).toEqual([])
 })
