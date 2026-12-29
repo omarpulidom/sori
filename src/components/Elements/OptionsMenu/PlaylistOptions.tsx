@@ -19,6 +19,7 @@ export function PlaylistOptions({
   onChoosePlaylist,
   onEdit,
   onAddMusic,
+  onRemoved,
   onClose,
 }: {
   playlist: RecentPlaylist
@@ -28,6 +29,7 @@ export function PlaylistOptions({
   onChoosePlaylist: () => void
   onEdit: () => void
   onAddMusic: () => void
+  onRemoved?: () => void
   onClose: () => void
 }) {
   const t = useTranslation()
@@ -78,6 +80,7 @@ export function PlaylistOptions({
             onPress={() => {
               removeFromLibrary(playlist.id)
               onClose()
+              onRemoved?.()
             }}
           />
         </>

@@ -5,12 +5,14 @@ import {
   useFocusEffect,
   useIsFocused,
   useLocalSearchParams,
+  useNavigation,
   usePreventRemove,
 } from 'expo-router'
-import { type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
+import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -85,6 +87,7 @@ import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOp
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
+import { backFromCollection, useBackWhenUnavailable } from '@/lib/collectionNavigation'
 import { catalogCredit, knownMessage, useTranslation } from '@/lib/i18n'
 import { preferKnownAlbumAudio } from '@/lib/knownAlbumAudio'
 import {
@@ -729,6 +732,19 @@ function CollectionContent({
   const [wheelHeaderExpanded, setWheelHeaderExpanded] = useState(false)
   const hasTracks = tracks.length > 0
   const collectionFocused = useIsFocused()
+  const navigation = useNavigation()
+  const returnAfterDismiss = useRef(false)
+  function onCollectionRemoved() {
+    if (Platform.OS === 'ios') returnAfterDismiss.current = true
+    else if (navigation.isFocused()) backFromCollection()
+  }
+
+  // Albums inherited from individual tracks have no saved album to remove.
+  // Leave only when the last library track disappears while viewing that album.
+  useBackWhenUnavailable(
+    libraryAlbumView && !albumInLibrary && collectionFocused ? album.id : undefined,
+    !!libraryTracks?.length,
+  )
   const canLoadWheelPage =
     collectionFocused && layout === 'wheel' && !!remoteLoadMore && tracks.length > 0
   const trackCount = tracks.length
@@ -1030,8 +1046,7 @@ function CollectionContent({
       void finishPlaylistEdit()
       return
     }
-    if (router.canGoBack()) router.back()
-    else router.replace('/')
+    backFromCollection()
   }
 
   const playingTrackId = isPlaying && sameQueue ? currentTrack?.id : undefined
@@ -1699,6 +1714,11 @@ function CollectionContent({
       <CollectionDock onNavigate={(href) => void navigateFromCollection(href)} />
       <OptionsMenu
         visible={menu !== null}
+        onDismiss={() => {
+          if (!returnAfterDismiss.current) return
+          returnAfterDismiss.current = false
+          if (navigation.isFocused()) backFromCollection()
+        }}
         onClose={() => setMenu(null)}
         anchor={{
           top: menuTop,
@@ -1722,6 +1742,7 @@ function CollectionContent({
                 showFavorite={!showListHero && !actionsVisible}
                 showAddToLibrary={!showListHero && !actionsVisible && !libraryAlbumView}
                 libraryView={libraryAlbumView}
+                onRemoved={libraryAlbumView ? onCollectionRemoved : undefined}
                 onAddToLibrary={saveCollection}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
                 onClose={() => setMenu(null)}
@@ -1733,6 +1754,7 @@ function CollectionContent({
                 sortPreference={sortPreference}
                 onSelectSort={(criterion) => setCollectionSort(sortKey, criterion)}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
+                onRemoved={onCollectionRemoved}
                 onEdit={beginPlaylistEdit}
                 onAddMusic={() => {
                   setMenu(null)

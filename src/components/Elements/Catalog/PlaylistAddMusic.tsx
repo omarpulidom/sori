@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
 import { useMemo } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
+import { backFromCollection, useBackWhenUnavailable } from '@/lib/collectionNavigation'
 import { useTranslation } from '@/lib/i18n'
 import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 import { usePlaylistStore } from '@/store/playlists'
@@ -17,6 +17,7 @@ export function PlaylistAddMusic({ id }: { id: string }) {
   const playlist = usePlaylistStore((state) =>
     state.playlists.find((item) => item.id === id && !item.removedFromLibrary),
   )
+  useBackWhenUnavailable(id, !!playlist)
   const addCatalogSongs = usePlaylistStore((state) => state.addCatalogSongs)
   const addedIds = useMemo(
     () => new Set(playlist?.trackIds.map((id) => id.slice(MUSIC_TRACK_PREFIX.length)) ?? []),
@@ -27,7 +28,7 @@ export function PlaylistAddMusic({ id }: { id: string }) {
   const header = (
     <View className='flex-row items-center px-[16px] pt-[10px] gap-[12px]'>
       <Pressable
-        onPress={() => router.back()}
+        onPress={backFromCollection}
         accessibilityRole='button'
         accessibilityLabel={t('Volver')}
         className='w-[44px] h-[44px] rounded-full items-center justify-center'
@@ -44,7 +45,7 @@ export function PlaylistAddMusic({ id }: { id: string }) {
         </Text>
       </View>
       <Pressable
-        onPress={() => router.back()}
+        onPress={backFromCollection}
         accessibilityRole='button'
         className='px-[14px] h-[44px] justify-center rounded-full'
         style={accent.styles.button}

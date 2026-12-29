@@ -19,6 +19,7 @@ export function AlbumOptions({
   libraryView = false,
   onAddToLibrary,
   onChoosePlaylist,
+  onRemoved,
   onClose,
 }: {
   albumId: string
@@ -29,6 +30,7 @@ export function AlbumOptions({
   libraryView?: boolean
   onAddToLibrary: () => void
   onChoosePlaylist: () => void
+  onRemoved?: () => void
   onClose: () => void
 }) {
   const t = useTranslation()
@@ -84,6 +86,7 @@ export function AlbumOptions({
               onPress={() => {
                 removeAlbum(albumId)
                 onClose()
+                onRemoved?.()
               }}
             />
           )}
