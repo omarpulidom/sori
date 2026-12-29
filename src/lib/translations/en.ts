@@ -1,4 +1,6 @@
 export const english = {
+  'Buscando canciones disponibles solo en video…': 'Checking for songs available only as videos…',
+  'Actualizando resultados…': 'Updating results…',
   'Descargas pendientes': 'Downloads pending',
   Preparando: 'Preparing',
   'Resultados parciales. Reintentar': 'Partial results. Retry',

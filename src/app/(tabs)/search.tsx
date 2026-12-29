@@ -331,13 +331,27 @@ const SearchResults = memo(function SearchResults({
   const [ordered, setOrdered] = useState(() => {
     const items = appendSearchResults([], incoming)
     return {
+      videoSearchEnabled,
       key: searchKey,
       incoming,
       items,
       rows: items.map(catalogMusicItem),
     }
   })
-  if (focused && (ordered.key !== searchKey || ordered.incoming !== incoming)) {
+  const retaining =
+    !!term &&
+    !waiting &&
+    ordered.key === searchKey &&
+    ordered.videoSearchEnabled === videoSearchEnabled &&
+    ordered.rows.length > 0 &&
+    !results.data
+  if (
+    focused &&
+    !retaining &&
+    (ordered.key !== searchKey ||
+      ordered.incoming !== incoming ||
+      ordered.videoSearchEnabled !== videoSearchEnabled)
+  ) {
     const previous = ordered.key === searchKey ? ordered : undefined
     const items = appendSearchResults(previous?.items ?? [], incoming)
     const previousRows = new Map(
@@ -347,6 +361,7 @@ const SearchResults = memo(function SearchResults({
       ]),
     )
     setOrdered({
+      videoSearchEnabled,
       key: searchKey,
       incoming,
       items,
@@ -450,6 +465,14 @@ const SearchResults = memo(function SearchResults({
           />
         ) : term && !waiting && searchFailed && items.length > 0 ? (
           <CatalogStatus message='No se pudieron cargar algunos resultados' onRetry={retrySearch} />
+        ) : term && !waiting && items.length > 0 && (videosPending || retaining) ? (
+          <CatalogStatus
+            message={
+              retaining
+                ? 'Actualizando resultados…'
+                : 'Buscando canciones disponibles solo en video…'
+            }
+          />
         ) : term && !waiting && fetchingMore ? (
           <CatalogStatus message='Cargando más resultados…' />
         ) : term && !waiting && !videosPending && canLoadMoreVideos ? (
