@@ -427,6 +427,18 @@ export default function LibraryScreen() {
       downloadedTrackIds,
     ],
   )
+  // Keep the pending list mounted for this visit when the first file becomes ready.
+  const [keepTransferList, setKeepTransferList] = useState(false)
+  const viewingTransfers =
+    focused && section === 'downloads' && downloadLayout === 'wheel' && !searching
+  useEffect(() => {
+    if (!viewingTransfers) setKeepTransferList(false)
+    else if (!readyDownloads.length && pendingDownloads.length) setKeepTransferList(true)
+  }, [
+    viewingTransfers,
+    readyDownloads.length,
+    pendingDownloads.length,
+  ])
   const downloadShuffleActive = usePlayerStore(
     (state) =>
       focused &&
@@ -582,7 +594,11 @@ export default function LibraryScreen() {
               }
             />
           )
-        ) : section === 'downloads' && downloadLayout === 'wheel' && readyDownloads.length ? (
+        ) : section === 'downloads' &&
+          downloadLayout === 'wheel' &&
+          !keepTransferList &&
+          !searching &&
+          readyDownloads.length ? (
           <View
             className='flex-1'
             style={{
