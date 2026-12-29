@@ -45,7 +45,13 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LyricsHooks } from '@/api/Lyrics/Lyrics.Hooks'
 import { Colors } from '@/components/colors'
-import { Artwork, ArtworkBackdrop, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
+import {
+  Artwork,
+  ArtworkBackdrop,
+  FocusedCover,
+  focusedCoverSize,
+  useTrackArtwork,
+} from '@/components/Elements/Artwork/Artwork'
 import {
   type TrackDestination,
   TrackOptionsMenu,
@@ -643,21 +649,11 @@ function PlayerSheetContent({
           ]}
           pointerEvents='none'
           onLayout={({ nativeEvent: { layout } }) =>
-            setFocusedArtworkSize(
-              Math.max(0, Math.floor(Math.min(layout.height, layout.width - 32, 390))),
-            )
+            setFocusedArtworkSize(focusedCoverSize(layout.width, layout.height))
           }
         >
           {focusedLayout && focusedArtworkSize > 0 && (
-            <Artwork
-              source={trackArtwork}
-              style={{
-                width: focusedArtworkSize,
-                height: focusedArtworkSize,
-                borderRadius: 10,
-              }}
-              size={focusedArtworkSize}
-            />
+            <FocusedCover source={trackArtwork} size={focusedArtworkSize} />
           )}
         </View>
       )}

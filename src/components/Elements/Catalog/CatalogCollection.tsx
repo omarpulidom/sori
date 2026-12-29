@@ -1,7 +1,14 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useIsFocused } from 'expo-router'
 import { useEffect, useMemo } from 'react'
-import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { useAnimatedReaction, useSharedValue } from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
@@ -9,11 +16,19 @@ import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
 import { isMusicVideo } from '@/api/Catalog/Catalog.VideoFallback'
 import { Colors } from '@/components/colors'
 import {
+  ArtworkBackdrop,
+  FocusedCover,
+  focusedCoverSize,
+  useTrackArtwork,
+} from '@/components/Elements/Artwork/Artwork'
+import {
   CollectionHero,
+  CollectionHeroTitle,
   CollectionHeroToolbar,
   useCollectionHeroMotion,
 } from '@/components/Elements/CollectionHero/CollectionHero'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
+import { COLLECTION_ARTWORK_FADE } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import {
   DOCK_HEIGHT,
   getDockBottomOffset,
@@ -22,6 +37,7 @@ import {
 import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
+import { catalogTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { songDetail } from '@/lib/songDetail'
 import { usePlaylistStore } from '@/store/playlists'
@@ -61,10 +77,61 @@ function SongReferenceRow({ item, fallback }: { item: CatalogItem; fallback?: st
   return <CatalogRow item={resolved} onPress={() => openCatalogItem(resolved)} />
 }
 
+function SongHeader({
+  song,
+  size,
+  top,
+  compact,
+}: {
+  song: CatalogItem
+  size: number
+  top: number
+  compact: boolean
+}) {
+  const t = useTranslation()
+  const track = useMemo(
+    () => catalogTrack(song),
+    [
+      song,
+    ],
+  )
+  const source = useTrackArtwork(track)
+  return (
+    <View className='bg-background'>
+      <View
+        className='items-center overflow-hidden'
+        style={{
+          paddingTop: top,
+          paddingBottom: 22,
+        }}
+      >
+        <ArtworkBackdrop source={source} blurRadius={65} />
+        <View
+          pointerEvents='none'
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundImage: COLLECTION_ARTWORK_FADE,
+            },
+          ]}
+        />
+        <FocusedCover source={source} size={size} />
+      </View>
+      <View className='self-center w-full max-w-[480px] items-center gap-[5px] px-[20px] pb-[14px]'>
+        <CollectionHeroTitle title={song.title} compact={compact} />
+        <Text className='font-inter-regular text-[13px] text-muted text-center' numberOfLines={2}>
+          {song.subtitle || t('Canción')}
+        </Text>
+      </View>
+    </View>
+  )
+}
+
 export function CatalogCollection({ item }: { item: CatalogItem }) {
   const t = useTranslation()
 
   const detail = CatalogHooks.useDetail(item.kind === 'song' ? null : item)
+  const focused = useIsFocused()
   const song = useMemo(
     () => (item.kind === 'song' ? songDetail(item) : undefined),
     [
@@ -85,11 +152,15 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
       display.artworkUri,
     ],
   )
+  const availableWidth = width - insets.left - insets.right
+  const coverTop = insets.top + 60
+  const size = focusedCoverSize(availableWidth - 56, height * 0.45)
   const motion = useCollectionHeroMotion({
-    active: true,
-    hasArtwork: !!artwork,
-    compactArtwork: !artwork,
-    width: width - insets.left - insets.right,
+    active: focused,
+    coverHeight: song ? coverTop + size + 22 : undefined,
+    hasArtwork: !!song || !!artwork,
+    compactArtwork: !song && !artwork,
+    width: availableWidth,
     height,
     topInset: insets.top,
   })
@@ -98,6 +169,7 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
   useAnimatedReaction(
     () => nativeScrollOffset.value,
     (offset) => {
+      if (!focused) return
       scrollOffset.value = Math.max(0, offset)
     },
   )
@@ -153,44 +225,48 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
           contentInsetAdjustmentBehavior='never'
           scrollOffset={nativeScrollOffset}
           ListHeaderComponent={
-            <CollectionHero
-              title={display.title}
-              artwork={artwork}
-              motion={motion}
-              cover={
-                artwork ? (
-                  <CollectionCover
-                    collectionKey={`youtube-music:${item.kind}:${item.id}`}
-                    size={motion.width}
-                    bannerHeight={motion.coverHeight}
-                    artwork={artwork}
-                  />
-                ) : null
-              }
-            >
-              <Text className='font-inter-regular text-[13px] text-muted'>
-                {display.subtitle ||
-                  {
-                    song: t('Canción'),
-                    album: t('Álbum'),
-                    artist: t('Artista'),
-                    playlist: 'Playlist',
-                  }[item.kind]}
-              </Text>
-              {item.kind === 'playlist' && (saved || detail.isSuccess) && (
-                <Pressable
-                  onPress={openLocalPlaylist}
-                  style={GlossyStyles.button}
-                  className='flex-row items-center gap-[8px] px-[18px] h-[44px] rounded-full mt-[7px]'
-                  accessibilityRole='button'
-                >
-                  <Ionicons name={saved ? 'checkmark' : 'add'} color={Colors.primary} size={22} />
-                  <Text className='font-inter-medium text-primary'>
-                    {saved ? t('Abrir en biblioteca') : t('Guardar playlist')}
-                  </Text>
-                </Pressable>
-              )}
-            </CollectionHero>
+            song ? (
+              <SongHeader song={song.song} size={size} top={coverTop} compact={motion.compact} />
+            ) : (
+              <CollectionHero
+                title={display.title}
+                artwork={artwork}
+                motion={motion}
+                cover={
+                  artwork ? (
+                    <CollectionCover
+                      collectionKey={`youtube-music:${item.kind}:${item.id}`}
+                      size={motion.width}
+                      bannerHeight={motion.coverHeight}
+                      artwork={artwork}
+                    />
+                  ) : null
+                }
+              >
+                <Text className='font-inter-regular text-[13px] text-muted'>
+                  {display.subtitle ||
+                    {
+                      song: t('Canción'),
+                      album: t('Álbum'),
+                      artist: t('Artista'),
+                      playlist: 'Playlist',
+                    }[item.kind]}
+                </Text>
+                {item.kind === 'playlist' && (saved || detail.isSuccess) && (
+                  <Pressable
+                    onPress={openLocalPlaylist}
+                    style={GlossyStyles.button}
+                    className='flex-row items-center gap-[8px] px-[18px] h-[44px] rounded-full mt-[7px]'
+                    accessibilityRole='button'
+                  >
+                    <Ionicons name={saved ? 'checkmark' : 'add'} color={Colors.primary} size={22} />
+                    <Text className='font-inter-medium text-primary'>
+                      {saved ? t('Abrir en biblioteca') : t('Guardar playlist')}
+                    </Text>
+                  </Pressable>
+                )}
+              </CollectionHero>
+            )
           }
           renderItem={({ item: entry, index }) => (
             <View className='px-[22px]'>

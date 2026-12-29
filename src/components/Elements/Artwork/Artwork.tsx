@@ -214,6 +214,25 @@ export const Artwork = memo(function Artwork({
   )
 })
 
+// Cover Focus uses the same square and corner radius in the player and song detail.
+export function focusedCoverSize(width: number, availableHeight: number) {
+  return Math.max(0, Math.floor(Math.min(availableHeight, width - 32, 390)))
+}
+
+export function FocusedCover({ source, size }: { source: ImageSourcePropType; size: number }) {
+  return (
+    <Artwork
+      source={source}
+      size={size}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 10,
+      }}
+    />
+  )
+}
+
 export const ArtworkBackdrop = memo(function ArtworkBackdrop({
   source,
   blurRadius = 100,

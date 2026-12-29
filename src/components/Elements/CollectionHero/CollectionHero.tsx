@@ -35,6 +35,7 @@ const ArtworkMask = MaskedView as unknown as ComponentType<
 
 export function useCollectionHeroMotion({
   active,
+  coverHeight: customHeight,
   compactArtwork = false,
   hasArtwork = true,
   width,
@@ -42,6 +43,7 @@ export function useCollectionHeroMotion({
   topInset,
 }: {
   active: boolean
+  coverHeight?: number
   compactArtwork?: boolean
   hasArtwork?: boolean
   width: number
@@ -51,8 +53,9 @@ export function useCollectionHeroMotion({
   const [toolbarOnArtwork, setToolbarOnArtwork] = useState(hasArtwork)
   const compact = compactArtwork || height < 620
   const coverHeight =
+    customHeight ??
     topInset +
-    Math.min(width, compactArtwork ? 112 : height * (height < 510 ? 0.23 : compact ? 0.28 : 0.43))
+      Math.min(width, compactArtwork ? 112 : height * (height < 510 ? 0.23 : compact ? 0.28 : 0.43))
   const toolbarShadeHeight = topInset + 88
   const scrollOffset = useSharedValue(0)
   const toolbarShadeProgress = useDerivedValue(() =>
