@@ -1,12 +1,14 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router'
 import {
+  type ComponentRef,
   memo,
   type ReactElement,
   useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
 import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
@@ -42,6 +44,7 @@ const filters: CatalogSearchKind[] = [
   'playlist',
 ]
 const HEADER_TOP_PADDING = 16
+const BACKDROP_EXTENSION_WITHOUT_FILTERS = 32
 
 export default function SearchScreen() {
   const t = useTranslation()
@@ -54,6 +57,8 @@ export default function SearchScreen() {
   const [kind, setKind] = useState<CatalogSearchKind>('all')
   const [videoSearchEnabled, setVideoSearchEnabled] = useState(false)
   const [searching, setSearching] = useState(!!initialQuery)
+  const searchActive = useRef(!!initialQuery)
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null)
   const { top } = useSafeAreaInsets()
   const focusProgress = useSharedValue(initialQuery ? 1 : 0)
   const measuredTitleHeight = useSharedValue(54)
@@ -81,9 +86,6 @@ export default function SearchScreen() {
   const spacerStyle = useAnimatedStyle(() => ({
     height: headerHeight.value,
   }))
-  const backdropStyle = useAnimatedStyle(() => ({
-    height: headerHeight.value,
-  }))
   const inputRowStyle = useAnimatedStyle(() => ({
     paddingRight: 54 * focusProgress.value,
   }))
@@ -97,6 +99,7 @@ export default function SearchScreen() {
   }))
   useEffect(() => {
     if (!initialQuery) return
+    searchActive.current = true
     setQuery(initialQuery)
     setSearching(true)
     setKind('all')
@@ -107,9 +110,12 @@ export default function SearchScreen() {
     initialQuery,
   ])
   const term = query.trim()
+  const showFilters = term.length > 0
   const [debounced, setDebounced] = useState(term)
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(term), 300)
+    const timer = setTimeout(() => {
+      if (searchActive.current) setDebounced(term)
+    }, 300)
     return () => clearTimeout(timer)
   }, [
     term,
@@ -119,6 +125,7 @@ export default function SearchScreen() {
   const deferredVideoSearch = useDeferredValue(videoToggleActive)
 
   function submitSearch(filter = kind) {
+    if (!searchActive.current) return
     if (term)
       diagnostic('search', 'submitted', {
         searchText: term,
@@ -130,10 +137,13 @@ export default function SearchScreen() {
   }
 
   function closeSearch() {
-    Keyboard.dismiss()
+    // Ignore input events already queued while the keyboard finishes editing.
+    searchActive.current = false
     setQuery('')
+    setDebounced('')
     setSearching(false)
     setKind('all')
+    inputRef.current?.blur()
   }
 
   return (
@@ -152,21 +162,22 @@ export default function SearchScreen() {
           videoSearchEnabled={supportsVideoSearch && deferredVideoSearch}
           header={<Animated.View style={spacerStyle} />}
         />
-        <Animated.View
-          className='absolute inset-x-0 top-0'
-          style={backdropStyle}
-          pointerEvents='none'
-        >
-          <ScrollEdgeBackdrop edge='top' height='100%' trackScroll={false} />
-        </Animated.View>
         <View
-          className='absolute inset-x-0 z-30 px-[22px]'
+          className='absolute inset-x-0 top-0 z-30 px-[22px]'
           style={{
-            top,
-            paddingTop: HEADER_TOP_PADDING,
+            paddingTop: top + HEADER_TOP_PADDING,
           }}
           pointerEvents='box-none'
         >
+          <View
+            className='absolute inset-x-0 top-0'
+            style={{
+              bottom: showFilters ? 0 : -BACKDROP_EXTENSION_WITHOUT_FILTERS,
+            }}
+            pointerEvents='none'
+          >
+            <ScrollEdgeBackdrop edge='top' height='100%' trackScroll={false} />
+          </View>
           <Animated.View
             className='overflow-hidden'
             style={titleStyle}
@@ -202,15 +213,22 @@ export default function SearchScreen() {
               >
                 <Ionicons name='search-outline' size={23} color={Colors.muted} />
                 <TextInput
+                  ref={inputRef}
                   accessibilityLabel={t('Buscar música')}
                   autoCorrect={false}
                   placeholder={t('Canciones, artistas y álbumes')}
                   placeholderTextColor={Colors.muted}
                   value={query}
-                  onChangeText={setQuery}
-                  onFocus={() => setSearching(true)}
+                  onChangeText={(text) => {
+                    if (searchActive.current) setQuery(text)
+                  }}
+                  onFocus={() => {
+                    searchActive.current = true
+                    setSearching(true)
+                  }}
                   onSubmitEditing={() => submitSearch()}
                   returnKeyType='search'
+                  submitBehavior='submit'
                   className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
                 />
                 <VideoSearchToggle
@@ -245,7 +263,7 @@ export default function SearchScreen() {
                 {t('Incluir canciones disponibles solo en video')}
               </Text>
             )}
-            {!!term && (
+            {showFilters && (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
