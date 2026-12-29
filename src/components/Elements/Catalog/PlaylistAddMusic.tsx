@@ -24,37 +24,51 @@ export function PlaylistAddMusic({ id }: { id: string }) {
       playlist?.trackIds,
     ],
   )
-  return (
-    <SafeAreaView className='flex-1 bg-background'>
-      <View className='flex-row items-center px-[16px] pt-[10px] gap-[12px]'>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole='button'
-          accessibilityLabel={t('Volver')}
-          className='w-[44px] h-[44px] rounded-full items-center justify-center'
-          style={GlossyStyles.translucentButton}
-        >
-          <Ionicons name='chevron-back' size={26} color={Colors.primary} />
-        </Pressable>
-        <View className='flex-1 min-w-0 gap-[3px]'>
-          <Text className='font-inter-bold text-[20px] text-primary' accessibilityRole='header'>
-            {t('Agregar música')}
-          </Text>
-          <Text className='font-inter-regular text-[13px] text-muted' numberOfLines={1}>
-            {playlist?.title ?? t('Playlist no disponible')}
-          </Text>
-        </View>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole='button'
-          className='px-[14px] h-[44px] justify-center rounded-full'
-          style={accent.styles.button}
-        >
-          <Text className='font-inter-semibold text-[14px] text-white'>{t('Listo')}</Text>
-        </Pressable>
+  const header = (
+    <View className='flex-row items-center px-[16px] pt-[10px] gap-[12px]'>
+      <Pressable
+        onPress={() => router.back()}
+        accessibilityRole='button'
+        accessibilityLabel={t('Volver')}
+        className='w-[44px] h-[44px] rounded-full items-center justify-center'
+        style={GlossyStyles.translucentButton}
+      >
+        <Ionicons name='chevron-back' size={26} color={Colors.primary} />
+      </Pressable>
+      <View className='flex-1 min-w-0 gap-[3px]'>
+        <Text className='font-inter-bold text-[20px] text-primary' accessibilityRole='header'>
+          {t('Agregar música')}
+        </Text>
+        <Text className='font-inter-regular text-[13px] text-muted' numberOfLines={1}>
+          {playlist?.title ?? t('Playlist no disponible')}
+        </Text>
       </View>
-      {playlist && (
+      <Pressable
+        onPress={() => router.back()}
+        accessibilityRole='button'
+        className='px-[14px] h-[44px] justify-center rounded-full'
+        style={accent.styles.button}
+      >
+        <Text className='font-inter-semibold text-[14px] text-white'>{t('Listo')}</Text>
+      </Pressable>
+    </View>
+  )
+  return (
+    <SafeAreaView
+      className='flex-1 bg-background'
+      edges={
+        playlist
+          ? [
+              'left',
+              'right',
+              'bottom',
+            ]
+          : undefined
+      }
+    >
+      {playlist ? (
         <CatalogBrowser
+          header={header}
           onChooseSong={(item) =>
             addCatalogSongs(id, [
               item,
@@ -62,6 +76,8 @@ export function PlaylistAddMusic({ id }: { id: string }) {
           }
           addedIds={addedIds}
         />
+      ) : (
+        header
       )}
     </SafeAreaView>
   )

@@ -1,10 +1,15 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactElement, useEffect, useMemo, useState } from 'react'
 import { Keyboard, Pressable, TextInput, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks, mergeCatalogItems } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
+import {
+  MUSIC_LIST_HEADER_FADE_HEIGHT,
+  ScrollEdgeBackdrop,
+} from '@/components/Elements/ScrollEdgeBackdrop'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
@@ -15,13 +20,18 @@ import { CatalogStatus } from './CatalogStatus'
 const searchTransition = LinearTransition.duration(180)
 
 export function CatalogBrowser({
+  header,
   onChooseSong,
   addedIds,
 }: {
+  header: ReactElement
   onChooseSong: (item: CatalogItem) => void
   addedIds: ReadonlySet<string>
 }) {
   const t = useTranslation()
+  const { top } = useSafeAreaInsets()
+  const [headerContentHeight, setHeaderContentHeight] = useState(128)
+  const headerHeight = top + headerContentHeight
 
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
@@ -54,52 +64,15 @@ export function CatalogBrowser({
   ])
   return (
     <View className='flex-1'>
-      <View className='px-[22px] pt-[16px] pb-[8px]'>
-        <Animated.View className='flex-row items-center' layout={searchTransition}>
-          <Animated.View
-            layout={searchTransition}
-            className='flex-1 flex-row items-center gap-[10px] px-[14px] py-[10px] rounded-full'
-            style={GlossyStyles.button}
-          >
-            <Ionicons name='search-outline' size={23} color={Colors.muted} />
-            <TextInput
-              accessibilityLabel={t('Buscar música')}
-              autoCorrect={false}
-              placeholder={t('Buscar canciones')}
-              placeholderTextColor={Colors.muted}
-              value={query}
-              onChangeText={setQuery}
-              onFocus={() => setSearching(true)}
-              onSubmitEditing={submitSearch}
-              returnKeyType='search'
-              className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
-            />
-          </Animated.View>
-          {searching && (
-            <Animated.View
-              className='ml-[10px]'
-              entering={FadeIn.duration(180)}
-              exiting={FadeOut.duration(120)}
-            >
-              <Pressable
-                className='w-[44px] h-[44px] rounded-full items-center justify-center'
-                style={GlossyStyles.translucentButton}
-                accessibilityRole='button'
-                accessibilityLabel={t('Cerrar búsqueda')}
-                onPress={() => {
-                  Keyboard.dismiss()
-                  setQuery('')
-                  setSearching(false)
-                }}
-              >
-                <Ionicons name='close' size={24} color={Colors.primary} />
-              </Pressable>
-            </Animated.View>
-          )}
-        </Animated.View>
-      </View>
       <MusicList
         key={term ? `results:${debounced}` : 'recent'}
+        header={
+          <View
+            style={{
+              height: headerHeight,
+            }}
+          />
+        }
         items={items}
         recycleItems={!!term}
         emptyContent={
@@ -151,6 +124,61 @@ export function CatalogBrowser({
             : undefined
         }
       />
+      <ScrollEdgeBackdrop edge='top' height={headerHeight + MUSIC_LIST_HEADER_FADE_HEIGHT} />
+      <View
+        className='absolute inset-x-0 z-30'
+        style={{
+          top,
+        }}
+        pointerEvents='box-none'
+        onLayout={(event) => setHeaderContentHeight(event.nativeEvent.layout.height)}
+      >
+        {header}
+        <View className='px-[22px] pt-[16px] pb-[8px]'>
+          <Animated.View className='flex-row items-center' layout={searchTransition}>
+            <Animated.View
+              layout={searchTransition}
+              className='flex-1 flex-row items-center gap-[10px] px-[14px] py-[10px] rounded-full'
+              style={GlossyStyles.button}
+            >
+              <Ionicons name='search-outline' size={23} color={Colors.muted} />
+              <TextInput
+                accessibilityLabel={t('Buscar música')}
+                autoCorrect={false}
+                placeholder={t('Buscar canciones')}
+                placeholderTextColor={Colors.muted}
+                value={query}
+                onChangeText={setQuery}
+                onFocus={() => setSearching(true)}
+                onSubmitEditing={submitSearch}
+                returnKeyType='search'
+                className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
+              />
+            </Animated.View>
+            {searching && (
+              <Animated.View
+                className='ml-[10px]'
+                entering={FadeIn.duration(180)}
+                exiting={FadeOut.duration(120)}
+              >
+                <Pressable
+                  className='w-[44px] h-[44px] rounded-full items-center justify-center'
+                  style={GlossyStyles.translucentButton}
+                  accessibilityRole='button'
+                  accessibilityLabel={t('Cerrar búsqueda')}
+                  onPress={() => {
+                    Keyboard.dismiss()
+                    setQuery('')
+                    setSearching(false)
+                  }}
+                >
+                  <Ionicons name='close' size={24} color={Colors.primary} />
+                </Pressable>
+              </Animated.View>
+            )}
+          </Animated.View>
+        </View>
+      </View>
     </View>
   )
 }
