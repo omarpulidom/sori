@@ -130,20 +130,31 @@ export function createDownloadTask(
   function update() {
     if (!ids.size) return
     const { records, progress, offline } = read()
+    let remaining = 0
     let ready = 0
     let active = 0
     let fraction = 0
     for (const record of records) {
       if (!ids.has(record.trackId)) continue
+      remaining++
       if (record.status === 'ready') ready++
       else if (record.status !== 'failed') {
         active++
         fraction += progress[record.trackId] ?? 0
       }
     }
+    const removed = remaining < ids.size
+    if (removed) {
+      const existing = new Set(records.map((record) => record.trackId))
+      for (const id of ids) if (!existing.has(id)) ids.delete(id)
+      if (active) recovery?.save(Array.from(ids))
+      // Progress from a removed track no longer counts toward this batch.
+      activityProgress = 0
+      if (session) session.units = 0
+    }
     const total = ids.size
     const task = session?.task
-    if (((session && task) || recovering) && (active || ready === total)) {
+    if (total && ((session && task) || recovering) && (active || ready === total)) {
       const units = Math.floor((ready + fraction) * 100)
       const subtitle =
         offline && active
@@ -186,7 +197,7 @@ export function createDownloadTask(
               offline,
             })
           }
-          if (units > session.units || session.subtitle !== subtitle)
+          if (removed || units > session.units || session.subtitle !== subtitle)
             task.setProgress(Math.max(units, session.units), total * 100)
           session.units = Math.max(units, session.units)
           session.subtitle = subtitle
@@ -197,7 +208,7 @@ export function createDownloadTask(
     }
     if (!active) {
       dismissActivity()
-      close(ready === total)
+      close(total > 0 && ready === total)
       ids.clear()
       recovery?.save([])
     }

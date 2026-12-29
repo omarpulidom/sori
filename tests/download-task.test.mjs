@@ -332,3 +332,56 @@ test('stopping a restored indicator interrupts once and leaves the queue intact'
   expect(activity).toHaveBeenLastCalledWith(null)
   expect(snapshot.records).toHaveLength(2)
 })
+
+test('removing queued songs updates the system total even while offline', async () => {
+  const { controller, snapshot, task } = setup()
+  snapshot.offline = true
+  await controller.request([
+    'a',
+    'b',
+  ])
+  snapshot.records.pop()
+  controller.update()
+  expect(task.setProgress).toHaveBeenLastCalledWith(0, 100)
+  snapshot.offline = false
+  controller.update()
+  expect(task.updateTitle).toHaveBeenLastCalledWith(
+    'Descargando',
+    JSON.stringify({
+      count: 1,
+    }),
+  )
+  snapshot.records[0].status = 'ready'
+  controller.update()
+  expect(task.complete).toHaveBeenCalledWith(true)
+})
+
+test('restored activity drops removed progress and dismisses when the queue is emptied', () => {
+  const { snapshot, manager, interrupt } = setup()
+  snapshot.records[0].status = 'downloading'
+  snapshot.progress.a = 0.8
+  const activity = mock()
+  const save = mock()
+  const controller = createDownloadTask(() => snapshot, interrupt, manager, {
+    load: () => [
+      'a',
+      'b',
+    ],
+    save,
+    activity,
+  })
+  snapshot.records.shift()
+  controller.update()
+  expect(save).toHaveBeenLastCalledWith([
+    'b',
+  ])
+  expect(activity.mock.calls.at(-1)[0]).toMatchObject({
+    total: 1,
+    progress: 0,
+    finished: false,
+  })
+  snapshot.records.pop()
+  controller.update()
+  expect(activity).toHaveBeenLastCalledWith(null)
+  expect(save).toHaveBeenLastCalledWith([])
+})
