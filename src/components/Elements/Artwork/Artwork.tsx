@@ -83,9 +83,11 @@ function useArtworkSource(source: ImageSourcePropType) {
     local?: string
     artworkAttemptId?: number
   }>()
+  const [missing, setMissing] = useState<string>()
   const cached = remote ? getCachedArtwork(remote) : undefined
   useEffect(() => {
     if (!remote) return
+    setMissing(undefined)
     let mounted = true
     const { artworkAttemptId, result } = requestArtwork(remote)
     void result.then((local) => {
@@ -127,7 +129,12 @@ function useArtworkSource(source: ImageSourcePropType) {
       },
     }
   return {
-    display: current ? nativeSource(source) : undefined,
+    display:
+      missing === remote
+        ? require('../../../assets/images/vinyl-record.png')
+        : current
+          ? nativeSource(source)
+          : undefined,
     onLoad: current
       ? () =>
           diagnostic('artwork', 'display_fallback_finished', {
@@ -135,18 +142,21 @@ function useArtworkSource(source: ImageSourcePropType) {
             outcome: 'image_loaded',
           })
       : undefined,
-    onError: current
-      ? () =>
-          diagnostic(
-            'artwork',
-            'display_fallback_finished',
-            {
-              artworkAttemptId: current.artworkAttemptId,
-              outcome: 'image_missing',
-            },
-            'warn',
-          )
-      : undefined,
+    onError:
+      current && missing !== remote
+        ? () => {
+            setMissing(remote)
+            diagnostic(
+              'artwork',
+              'display_fallback_finished',
+              {
+                artworkAttemptId: current.artworkAttemptId,
+                outcome: 'image_missing',
+              },
+              'warn',
+            )
+          }
+        : undefined,
   }
 }
 
@@ -186,6 +196,12 @@ export const Artwork = memo(function Artwork({
     >
       <ExpoImage
         source={display}
+        placeholder={
+          typeof source === 'number'
+            ? undefined
+            : require('../../../assets/images/vinyl-record.png')
+        }
+        placeholderContentFit='cover'
         recyclingKey={
           transition
             ? undefined
