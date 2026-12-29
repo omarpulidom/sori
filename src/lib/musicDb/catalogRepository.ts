@@ -21,6 +21,12 @@ const catalogTables = {
   playlist: 'catalog_playlists',
 } as const
 
+// Stay below the SQLite host parameter limit on older devices.
+function* batches(ids: Iterable<string>) {
+  const unique = Array.from(new Set(ids))
+  for (let i = 0; i < unique.length; i += 500) yield unique.slice(i, i + 500)
+}
+
 export class CatalogRepository {
   constructor(private readonly db: MusicDatabase) {}
 
@@ -155,6 +161,44 @@ export class CatalogRepository {
       catalog_json: string | null
     }>(`SELECT catalog_json FROM ${catalogTables[kind]} WHERE id = ?`, storageId)
     return row?.catalog_json ? CatalogItemSchema.parse(JSON.parse(row.catalog_json)) : undefined
+  }
+
+  // Keys are database IDs, including the provider prefix for songs.
+  readByIds(kind: CatalogKind, ids: Iterable<string>) {
+    const result = new Map<string, CatalogItem>()
+    for (const batch of batches(ids)) {
+      const rows = this.db.getAllSync<{
+        id: string
+        catalog_json: string
+      }>(
+        `SELECT id,catalog_json FROM ${catalogTables[kind]} WHERE catalog_json IS NOT NULL AND id IN (${batch.map(() => '?').join(',')})`,
+        ...batch,
+      )
+      for (const row of rows)
+        result.set(row.id, CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
+    }
+    return result
+  }
+
+  readTracksByAlbum(ids: Iterable<string>) {
+    const result = new Map<string, CatalogItem[]>()
+    for (const batch of batches(ids)) {
+      const rows = this.db.getAllSync<{
+        album_id: string
+        catalog_json: string
+      }>(
+        `SELECT album_tracks.album_id,tracks.catalog_json FROM album_tracks JOIN tracks ON tracks.id=album_tracks.track_id
+        WHERE album_tracks.album_id IN (${batch.map(() => '?').join(',')}) AND tracks.catalog_json IS NOT NULL
+        ORDER BY album_tracks.album_id,album_tracks.position`,
+        ...batch,
+      )
+      for (const row of rows) {
+        const list = result.get(row.album_id) ?? []
+        list.push(CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
+        result.set(row.album_id, list)
+      }
+    }
+    return result
   }
 
   readItems(kind: CatalogKind): CatalogItem[] {

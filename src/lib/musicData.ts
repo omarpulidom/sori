@@ -166,7 +166,7 @@ function buildRecordingIndex(
     if (!result) {
       result = {
         id,
-        item: item ?? readTrackItem(id),
+        item,
         membership: library.membershipById[id],
         addedAt: library.addedAtById[id],
         favorite: favorites.has(id),
@@ -178,8 +178,9 @@ function buildRecordingIndex(
     return result
   }
   // Prefer the saved album recording as the representative, while retaining every source ID.
+  const albumTracks = getMusicRepository().readTracksByAlbum(Object.keys(albumDates))
   for (const [albumId, date] of Object.entries(albumDates)) {
-    for (const track of getMusicRepository().readAlbumCatalogTracks(albumId)) {
+    for (const track of albumTracks.get(albumId) ?? []) {
       const value = entry(catalogTrackId(track), track)
       if (value.albumDate === undefined || date < value.albumDate) value.savedAlbumId = albumId
       value.savedReleaseIds ??= []
@@ -190,13 +191,15 @@ function buildRecordingIndex(
       ])
     }
   }
-  for (const id of new Set([
+  const pending = new Set([
     ...Object.keys(library.membershipById),
     ...favorites,
     ...playlistIds,
     ...downloadedIds,
-  ]))
-    entry(id)
+  ])
+  for (const id of entries.keys()) pending.delete(id)
+  const songs = getMusicRepository().readCatalogByIds('song', pending)
+  for (const id of pending) entry(id, songs.get(id))
 
   const groups: RecordingGroup[] = []
   const byId = new Map<string, RecordingGroup>()
@@ -364,11 +367,8 @@ export function getLibraryTracks(
   downloadedIds: ReadonlySet<string> = emptyDownloadedIds,
 ) {
   const dates = getMusicRepository().readLibraryDates()
-  const albums = new Map<string, CatalogItem | undefined>()
-  function readRelease(id: string) {
-    if (!albums.has(id)) albums.set(id, readAlbumItem(id))
-    return albums.get(id)
-  }
+  const albums = getMusicRepository().readCatalogByIds('album', Object.keys(albumDates))
+  const readRelease = (id: string) => albums.get(id)
   return getLibraryRecordingIndex(albumDates, library, playlists, downloadedIds).groups.flatMap(
     (group) => {
       const status = recordingStatus(group)
@@ -444,8 +444,10 @@ export function getLibraryTracks(
 }
 
 export function getPlaylistTracks(playlist?: Pick<MusicPlaylist, 'trackIds'>): PlayerTrack[] {
-  return (playlist?.trackIds ?? []).flatMap((id) => {
-    const item = readTrackItem(id)
+  if (!playlist?.trackIds.length) return []
+  const songs = getMusicRepository().readCatalogByIds('song', playlist.trackIds)
+  return playlist.trackIds.flatMap((id) => {
+    const item = songs.get(id)
     return item
       ? [
           catalogTrack(item),
@@ -517,11 +519,9 @@ function librarySongReleases(song?: CatalogItem) {
 function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRecordingIndex) {
   const cached = albumGroupsByIndex.get(index)
   if (cached) return cached
-  const candidates = new Map<string, CatalogItem>()
+  const releases = new Map<string, CatalogItem | undefined>()
   function add(id: string, fallback?: CatalogItem) {
-    if (candidates.has(id)) return
-    const item = readAlbumItem(id) ?? fallback
-    if (item) candidates.set(id, item)
+    if (!releases.get(id)) releases.set(id, fallback)
   }
   for (const id of Object.keys(albumDates)) add(id)
   for (const group of index.groups) {
@@ -532,6 +532,12 @@ function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRe
     }
   }
 
+  const stored = getMusicRepository().readCatalogByIds('album', releases.keys())
+  const candidates = new Map<string, CatalogItem>()
+  for (const [id, fallback] of releases) {
+    const item = stored.get(id) ?? fallback
+    if (item) candidates.set(id, item)
+  }
   let knownSongs: Map<string, CatalogItem[]> | undefined
   const orderedAlbumIds = new Set<string>()
   function albumSongs(id: string) {

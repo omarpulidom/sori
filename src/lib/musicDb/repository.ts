@@ -185,6 +185,14 @@ export class MusicRepository {
     if (changed) this.catalogChanged()
   }
 
+  readCatalogByIds(kind: CatalogKind, ids: Iterable<string>) {
+    return this.catalog.readByIds(kind, ids)
+  }
+
+  readTracksByAlbum(ids: Iterable<string>) {
+    return this.catalog.readTracksByAlbum(ids)
+  }
+
   readCatalogItems(kind: CatalogKind) {
     return this.catalog.readItems(kind)
   }
