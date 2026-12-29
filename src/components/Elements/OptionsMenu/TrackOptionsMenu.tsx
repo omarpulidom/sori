@@ -55,6 +55,7 @@ export type TrackMenuSource = {
 function TrackOptions({
   track,
   album,
+  albumPending,
   source,
   showFavorite,
   showAddToLibrary,
@@ -65,6 +66,7 @@ function TrackOptions({
 }: {
   track: PlayerTrack
   album?: Pick<CatalogItem, 'id' | 'title'>
+  albumPending: boolean
   source?: TrackMenuSource
   showFavorite: boolean
   showAddToLibrary: boolean
@@ -215,14 +217,17 @@ function TrackOptions({
         ]}
         onClose={onClose}
       />
-      {(albumId || artistId) && (
+      {(albumId || albumPending || artistId) && (
         <>
           <MenuDivider />
-          {albumId && (
+          {(albumId || albumPending) && (
             <MenuAction
               icon='albums-outline'
               label={t('Ir al álbum')}
-              onPress={() => goToCollection('album', albumId)}
+              disabled={albumPending}
+              onPress={() => {
+                if (!albumPending && albumId) goToCollection('album', albumId)
+              }}
             />
           )}
           {artistId && (
@@ -305,6 +310,16 @@ export function TrackOptionsMenu({
   const trackId = track?.id
   const catalogVersion = useCatalogVersion()
   const choosing = panel === 'artwork'
+  const {
+    data: remoteArtwork,
+    isFetching: loadingArtwork,
+    isError: artworkFailed,
+    isPaused: artworkPaused,
+    refetch: retryArtwork,
+  } = useQuery({
+    ...trackReleaseQuery(song),
+    enabled: !!song,
+  })
   // biome-ignore lint/correctness/useExhaustiveDependencies: Re-read releases when SQLite changes.
   const local = useMemo(
     () =>
@@ -319,9 +334,10 @@ export function TrackOptionsMenu({
       catalogVersion,
     ],
   )
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Include newly stored artwork while choosing.
+  const prepareArtwork = choosing || !loadingArtwork || remoteArtwork !== undefined
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Include newly stored artwork.
   const localArtworkItems = useMemo(() => {
-    if (!track || !choosing) return []
+    if (!track || !prepareArtwork) return []
     const repository = getMusicRepository()
     return [
       ...repository.readCatalogItems('album'),
@@ -329,19 +345,9 @@ export function TrackOptionsMenu({
     ]
   }, [
     track,
-    choosing,
+    prepareArtwork,
     catalogVersion,
   ])
-  const {
-    data: remoteArtwork,
-    isFetching: loadingArtwork,
-    isError: artworkFailed,
-    isPaused: artworkPaused,
-    refetch: retryArtwork,
-  } = useQuery({
-    ...trackReleaseQuery(song),
-    enabled: !!song && choosing,
-  })
   useEffect(() => {
     if (trackId && remoteArtwork) rememberTrackReleases(trackId, remoteArtwork.appearances)
   }, [
@@ -371,7 +377,7 @@ export function TrackOptionsMenu({
       : undefined)
   const artwork = useMemo(
     () =>
-      choosing && track
+      prepareArtwork && track
         ? songArtworkChoices(
             track,
             [
@@ -384,7 +390,7 @@ export function TrackOptionsMenu({
           )
         : undefined,
     [
-      choosing,
+      prepareArtwork,
       track,
       localArtworkItems,
       remoteArtwork,
@@ -393,13 +399,16 @@ export function TrackOptionsMenu({
       t,
     ],
   )
-  const canChangeArtwork = !!song || !!artworkOverride || !!track?.albumId
+  const canChangeArtwork =
+    !!artworkOverride ||
+    !!artwork?.choices.some((choice) => choice.uri !== artwork.defaultUri) ||
+    (!!song && (artworkFailed || artworkPaused || !!remoteArtwork?.partial))
   const { height } = useWindowDimensions()
   const openPlaylistCreation = usePlaylistCreation()
   const pendingCreation = useRef<PlayerTrack[] | undefined>(undefined)
 
   useEffect(() => {
-    if (!track || !artwork?.hasVideoOverride) return
+    if (!choosing || !track || !artwork?.hasVideoOverride) return
     setSongArtwork([
       ...trackArtworkIds(track),
       ...artwork.confirmedIds,
@@ -408,6 +417,7 @@ export function TrackOptionsMenu({
   }, [
     track,
     artwork,
+    choosing,
   ])
 
   function chooseArtwork(uri?: string) {
@@ -584,6 +594,7 @@ export function TrackOptionsMenu({
             <TrackOptions
               track={track}
               album={destinationAlbum}
+              albumPending={loadingArtwork}
               source={source}
               showFavorite={showFavorite}
               showAddToLibrary={showAddToLibrary}
