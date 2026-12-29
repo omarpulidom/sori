@@ -6,7 +6,6 @@ import { Platform, ScrollView, Text, useWindowDimensions, View } from 'react-nat
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { trackReleaseQuery } from '@/api/Catalog/Catalog.TrackReleases'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
-import { openCatalogItem } from '@/components/Elements/Catalog/CatalogRow'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
@@ -29,6 +28,14 @@ import {
   RemoveDownloadAction,
 } from './CollectionMenuActions'
 import { MenuAction, MenuDivider, OptionsMenu } from './OptionsMenu'
+
+export type TrackDestination =
+  | Collection
+  | {
+      kind: 'song'
+      id: string
+      catalogItem: string
+    }
 
 export type TrackMenuSource = {
   kind: 'album' | 'artist' | 'playlist'
@@ -54,7 +61,7 @@ function TrackOptions({
   onChoosePlaylist: () => void
   onChooseArtwork?: () => void
   onClose: () => void
-  onNavigate?: (collection: Collection) => void
+  onNavigate?: (collection: TrackDestination) => void
 }) {
   const t = useTranslation()
 
@@ -83,8 +90,17 @@ function TrackOptions({
   const artistId =
     artist && (source?.kind !== 'artist' || source.id !== artist.id) ? artist.id : undefined
 
-  function goToCollection(kind: 'album' | 'artist', id: string) {
+  function navigate(collection: TrackDestination) {
     onClose()
+    if (onNavigate) onNavigate(collection)
+    else
+      router.push({
+        pathname: '/collection',
+        params: collection,
+      })
+  }
+
+  function goToCollection(kind: 'album' | 'artist', id: string) {
     const ref = kind === 'album' ? album : artist
     const item =
       getMusicRepository().getCatalogItem(kind, id) ??
@@ -96,17 +112,11 @@ function TrackOptions({
             title: ref.title,
           }
         : undefined)
-    const collection = {
+    navigate({
       kind,
       id,
       catalogItem: item ? JSON.stringify(item) : undefined,
-    }
-    if (onNavigate) onNavigate(collection)
-    else
-      router.push({
-        pathname: '/collection',
-        params: collection,
-      })
+    })
   }
 
   return (
@@ -137,8 +147,13 @@ function TrackOptions({
           icon='information-circle-outline'
           label={t('Ir a la canción')}
           onPress={() => {
-            onClose()
-            if (track.catalogItem) openCatalogItem(track.catalogItem)
+            const song = track.catalogItem
+            if (song)
+              navigate({
+                kind: 'song',
+                id: song.id,
+                catalogItem: JSON.stringify(song),
+              })
           }}
         />
       )}
@@ -231,7 +246,7 @@ export function TrackOptionsMenu({
   showFavorite?: boolean
   showAddToLibrary?: boolean
   onClose: () => void
-  onNavigate?: (collection: Collection) => void
+  onNavigate?: (collection: TrackDestination) => void
   additionalActions?: ReactNode
 }) {
   const t = useTranslation()

@@ -46,8 +46,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LyricsHooks } from '@/api/Lyrics/Lyrics.Hooks'
 import { Colors } from '@/components/colors'
 import { Artwork, ArtworkBackdrop, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
-import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
-import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import {
+  type TrackDestination,
+  TrackOptionsMenu,
+} from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
@@ -145,7 +147,7 @@ function PanelBackground(props: BottomSheetBackgroundProps) {
 export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const sheet = useRef<BottomSheetModal>(null)
   const presented = useRef(false)
-  const pendingCollection = useRef<Collection | null>(null)
+  const pendingCollection = useRef<TrackDestination | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [panel, setPanel] = useState<'queue' | 'lyrics' | null>(null)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
@@ -192,7 +194,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
       })
   }, [])
 
-  const navigateToCollection = useCallback((collection: Collection) => {
+  const navigateToCollection = useCallback((collection: TrackDestination) => {
     pendingCollection.current = collection
     sheet.current?.dismiss()
   }, [])
