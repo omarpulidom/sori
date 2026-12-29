@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons'
+import { Image } from 'expo-image'
 import { router } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Colors } from '@/components/colors'
 import {
@@ -18,9 +19,26 @@ import { GlossyStyles } from '@/components/glossyStyles'
 import { startupOnce } from '@/lib/diagnostics/startup'
 import { useTranslation } from '@/lib/i18n'
 import { recentLibraryAlbums } from '@/lib/musicData'
+import { useAppIcon } from '@/store/appIcon'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useLibraryAlbums } from '@/store/trackLibrary'
 import { useViewPreferences } from '@/store/viewPreferences'
+
+const defaultHomeIcon = require('../../assets/appIcons/adaptive-icon-gray.png')
+const alternateHomeIcons = new Map<string, number>([
+  [
+    'Blue',
+    require('../../assets/appIcons/adaptive-icon-blue.png'),
+  ],
+  [
+    'Lavender',
+    require('../../assets/appIcons/adaptive-icon-lavender.png'),
+  ],
+  [
+    'Pink',
+    require('../../assets/appIcons/adaptive-icon-pink.png'),
+  ],
+])
 
 export default function HomeScreen() {
   useEffect(() => startupOnce('home_mounted'), [])
@@ -41,6 +59,7 @@ export default function HomeScreen() {
 
 function HomeContent() {
   const t = useTranslation()
+  const homeIcon = useAppIcon(({ name }) => alternateHomeIcons.get(name ?? '') ?? defaultHomeIcon)
 
   const { top } = useSafeAreaInsets()
   const [headerContentHeight, setHeaderContentHeight] = useState(88)
@@ -84,13 +103,27 @@ function HomeContent() {
           pointerEvents='box-none'
           onLayout={(event) => setHeaderContentHeight(event.nativeEvent.layout.height)}
         >
-          <Text
+          <View
+            accessible
+            accessibilityLabel='Sori'
             accessibilityRole='header'
             pointerEvents='none'
-            className='font-inter-semibold text-[24px] tracking-[-1.3px] text-primary'
+            className='relative h-[44px] w-[44px]'
           >
-            Sori
-          </Text>
+            <Image
+              source={homeIcon}
+              accessible={false}
+              contentFit='contain'
+              // The adaptive artwork has transparent margins for the system icon mask.
+              style={{
+                position: 'absolute',
+                width: 76,
+                height: 76,
+                left: -19,
+                top: -17,
+              }}
+            />
+          </View>
           <View className='flex-row items-center gap-2'>
             <Pressable
               accessibilityRole='button'
