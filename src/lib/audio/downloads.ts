@@ -15,7 +15,9 @@ import {
   useTrackDownloads,
   verifyDownloadedFiles,
 } from '@/store/trackDownloads'
+import { useViewPreferences } from '@/store/viewPreferences'
 import { createDownloadTask } from './downloadTask'
+import { startLibraryDownloads } from './libraryDownloads'
 import { configureNativeAudioRegistry, nativeAudioRegistry } from './nativeAudioRegistry'
 import { getActiveProgressiveAudio, getCachedPlaybackAudio } from './playback'
 import { resolveSabrAudio } from './sabrAudio'
@@ -189,6 +191,10 @@ export function startDownloads(mintToken: MintToken) {
     ? nativeAudioRegistry.addListener?.('onStopRestoredDownload', task.stopRecovery)
     : undefined
   const stopVerification = verifyDownloadedFiles()
+  const stopLibraryDownloads = startLibraryDownloads(
+    () => useViewPreferences.getState().autoDownloadLibrary,
+    store.getState().request,
+  )
 
   function schedule(delay = 0) {
     if (stopped || current) return
@@ -466,6 +472,7 @@ export function startDownloads(mintToken: MintToken) {
     recoveryStop?.remove()
     network?.remove()
     task.dispose()
+    stopLibraryDownloads()
     stopVerification()
     clearTimeout(timer)
     current?.controller.abort()

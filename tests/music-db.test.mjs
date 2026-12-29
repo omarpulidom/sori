@@ -702,6 +702,17 @@ test('production library, playlist and search history actions persist after rest
     title: 'Shared',
   }
   const sharedId = 'youtube-music:shared'
+  const { startLibraryDownloads } = await import('../src/lib/audio/libraryDownloads')
+  let enabled = true
+  const requests = []
+  const stopDownloads = startLibraryDownloads(
+    () => enabled,
+    (tracks, scope) =>
+      requests.push({
+        ids: tracks.map((track) => track.id),
+        scope,
+      }),
+  )
   const dates = spyOn(Date, 'now').mockReturnValue(1000)
   try {
     useAlbumLibrary.getState().addAlbum(remoteAlbum.id, remoteAlbum, [
@@ -725,6 +736,26 @@ test('production library, playlist and search history actions persist after rest
     expect(useTrackLibrary.getState().addedAtById[standaloneId]).toBe(2000)
     useTrackLibrary.getState().toggleFavorite(favoriteId, favorite)
     useTrackLibrary.getState().toggleFavorite(sharedId, shared)
+    expect(requests).toEqual([
+      {
+        ids: [
+          remoteTrackId,
+          sharedId,
+        ],
+        scope: `album:${remoteAlbum.id}`,
+      },
+      {
+        ids: [
+          standaloneId,
+        ],
+      },
+      {
+        ids: [
+          favoriteId,
+        ],
+      },
+    ])
+    enabled = false
     const addedAscending = {
       criterion: 'addedAt',
       direction: 'asc',
@@ -761,6 +792,8 @@ test('production library, playlist and search history actions persist after rest
     useTrackLibrary.getState().setMembership(remoteTrackId, true, remoteTrack)
     expect(libraryTracks().find((track) => track.id === remoteTrackId).addedAt).toBe(3000)
 
+    enabled = true
+    expect(requests).toHaveLength(3)
     dates.mockReturnValue(4000)
     const id = usePlaylistStore.getState().createPlaylist(
       {
@@ -789,6 +822,26 @@ test('production library, playlist and search history actions persist after rest
     ])
     expect(expected.updatedAt).toBe(6000)
 
+    expect(requests).toHaveLength(3)
+    const extra = {
+      ...remoteTrack,
+      id: 'auto-playlist',
+      title: 'New playlist song',
+    }
+    usePlaylistStore.getState().addCatalogSongs(id, [
+      extra,
+      extra,
+    ])
+    expect(requests.slice(3)).toEqual([
+      {
+        ids: [
+          'youtube-music:auto-playlist',
+        ],
+        scope: `playlist:${id}`,
+      },
+    ])
+    usePlaylistStore.getState().removeTrack(id, 'youtube-music:auto-playlist')
+    expect(requests).toHaveLength(4)
     for (const item of [
       remoteArtist,
       remoteTrack,
@@ -1007,6 +1060,7 @@ test('production library, playlist and search history actions persist after rest
     expect(reopened.db.query('PRAGMA integrity_check').get().integrity_check).toBe('ok')
     expect(reopened.db.query('PRAGMA foreign_key_check').all()).toEqual([])
   } finally {
+    stopDownloads()
     dates.mockRestore()
   }
 })
