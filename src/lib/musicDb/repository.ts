@@ -667,7 +667,7 @@ export class MusicRepository {
       )
   }
 
-  removeDownloads(scope?: string, trackId?: string): DownloadRecord[] {
+  removeDownloads(scope?: string, trackId?: string, mode?: 'ready' | 'pending'): DownloadRecord[] {
     const removed: DownloadRecord[] = []
     const affected: string[] = []
     this.db.withTransactionSync(() => {
@@ -675,9 +675,9 @@ export class MusicRepository {
       const rows = this.db.getAllSync<{
         track_id: string
       }>(
-        trackId
-          ? 'DELETE FROM download_requests WHERE track_id = ? RETURNING track_id'
-          : 'DELETE FROM download_requests WHERE scope = ? RETURNING track_id',
+        `DELETE FROM download_requests WHERE ${trackId ? 'track_id' : 'scope'} = ?
+         ${mode ? `AND EXISTS (SELECT 1 FROM audio_downloads d WHERE d.track_id=download_requests.track_id AND d.status ${mode === 'ready' ? '=' : '<>'} 'ready')` : ''}
+         RETURNING track_id`,
         trackId ?? scope ?? '',
       )
       for (const id of new Set(rows.map((row) => row.track_id))) affected.push(id)

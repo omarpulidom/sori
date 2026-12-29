@@ -279,7 +279,7 @@ function TransferRow({ row: { record, item } }: { row: TransferRowData }) {
             accessibilityLabel={t('Cancelar descarga de {title}', {
               title: track.title,
             })}
-            onPress={() => remove('track', record.trackId)}
+            onPress={() => remove('track', record.trackId, 'pending')}
           >
             <Ionicons name='close' size={22} color={Colors.muted} />
           </Pressable>

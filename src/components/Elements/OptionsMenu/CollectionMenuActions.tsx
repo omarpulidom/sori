@@ -1,5 +1,5 @@
 import { LegendList } from '@legendapp/list/react-native'
-import { Text } from 'react-native'
+import { Alert, Text } from 'react-native'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
@@ -97,31 +97,91 @@ export function RemoveDownloadAction({
 }) {
   const t = useTranslation()
 
-  const record = useTrackDownloads((state) =>
+  const scope = `${kind}:${id}`
+  const records = useTrackDownloads((s) => s.records)
+  const single = kind === 'track' ? findDownload(records, id) : undefined
+  const relevant =
     kind === 'track'
-      ? findDownload(state.records, id)
-      : state.records.find((entry) => entry.scopes.includes(`${kind}:${id}`)),
+      ? single
+        ? [
+            single,
+          ]
+        : []
+      : records.filter((r) => r.scopes.includes(scope))
+  const preparing = useTrackDownloads((s) =>
+    s.preparing.some((job) =>
+      kind === 'track' ? job.tracks.some((item) => item.id === id) : job.scope === scope,
+    ),
   )
-  const remove = useTrackDownloads((state) => state.remove)
-  const preparing = useTrackDownloads((state) =>
-    state.preparing.some((job) => job.scope === `${kind}:${id}`),
-  )
-  if (!record && !preparing) return null
-
+  const remove = useTrackDownloads((s) => s.remove)
+  const ready = relevant.filter((r) => r.status === 'ready')
+  const pending = preparing || relevant.length > ready.length
+  if (!pending && !ready.length) return null
+  function confirmRemoval() {
+    const shared = kind === 'track' ? 0 : ready.filter((r) => r.scopes.length > 1).length
+    Alert.alert(
+      t('Eliminar descarga'),
+      kind === 'track'
+        ? t('Se quitará del dispositivo para todas las listas y álbumes.')
+        : t('Se quitarán {count} descargas. Se conservarán {shared} compartidas.', {
+            count: ready.length - shared,
+            shared,
+          }),
+      [
+        {
+          text: t('Cancelar'),
+          style: 'cancel',
+        },
+        {
+          text: t('Eliminar'),
+          style: 'destructive',
+          onPress: () => {
+            const current = useTrackDownloads.getState().records
+            const latest =
+              kind === 'track'
+                ? [
+                    findDownload(current, id),
+                  ].filter((r) => r?.status === 'ready')
+                : current.filter((r) => r.scopes.includes(scope) && r.status === 'ready')
+            if (
+              latest.length !== ready.length ||
+              latest.some(
+                (r, i) =>
+                  r?.trackId !== ready[i].trackId || r?.scopes.length !== ready[i].scopes.length,
+              )
+            ) {
+              Alert.alert(t('Las descargas cambiaron. Revisa la selección.'))
+              return
+            }
+            remove(kind, id, 'ready')
+            onClose()
+          },
+        },
+      ],
+    )
+  }
   return (
     <>
       {dividerBefore && <MenuDivider />}
-      <MenuAction
-        destructive
-        icon='cloud-download-outline'
-        label={
-          !preparing && record?.status === 'ready' ? t('Eliminar descarga') : t('Cancelar descarga')
-        }
-        onPress={() => {
-          remove(kind, id)
-          onClose()
-        }}
-      />
+      {pending && (
+        <MenuAction
+          destructive
+          icon='close-circle-outline'
+          label={kind === 'track' ? t('Cancelar descarga') : t('Cancelar pendientes')}
+          onPress={() => {
+            remove(kind, id, 'pending')
+            onClose()
+          }}
+        />
+      )}
+      {ready.length > 0 && (
+        <MenuAction
+          destructive
+          icon='cloud-download-outline'
+          label={t('Eliminar descarga')}
+          onPress={confirmRemoval}
+        />
+      )}
     </>
   )
 }

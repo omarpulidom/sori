@@ -468,7 +468,11 @@ export const useTrackDownloads = create<{
   setProgress: (id: string, progress?: number) => void
   request: (tracks: readonly PlayerTrack[], scope?: string) => Promise<void>
   retry: (id: string) => void
-  remove: (kind: 'track' | 'album' | 'playlist' | 'songs', id: string) => void
+  remove: (
+    kind: 'track' | 'album' | 'playlist' | 'songs',
+    id: string,
+    mode?: 'ready' | 'pending',
+  ) => void
 }>((set, get) => ({
   offline: false,
   requestedIds: [],
@@ -504,30 +508,31 @@ export const useTrackDownloads = create<{
       ],
     })
   },
-  remove: (kind, id) => {
+  remove: (kind, id, mode) => {
     try {
-      for (const batch of jobs.keys()) {
-        if (batch.cancelled || batch.id === undefined) continue
-        if (kind === 'track') {
-          const remaining = batch.tracks.filter((track) => track.id !== id)
-          if (remaining.length === batch.tracks.length) continue
-          if (remaining.length) {
-            getMusicRepository().updateDownloadBatch(batch.id, remaining)
-            batch.tracks = remaining
-            continue
-          }
-        } else if (batch.scope !== `${kind}:${id}`) continue
-        getMusicRepository().cancelDownloadBatch(batch.id)
-        batch.cancelled = true
-      }
+      if (mode !== 'ready')
+        for (const batch of jobs.keys()) {
+          if (batch.cancelled || batch.id === undefined) continue
+          if (kind === 'track') {
+            const remaining = batch.tracks.filter((track) => track.id !== id)
+            if (remaining.length === batch.tracks.length) continue
+            if (remaining.length) {
+              getMusicRepository().updateDownloadBatch(batch.id, remaining)
+              batch.tracks = remaining
+              continue
+            }
+          } else if (batch.scope !== `${kind}:${id}`) continue
+          getMusicRepository().cancelDownloadBatch(batch.id)
+          batch.cancelled = true
+        }
       if (jobs.size) updatePreparing()
       const record = kind === 'track' ? findDownload(get().records, id) : undefined
       const removed =
         kind === 'track'
           ? record
-            ? getMusicRepository().removeDownloads(undefined, record.trackId)
+            ? getMusicRepository().removeDownloads(undefined, record.trackId, mode)
             : []
-          : getMusicRepository().removeDownloads(`${kind}:${id}`)
+          : getMusicRepository().removeDownloads(`${kind}:${id}`, undefined, mode)
       for (const item of removed) {
         deleteDownloadFile(item.fileName)
       }

@@ -1,4 +1,10 @@
 export const english = {
+  'Se quitarán {count} descargas. Se conservarán {shared} compartidas.':
+    'Downloads to remove: {count}. Shared downloads to keep: {shared}.',
+  'Se quitará del dispositivo para todas las listas y álbumes.':
+    'This will remove the download from this device for all playlists and albums.',
+  'Las descargas cambiaron. Revisa la selección.': 'Downloads changed. Check the selection.',
+  'Cancelar pendientes': 'Cancel pending downloads',
   'La lista cambió. Vuelve a seleccionar la canción.':
     'The playlist changed. Select the song again.',
   'Se quitará solo esta aparición de «{title}».':

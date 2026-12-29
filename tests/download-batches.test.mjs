@@ -688,3 +688,43 @@ test('P03 album metadata only reloads changed offline songs and one terminal upd
     stop()
   }
 })
+
+test('cancel pending and remove ready act independently across overlapping scopes', async () => {
+  const items = many(4)
+  await state().request(items, 'playlist:a')
+  await state().request(
+    [
+      items[1],
+    ],
+    'album:b',
+  )
+  repo.completeDownload(items[0].id, asset(0))
+  repo.completeDownload(items[1].id, asset(1))
+  state().refresh()
+  state().remove('playlist', 'a', 'pending')
+  expect(state().records.map((r) => r.trackId)).toEqual(items.slice(0, 2).map((t) => t.id))
+  await state().request(
+    [
+      items[3],
+    ],
+    'playlist:a',
+  )
+  state().remove('playlist', 'a', 'ready')
+  expect(state().records.map((r) => r.trackId)).toEqual([
+    items[1].id,
+    items[3].id,
+  ])
+  expect(state().records[0].scopes).toEqual([
+    'album:b',
+  ])
+  expect(state().records[0].status).toBe('ready')
+  expect(alerts).toBe(0)
+})
+test('a completion that wins the race against cancellation stays offline', async () => {
+  const items = many(1)
+  await state().request(items)
+  repo.completeDownload(items[0].id, asset(0))
+  state().remove('track', items[0].id, 'pending')
+  state().refresh()
+  expect(state().readyRecords).toHaveLength(1)
+})
