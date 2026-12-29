@@ -1699,7 +1699,8 @@ function CollectionContent({
                   ),
               }}
             />
-            {collectionFocused && !showListHero && (
+            {/* Keep the backdrop mounted while the navigator animates the outgoing screen. */}
+            {!showListHero && (
               <ScrollEdgeBackdrop
                 edge='top'
                 height={artistSongList ? compactBackdropHeight : LIST_EDGE_BACKDROP_HEIGHT}
@@ -1756,21 +1757,19 @@ function CollectionContent({
         )}
         {layout === 'wheel' && (
           <>
-            {collectionFocused && (
-              <Animated.View
-                className='absolute inset-x-0'
-                style={[
-                  {
-                    top: -insets.top,
-                    height: wheelBackdropHeight,
-                  },
-                  wheelBackdropStyle,
-                ]}
-                pointerEvents='none'
-              >
-                <ScrollEdgeBackdrop edge='top' height='100%' />
-              </Animated.View>
-            )}
+            <Animated.View
+              className='absolute inset-x-0'
+              style={[
+                {
+                  top: -insets.top,
+                  height: wheelBackdropHeight,
+                },
+                wheelBackdropStyle,
+              ]}
+              pointerEvents='none'
+            >
+              <ScrollEdgeBackdrop edge='top' height='100%' />
+            </Animated.View>
             <Animated.View
               className='absolute z-40'
               style={[
