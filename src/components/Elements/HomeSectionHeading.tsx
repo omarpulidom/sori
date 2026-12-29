@@ -2,7 +2,15 @@ import { Ionicons } from '@expo/vector-icons'
 import { Pressable, Text } from 'react-native'
 import { Colors } from '@/components/colors'
 
-export function HomeSectionHeading({ title, onPress }: { title: string; onPress?: () => void }) {
+export function HomeSectionHeading({
+  title,
+  onPress,
+  destination,
+}: {
+  title: string
+  onPress?: () => void
+  destination?: string
+}) {
   const text = (
     <Text
       accessibilityRole='header'
@@ -17,24 +25,26 @@ export function HomeSectionHeading({ title, onPress }: { title: string; onPress?
   return (
     <Pressable
       accessibilityRole='link'
-      accessibilityLabel={title}
+      accessibilityLabel={destination ?? title}
       hitSlop={6}
       onPress={onPress}
       className='mx-[16px] self-start flex-row items-center gap-[6px]'
     >
       {text}
-      <Ionicons
-        name='chevron-forward'
-        size={21}
-        color={Colors.muted}
-        style={{
-          transform: [
-            {
-              translateY: 2,
-            },
-          ],
-        }}
-      />
+      {!destination && (
+        <Ionicons
+          name='chevron-forward'
+          size={21}
+          color={Colors.muted}
+          style={{
+            transform: [
+              {
+                translateY: 2,
+              },
+            ],
+          }}
+        />
+      )}
     </Pressable>
   )
 }

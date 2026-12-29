@@ -399,6 +399,13 @@ export function LastRelease({ index }: { index: LibraryRecordingIndex }) {
     <View className='gap-[12px]'>
       <HomeSectionHeading
         title={t('Últimos lanzamientos')}
+        destination={
+          firstRelease
+            ? t('Abrir {title}', {
+                title: firstRelease.title,
+              })
+            : undefined
+        }
         onPress={
           firstRelease
             ? () =>

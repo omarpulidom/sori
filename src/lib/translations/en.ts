@@ -11,6 +11,7 @@ export const english = {
     'Import complete. Find the playlist in Library.',
   'Lista guardada': 'Playlist saved',
   Abrir: 'Open',
+  'Abrir {title}': 'Open {title}',
   'Se borrarán los registros locales. Los que ya se enviaron se conservan hasta 14 días.':
     'Local logs will be deleted. Previously sent logs are retained for up to 14 days.',
   'Consultando registros…': 'Reading logs…',

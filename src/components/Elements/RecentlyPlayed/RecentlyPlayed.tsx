@@ -52,6 +52,9 @@ export function RecentlyPlayed() {
     <View className='gap-[12px]'>
       <HomeSectionHeading
         title={t('Reproducidos recientemente')}
+        destination={t('Abrir {title}', {
+          title: first.album.title,
+        })}
         onPress={() => openCollection(first.entry, first.album.artwork, first.radius)}
       />
       <ScrollView
