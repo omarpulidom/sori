@@ -329,7 +329,6 @@ export const english = {
   'Error de descarga': 'Download failed',
   'Esperando conexión': 'Waiting for connection',
   'En cola': 'Queued',
-  'Descargando…': 'Downloading…',
   'Reintentar {title}': 'Retry {title}',
   'Cancelar descarga de {title}': 'Cancel download for {title}',
   'Pausa instrumental': 'Instrumental break',

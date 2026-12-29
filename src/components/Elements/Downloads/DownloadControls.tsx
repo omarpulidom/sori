@@ -262,7 +262,7 @@ function TransferRow({ row: { record, item } }: { row: TransferRowData }) {
         ? t('Esperando conexión')
         : record.status === 'queued'
           ? t('En cola')
-          : t('Descargando…')
+          : undefined
   return (
     <View className='py-[8px] border-b-hairline border-border gap-[4px]'>
       <View className='flex-row items-center gap-[8px]'>
@@ -300,9 +300,11 @@ function TransferRow({ row: { record, item } }: { row: TransferRowData }) {
           </Pressable>
         </View>
       </View>
-      <Text className='font-inter-regular text-[11px] text-muted ml-[46px]' numberOfLines={2}>
-        {label}
-      </Text>
+      {label && (
+        <Text className='font-inter-regular text-[11px] text-muted ml-[46px]' numberOfLines={2}>
+          {label}
+        </Text>
+      )}
     </View>
   )
 }
