@@ -25,6 +25,8 @@ export const english = {
   'Resultados parciales. Reintentar': 'Partial results. Retry',
   'No se pudieron consultar más portadas. Reintentar': 'Could not check for more covers. Retry',
   'No encontramos otras portadas.': 'No other covers found.',
+  'Busca una canción y toca + para guardarla en Biblioteca.':
+    'Search for a song and tap + to save it to Library.',
   'Se quitarán {count} descargas. Se conservarán {shared} compartidas.':
     'Downloads to remove: {count}. Shared downloads to keep: {shared}.',
   'Se quitará del dispositivo para todas las listas y álbumes.':

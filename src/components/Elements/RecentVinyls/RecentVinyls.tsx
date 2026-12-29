@@ -320,7 +320,11 @@ export function RecentVinyls({ albums }: { albums: readonly VinylAlbum[] }) {
               minHeight: shelfTop + shelfSurfaceHeight,
             }}
           >
-            <LibraryEmptyState icon='disc-outline' message={t('Sin álbumes')} compact />
+            <LibraryEmptyState
+              icon='disc-outline'
+              message={t('Busca una canción y toca + para guardarla en Biblioteca.')}
+              compact
+            />
           </View>
         )}
       </View>
