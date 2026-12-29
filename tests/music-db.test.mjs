@@ -19,8 +19,8 @@ mock.module('../src/lib/artworkCache', () => ({
   refreshLibraryArtwork: () => undefined,
   getCachedArtwork: () => undefined,
 }))
-mock.module('../src/api/Catalog/Catalog.TrackReleases', () => ({
-  trackReleaseQuery: () => ({}),
+mock.module('../src/api/Catalog/Catalog.ReleaseCache', () => ({
+  releaseOptions: () => ({}),
 }))
 mock.module('../src/lib/qc', () => ({
   queryClient: {

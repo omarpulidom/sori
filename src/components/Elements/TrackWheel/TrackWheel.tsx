@@ -25,6 +25,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
+import { useReleasePrefetch } from '@/api/Catalog/Catalog.ReleasePrefetch'
 import { Colors } from '@/components/colors'
 import { Artwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionTransition } from '@/components/Elements/CollectionTransition/CollectionTransition'
@@ -349,6 +350,7 @@ export function TrackWheel({
   const selectedIndex = selection.key === undefined ? -1 : keys.indexOf(selection.key)
   const focalIndex = selectedIndex >= 0 ? selectedIndex : wheelIndex(selection.index, tracks.length)
   const selectedTrack = tracks[focalIndex]
+  useReleasePrefetch(isFocused ? selectedTrack : undefined)
   const menuIndex = menuKey === null ? -1 : keys.indexOf(menuKey)
   const menuTrack = tracks[menuIndex]
   const menuTiming = useMenuTiming(!!menuTrack)

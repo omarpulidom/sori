@@ -5,6 +5,7 @@ import {
   type LegendListRenderItemProps,
 } from '@legendapp/list/react-native'
 import type { AnimatedLegendListProps } from '@legendapp/list/reanimated'
+import { useIsFocused } from 'expo-router'
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, type ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import {
@@ -14,6 +15,7 @@ import {
   useAnimatedRef,
   useSharedValue,
 } from 'react-native-reanimated'
+import { useReleasePrefetch } from '@/api/Catalog/Catalog.ReleasePrefetch'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
@@ -488,7 +490,28 @@ export function MusicList({
     ],
   )
 
+  const [visibleTracks, setVisibleTracks] = useState<PlayerTrack[]>([])
+  const onViewableItemsChanged = useCallback(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: {
+        item: MusicItem
+      }[]
+    }) => {
+      const visible = viewableItems.map((row) => row.item).filter(isTrack)
+      setVisibleTracks((old) =>
+        old.length === visible.length && old.every((item, i) => item === visible[i])
+          ? old
+          : visible,
+      )
+    },
+    [],
+  )
+  const focused = useIsFocused()
+  useReleasePrefetch(!focused || onChooseCatalogSong || albumId ? undefined : visibleTracks)
   const listProps = {
+    onViewableItemsChanged,
     data: items,
     onEndReached,
     keyboardShouldPersistTaps: 'handled' as const,

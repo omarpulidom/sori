@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
+import { releaseOptions } from '@/api/Catalog/Catalog.ReleaseCache'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import { trackReleaseQuery } from '@/api/Catalog/Catalog.TrackReleases'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
 import { diagnosticFailure } from '@/lib/diagnostics'
 import {
@@ -126,7 +126,7 @@ export const useTrackLibrary = create<TrackLibrary>()(
         const song = item ?? readTrackItem(id)
         if (song?.kind !== 'song') return
         void queryClient
-          .fetchQuery(trackReleaseQuery(song, searchReleases))
+          .fetchQuery(releaseOptions(song, searchReleases))
           .then(({ appearances }) => {
             if (useTrackLibrary.getState().addedAtById[savedTrackId] === savedAt)
               rememberTrackReleases(savedTrackId, appearances)

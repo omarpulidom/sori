@@ -132,3 +132,66 @@ test('linked singles remain valid destinations without a direct album reference'
     Object.assign(service, original)
   }
 })
+
+test('complete releases survive a cold cache and a later incomplete response', async () => {
+  const { QueryClient } = await import('@tanstack/react-query')
+  const queryClient = new QueryClient()
+  const cache = new Map()
+  mock.module('../src/lib/qc', () => ({
+    queryClient,
+  }))
+  mock.module('../src/api/Catalog/Catalog.CollectionCache', () => ({
+    collectionCacheFreshMs: 86400000,
+    readCollectionSnapshot: (key) => cache.get(key),
+    writeCollectionSnapshot: (key, data, updatedAt) =>
+      cache.set(key, {
+        data,
+        updatedAt,
+      }),
+  }))
+  const { releaseOptions } = await import('../src/api/Catalog/Catalog.ReleaseCache')
+  const original = {
+    ...service,
+  }
+  try {
+    const single = {
+      ...song,
+      kind: 'album',
+      id: 'one',
+      releaseType: 'single',
+    }
+    service.trackArtworkVariants = async () => [
+      {
+        ...song,
+        album: single,
+      },
+    ]
+    service.albumMetadata = mock(async () => ({
+      item: single,
+      items: [
+        song,
+      ],
+    }))
+    await Promise.all([
+      queryClient.fetchQuery(releaseOptions(song)),
+      queryClient.fetchQuery(releaseOptions(song)),
+    ])
+    queryClient.clear()
+    expect((await queryClient.fetchQuery(releaseOptions(song))).appearances).toEqual([
+      single,
+    ])
+    expect(service.albumMetadata).toHaveBeenCalledTimes(1)
+    service.albumMetadata = failed
+    const result = await queryClient.fetchQuery({
+      ...releaseOptions(song),
+      staleTime: 0,
+    })
+    expect(result.partial).toBe(true)
+    expect(result.appearances).toEqual([
+      single,
+    ])
+  } finally {
+    queryClient.clear()
+    Object.assign(service, original)
+  }
+})
