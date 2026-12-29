@@ -939,46 +939,7 @@ export default function LibraryScreen() {
         <MenuDivider />
         <MenuAction
           icon='link-outline'
-          label={t('Importar desde Spotify')}
-          onPress={() => {
-            closeOptions()
-            router.push({
-              pathname: '/playlist-import',
-              params: {
-                source: 'spotify',
-              },
-            })
-          }}
-        />
-        <MenuAction
-          icon='logo-youtube'
-          label={t('Importar desde YouTube Music')}
-          onPress={() => {
-            closeOptions()
-            router.push({
-              pathname: '/playlist-import',
-              params: {
-                source: 'youtube',
-              },
-            })
-          }}
-        />
-        <MenuAction
-          icon='document-outline'
-          label={t('Importar archivo')}
-          onPress={() => {
-            closeOptions()
-            router.push({
-              pathname: '/playlist-import',
-              params: {
-                source: 'file',
-              },
-            })
-          }}
-        />
-        <MenuAction
-          icon='time-outline'
-          label={t('Importaciones pendientes')}
+          label={t('Importar desde servicios')}
           onPress={() => {
             closeOptions()
             router.push('/playlist-import')

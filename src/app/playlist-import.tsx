@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
 import { LegendList } from '@legendapp/list/react-native'
-import { File } from 'expo-file-system'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from 'react-native'
@@ -12,8 +11,6 @@ import {
   type ImportDraft,
   ImportDraftSchema,
   type ImportedTrack,
-  type ImportSource,
-  ImportSourceSchema,
 } from '@/api/PlaylistImport/PlaylistImport.Schemas'
 import { PlaylistImportService } from '@/api/PlaylistImport/PlaylistImport.Service'
 import { Colors } from '@/components/colors'
@@ -39,12 +36,8 @@ const sources = [
     title: 'YouTube Music',
     icon: 'logo-youtube',
   },
-  {
-    id: 'file',
-    title: 'Archivo CSV o JSON',
-    icon: 'document-outline',
-  },
 ] as const
+type Service = (typeof sources)[number]['id']
 const states: Record<ImportedTrack['state'], Message> = {
   pending: 'Pendiente',
   matched: 'Coincidencia encontrada',
@@ -288,9 +281,8 @@ export default function PlaylistImportScreen() {
   const params = useLocalSearchParams<{
     source?: string
   }>()
-  const initialSource = ImportSourceSchema.safeParse(params.source)
-  const [source, setSource] = useState<ImportSource | undefined>(
-    initialSource.success ? initialSource.data : undefined,
+  const [source, setSource] = useState<Service | undefined>(
+    () => sources.find((option) => option.id === params.source)?.id,
   )
   const [link, setLink] = useState('')
   const [drafts, setDrafts] = useState(readDrafts)
@@ -408,28 +400,7 @@ export default function PlaylistImportScreen() {
     }
   }
 
-  async function pickFile() {
-    try {
-      const result = await File.pickFileAsync({
-        mimeTypes: [
-          'text/*',
-          'application/json',
-          'application/octet-stream',
-        ],
-      })
-      if (result.canceled) return
-      if (result.result.size > 10 * 1024 * 1024)
-        throw new Error('El archivo supera el tamaño admitido de 10 MB.')
-      await run(async () =>
-        PlaylistImportService.fromFile(await result.result.text(), result.result.name),
-      )
-    } catch (cause) {
-      diagnosticFailure('import', 'file_read_failed', cause)
-      setError(knownMessage(cause, 'No se pudo leer el archivo.'))
-    }
-  }
-
-  function selectSource(value: ImportSource) {
+  function selectSource(value: Service) {
     setSource(value)
     setLink('')
     setError('')
@@ -736,36 +707,28 @@ export default function PlaylistImportScreen() {
                   </Pressable>
                 ))}
               </View>
-              {source === 'file' ? (
-                <ActionButton
-                  label={t('Seleccionar archivo')}
-                  disabled={busy}
-                  onPress={() => void pickFile()}
-                />
-              ) : (
-                source && (
-                  <>
-                    <TextInput
-                      value={link}
-                      onChangeText={setLink}
-                      placeholder={t('Pega el enlace de la playlist')}
-                      placeholderTextColor={Colors.muted}
-                      autoCapitalize='none'
-                      autoCorrect={false}
-                      editable={!busy}
-                      keyboardType='url'
-                      className='rounded-[14px] bg-surface px-[14px] py-[14px] font-inter-regular text-primary'
-                      accessibilityLabel={t('Enlace de playlist')}
-                    />
-                    <ActionButton
-                      label={busy ? t('Leyendo playlist…') : t('Importar playlist')}
-                      disabled={busy || !link.trim()}
-                      onPress={() =>
-                        void run((signal) => PlaylistImportService.fromLink(source, link, signal))
-                      }
-                    />
-                  </>
-                )
+              {source && (
+                <>
+                  <TextInput
+                    value={link}
+                    onChangeText={setLink}
+                    placeholder={t('Pega el enlace de la playlist')}
+                    placeholderTextColor={Colors.muted}
+                    autoCapitalize='none'
+                    autoCorrect={false}
+                    editable={!busy}
+                    keyboardType='url'
+                    className='rounded-[14px] bg-surface px-[14px] py-[14px] font-inter-regular text-primary'
+                    accessibilityLabel={t('Enlace de playlist')}
+                  />
+                  <ActionButton
+                    label={busy ? t('Leyendo playlist…') : t('Importar playlist')}
+                    disabled={busy || !link.trim()}
+                    onPress={() =>
+                      void run((signal) => PlaylistImportService.fromLink(source, link, signal))
+                    }
+                  />
+                </>
               )}
               {!!error && (
                 <Text className='font-inter-regular text-[13px] text-muted'>{t(error)}</Text>
