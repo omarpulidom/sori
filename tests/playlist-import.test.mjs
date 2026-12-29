@@ -103,3 +103,199 @@ test('automatic matching prefers album audio and keeps alternate versions for re
   ).toBe('review')
   expect(chooseMatch(track, []).state).toBe('missing')
 })
+
+import { detectLink, normalizeLink } from '../src/api/PlaylistImport/PlaylistImport.Link'
+import {
+  chooseTrack,
+  importCounts,
+  resolveImport,
+} from '../src/api/PlaylistImport/PlaylistImport.Progress'
+
+test('detects playlist services and rejects non-playlists and misleading hosts', () => {
+  for (const link of [
+    'https://open.spotify.com/playlist/abc123?si=example',
+    'https://open.spotify.com/intl-es/playlist/abc123/',
+    'spotify:playlist:abc123',
+  ]) {
+    expect(detectLink(link)).toBe('spotify')
+    expect(normalizeLink(link, 'spotify')).toBe('abc123')
+  }
+  expect(detectLink('https://spotify.link/abc')).toBe('spotify')
+  expect(detectLink('https://spoti.fi/abc')).toBe('spotify')
+  expect(detectLink('PL1234567890')).toBe('youtube')
+  for (const link of [
+    'https://music.youtube.com/playlist?list=PLabc',
+    'https://youtu.be/example?list=PLabc',
+  ]) {
+    expect(detectLink(link)).toBe('youtube')
+    expect(normalizeLink(link, 'youtube')).toBe('PLabc')
+  }
+  for (const link of [
+    '',
+    'http://open.spotify.com/playlist/abc',
+    'https://open.spotify.com.fake/playlist/abc',
+    'https://open.spotify.com/track/abc',
+    'https://user@spotify.link/abc',
+    'https://youtube.com/watch?v=abc',
+    'https://youtube.com/playlist?list=VL',
+    'unrelatedClipboardText',
+  ])
+    expect(detectLink(link)).toBeUndefined()
+})
+
+const draft = {
+  id: 'draft',
+  source: 'spotify',
+  title: 'Collection',
+  tracks: [
+    'A',
+    'A',
+    'B',
+    'C',
+  ].map((title) => ({
+    title,
+    state: 'pending',
+  })),
+}
+function matched(track) {
+  return {
+    ...track,
+    state: 'matched',
+    match: {
+      provider: 'youtube-music',
+      kind: 'song',
+      id: track.title,
+      title: track.title,
+    },
+  }
+}
+
+test('pause keeps committed results, resumes only unfinished rows and preserves duplicates', async () => {
+  const controller = new AbortController()
+  const calls = []
+  const resolve = async (track) => {
+    calls.push(track.title)
+    return matched(track)
+  }
+  let checkpoint
+  await expect(
+    resolveImport(
+      draft,
+      controller.signal,
+      resolve,
+      (value, processing, processed) => {
+        checkpoint = value
+        if (processed === 2) {
+          expect(processing).toEqual([
+            2,
+            3,
+          ])
+          controller.abort()
+        }
+      },
+      false,
+    ),
+  ).rejects.toThrow()
+  expect(calls).toEqual([
+    'A',
+  ])
+  expect(importCounts(checkpoint)).toEqual({
+    matched: 2,
+    pending: 2,
+    review: 2,
+    total: 4,
+  })
+  const finished = await resolveImport(
+    checkpoint,
+    new AbortController().signal,
+    resolve,
+    () => {},
+    false,
+  )
+  expect(calls).toEqual([
+    'A',
+    'B',
+    'C',
+  ])
+  expect(finished.tracks.map((item) => item.match.id)).toEqual([
+    'A',
+    'A',
+    'B',
+    'C',
+  ])
+})
+
+test('a network error keeps successful matches from the same batch', async () => {
+  let checkpoint
+  await expect(
+    resolveImport(
+      draft,
+      new AbortController().signal,
+      async (track) => {
+        if (track.title === 'B') throw new Error('offline')
+        return matched(track)
+      },
+      (value) => {
+        checkpoint = value
+      },
+      false,
+    ),
+  ).rejects.toThrow('offline')
+  expect(checkpoint.tracks.map((item) => item.state)).toEqual([
+    'matched',
+    'matched',
+    'pending',
+    'matched',
+  ])
+})
+
+test('review advances by occurrence, wraps and never retries skipped or confirmed songs', async () => {
+  const value = {
+    ...draft,
+    tracks: [
+      {
+        title: 'A',
+        state: 'missing',
+      },
+      matched(draft.tracks[1]),
+      {
+        title: 'B',
+        state: 'review',
+      },
+      {
+        title: 'C',
+        state: 'missing',
+      },
+    ],
+  }
+  const first = chooseTrack(value, 2, matched(value.tracks[2]).match)
+  expect(first.next).toBe(3)
+  const skip = chooseTrack(first.draft, first.next)
+  expect(skip.next).toBe(0)
+  const requested = []
+  const progress = []
+  const final = await resolveImport(
+    skip.draft,
+    new AbortController().signal,
+    async (track) => {
+      requested.push(track.title)
+      return matched(track)
+    },
+    (_, __, processed) => progress.push(processed),
+    true,
+  )
+  expect(requested).toEqual([
+    'A',
+  ])
+  expect(progress).toEqual([
+    3,
+    4,
+  ])
+  expect(importCounts(final)).toEqual({
+    total: 4,
+    matched: 3,
+    pending: 0,
+    review: 0,
+  })
+  expect(chooseTrack(skip.draft, 0, matched(value.tracks[0]).match).next).toBe(-1)
+})

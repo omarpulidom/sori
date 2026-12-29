@@ -2625,3 +2625,81 @@ test('v9 migration recovers the oldest available dates without dating unknown fa
   expect(migrated.readTrackLibrary().addedAtById[album]).toBe(300)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
+
+test('imports continue without a screen, save complete matches once and retain incomplete drafts', async () => {
+  const { repository } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  mock.module('../src/lib/i18n', () => ({
+    translateNow: (message) => message,
+    knownMessage: (_, fallback) => fallback,
+  }))
+  mock.module('../src/api/PlaylistImport/PlaylistImport.Service', () => ({
+    PlaylistImportService: {
+      resolve: async (track) =>
+        track.title === 'Missing'
+          ? {
+              ...track,
+              state: 'missing',
+            }
+          : {
+              ...track,
+              state: 'matched',
+              match: remoteTrack,
+            },
+    },
+  }))
+  const { usePlaylistImports } = await import('../src/store/playlistImports')
+  const draft = {
+    id: 'import-active',
+    source: 'spotify',
+    title: 'First',
+    tracks: [
+      {
+        title: 'Test',
+        state: 'pending',
+      },
+    ],
+  }
+  const state = usePlaylistImports.getState
+  state().load()
+  const unsubscribe = usePlaylistImports.subscribe(() => {})
+  const job = state().start(draft)
+  expect(state().active).toBe(draft.id)
+  unsubscribe()
+  await job
+  expect(state().active).toBeUndefined()
+  expect(state().drafts).toHaveLength(0)
+  expect(repository.readPlaylists().playlists[0].trackIds).toEqual([
+    remoteTrackId,
+  ])
+  expect(state().completed.playlistId).toBe(repository.readPlaylists().playlists[0].id)
+  await state().start(draft)
+  expect(repository.readPlaylists().playlists).toHaveLength(1)
+
+  const partial = {
+    ...draft,
+    id: 'partial',
+    tracks: [
+      ...draft.tracks,
+      {
+        title: 'Missing',
+        state: 'pending',
+      },
+    ],
+  }
+  const started = state().start(partial)
+  state().pause()
+  await started
+  expect(state().drafts[0].tracks[0].state).toBe('pending')
+  await state().start(state().drafts[0])
+  expect(state().drafts[0].tracks[1].state).toBe('missing')
+  expect(repository.readPlaylists().playlists).toHaveLength(1)
+  const { usePlaylistImports: restored } = await import('../src/store/playlistImports.ts?restored')
+  restored.getState().load()
+  expect(restored.getState().drafts).toEqual(state().drafts)
+  restored.getState().save(restored.getState().drafts[0])
+  expect(repository.readPlaylists().playlists).toHaveLength(2)
+  expect(restored.getState().drafts).toHaveLength(0)
+})
