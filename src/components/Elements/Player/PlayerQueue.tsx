@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Alert, Pressable, Text, View } from 'react-native'
 import {
   type ReorderableTrackEntry as QueueEntry,
   ReorderableTrackList,
@@ -107,7 +107,27 @@ export function PlayerQueue() {
             className='rounded-full px-[12px] py-[6px] disabled:opacity-40'
             accessibilityRole='button'
             accessibilityLabel={t('Borrar próximas canciones')}
-            onPress={clearUpcomingQueue}
+            onPress={() =>
+              Alert.alert(
+                t('Borrar próximas canciones'),
+                t('Se quitarán {count} canciones de la cola.', {
+                  count: rows.length,
+                }),
+                [
+                  {
+                    text: t('Cancelar'),
+                    style: 'cancel',
+                  },
+                  {
+                    text: t('Borrar próximas canciones'),
+                    style: 'destructive',
+                    onPress: () => {
+                      if (isCurrent()) clearUpcomingQueue()
+                    },
+                  },
+                ],
+              )
+            }
           >
             <Text
               className='font-inter-medium text-[13px]'
