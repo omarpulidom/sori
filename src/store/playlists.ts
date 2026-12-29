@@ -129,9 +129,10 @@ export const usePlaylistStore = create<PlaylistState>()(
           if (existing)
             return {
               playlists: state.playlists.map((playlist) =>
-                playlist.id === id
+                playlist.id === id && playlist.removedFromLibrary
                   ? {
                       ...playlist,
+                      addedAt: Date.now(),
                       removedFromLibrary: false,
                     }
                   : playlist,
@@ -198,6 +199,7 @@ export const usePlaylistStore = create<PlaylistState>()(
             playlist.id === id && playlist.removedFromLibrary
               ? {
                   ...playlist,
+                  addedAt: Date.now(),
                   removedFromLibrary: false,
                 }
               : playlist,

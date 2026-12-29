@@ -11,7 +11,7 @@ import { AddToPlaylistOptions } from '@/components/Elements/OptionsMenu/Collecti
 import { MenuAction, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { PlaylistOptions } from '@/components/Elements/OptionsMenu/PlaylistOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
-import { homeArtworkRailHeight } from '@/lib/homeSections'
+import { homeArtworkRailHeight, recentHomePlaylists } from '@/lib/homeSections'
 import { useTranslation } from '@/lib/i18n'
 import { getPlaylistTracks } from '@/lib/musicData'
 import { sortSongs } from '@/lib/musicSorting'
@@ -20,8 +20,6 @@ import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useViewPreferences } from '@/store/viewPreferences'
 import { PlaylistCover, playlistCoverRadius } from './PlaylistCover'
-
-const RECENT_PLAYLIST_LIMIT = 3
 
 export function RecentPlaylists() {
   const t = useTranslation()
@@ -46,12 +44,7 @@ export function RecentPlaylists() {
   const sortPreference = useViewPreferences((state) => state.collectionSorts[sortKey])
   const setCollectionSort = useViewPreferences((state) => state.setCollectionSort)
   const menuTracks = menuPlaylist ? sortSongs(getPlaylistTracks(menuPlaylist), sortPreference) : []
-  const recent = [
-    ...playlists,
-  ]
-    .filter((playlist) => !playlist.removedFromLibrary)
-    .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
-    .slice(0, RECENT_PLAYLIST_LIMIT)
+  const recent = recentHomePlaylists(playlists)
 
   function closeMenu() {
     setMenu(undefined)

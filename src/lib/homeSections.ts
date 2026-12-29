@@ -1,3 +1,13 @@
+import type { MusicPlaylist } from '@/lib/musicDb/models'
+
+export function recentHomePlaylists(playlists: readonly MusicPlaylist[]) {
+  const recent = (list: MusicPlaylist) => Math.max(list.addedAt, list.lastPlayedAt)
+  return playlists
+    .filter((list) => !list.removedFromLibrary)
+    .sort((a, b) => recent(b) - recent(a) || b.addedAt - a.addedAt)
+    .slice(0, 3)
+}
+
 export const homeSectionLabels = {
   'recently-added': 'Agregados recientemente',
   'recently-played': 'Reproducidos recientemente',
