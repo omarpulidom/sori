@@ -10,7 +10,9 @@ import { useArtistLibrary } from '@/store/artistLibrary'
 function CollectionLibraryActions({
   item,
   kind,
+  onClose,
 }: {
+  onClose: () => void
   item: {
     id: string
     catalogItem?: CatalogItem
@@ -45,9 +47,12 @@ function CollectionLibraryActions({
           icon={artistSaved ? 'trash-outline' : 'add-circle-outline'}
           destructive={artistSaved}
           label={artistSaved ? t('Eliminar de la biblioteca') : t('Agregar a biblioteca')}
-          onPress={() =>
-            artistSaved ? removeArtist(item.id) : addArtist(item.id, item.catalogItem)
-          }
+          onPress={() => {
+            if (artistSaved) {
+              removeArtist(item.id)
+              onClose()
+            } else addArtist(item.id, item.catalogItem)
+          }}
         />
       )}
     </>
@@ -93,7 +98,7 @@ export function MusicItemMenu({
             {item.artist}
           </Text>
           <MenuAction icon={icon} label={actionLabel} onPress={onSelect} />
-          <CollectionLibraryActions item={item} kind={kind} />
+          <CollectionLibraryActions item={item} kind={kind} onClose={onClose} />
           {additionalActions}
         </>
       )}
