@@ -40,7 +40,6 @@ export const english = {
   'Cancelar pendientes': 'Cancel pending downloads',
   'Se agregaron {added} de {count} canciones.': 'Added {added} of {count} songs.',
   '{title} · Ya agregada': '{title} · Already added',
-  'En Biblioteca por {sources}': 'In Library via {sources}',
   'La lista cambió. Vuelve a seleccionar la canción.':
     'The playlist changed. Select the song again.',
   'Se quitará solo esta aparición de «{title}».':
