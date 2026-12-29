@@ -1,7 +1,14 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useIsFocused } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import {
@@ -122,7 +129,11 @@ function ReleaseCard({
   const accent = useAppAccent()
 
   const { artworkRef, openCollection, isArtworkHidden } = useHomeAlbumArtwork('releases')
-  const { data: albumDetail } = CatalogHooks.useCollectionDetail(item, true, loadDetails)
+  const { data: albumDetail, detail: albumQuery } = CatalogHooks.useCollectionDetail(
+    item,
+    true,
+    loadDetails,
+  )
   const album = albumDetail?.item ?? item
   const [cachedArtist] = useState(() =>
     readNewReleaseArtistArtwork().find(({ releaseId }) => releaseId === item.id),
@@ -204,6 +215,8 @@ function ReleaseCard({
     ],
   )
   const trackCount = tracks.length
+  const waiting = !trackCount && albumQuery.isFetching
+  const retry = !trackCount && !waiting && (albumQuery.isError || albumQuery.isPaused)
 
   return (
     <View
@@ -294,6 +307,20 @@ function ReleaseCard({
             >
               {album.title}
             </Text>
+            {!trackCount && (
+              <Text
+                accessibilityLiveRegion='polite'
+                className='font-inter-regular text-[12px] text-muted'
+              >
+                {waiting
+                  ? t('Cargando…')
+                  : retry
+                    ? t('No se pudo cargar la colección.')
+                    : albumDetail
+                      ? t('Sin canciones')
+                      : ''}
+              </Text>
+            )}
             {trackCount > 0 && (
               <Text className='font-inter-regular text-[12px] text-muted'>
                 {trackCount} {trackCount === 1 ? t('canción') : t('canciones')}
@@ -305,19 +332,34 @@ function ReleaseCard({
           className='w-[42px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
           style={accent.styles.button}
           accessibilityRole='button'
-          accessibilityLabel={t('Reproducir {title}', {
-            title: album.title,
-          })}
+          accessibilityLabel={
+            waiting
+              ? t('Cargando…')
+              : retry
+                ? t('Reintentar')
+                : t('Reproducir {title}', {
+                    title: album.title,
+                  })
+          }
           accessibilityState={{
-            disabled: !trackCount,
+            busy: waiting,
+            disabled: !trackCount && !retry,
           }}
-          disabled={!trackCount}
+          disabled={!trackCount && !retry}
           onPress={() => {
+            if (retry) {
+              void albumQuery.refetch()
+              return
+            }
             getMusicRepository().rememberCatalogItem(album)
             usePlayerStore.getState().playQueue(tracks)
           }}
         >
-          <Ionicons name='play' size={24} color='#fff' />
+          {waiting ? (
+            <ActivityIndicator color='#fff' />
+          ) : (
+            <Ionicons name={retry ? 'refresh' : 'play'} size={24} color='#fff' />
+          )}
         </Pressable>
       </View>
     </View>
