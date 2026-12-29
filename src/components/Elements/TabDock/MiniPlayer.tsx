@@ -223,9 +223,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                     >
                       {restored
                         ? t('La canción anterior ya no está disponible')
-                        : isLoading
-                          ? t('Cargando audio')
-                          : catalogCredit(t, track)}
+                        : catalogCredit(t, track)}
                     </Text>
                   </View>
                 </Animated.View>
