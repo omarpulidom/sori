@@ -109,6 +109,7 @@ import {
   chooseTrack,
   importCounts,
   resolveImport,
+  reviewCandidates,
 } from '../src/api/PlaylistImport/PlaylistImport.Progress'
 
 test('detects playlist services and rejects non-playlists and misleading hosts', () => {
@@ -270,6 +271,37 @@ test('review advances by occurrence, wraps and never retries skipped or confirme
   }
   const first = chooseTrack(value, 2, matched(value.tracks[2]).match)
   expect(first.next).toBe(3)
+  const original = first.draft.tracks[2].match
+  const replacement = {
+    ...original,
+    id: 'manual-replacement',
+  }
+  const corrected = chooseTrack(first.draft, 2, replacement)
+  expect(first.draft.tracks[2].match).toBe(original)
+  expect(corrected.draft.tracks[2].match).toBe(replacement)
+  expect(
+    reviewCandidates({
+      ...corrected.draft.tracks[2],
+      candidates: [
+        original,
+      ],
+    }),
+  ).toEqual([
+    replacement,
+    original,
+  ])
+  expect(
+    reviewCandidates({
+      ...corrected.draft.tracks[2],
+      candidates: [
+        original,
+        replacement,
+      ],
+    }),
+  ).toEqual([
+    replacement,
+    original,
+  ])
   const skip = chooseTrack(first.draft, first.next)
   expect(skip.next).toBe(0)
   const requested = []

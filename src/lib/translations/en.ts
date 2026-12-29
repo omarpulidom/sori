@@ -1,4 +1,5 @@
 export const english = {
+  'Confirmar selección': 'Confirm selection',
   'Al activarlo se descargarán las nuevas canciones de favoritos, álbumes y listas. Las canciones anteriores no cambian.':
     'When enabled, new songs from favorites, albums and playlists will download. Existing songs are unaffected.',
   'Buscando canciones disponibles solo en video…': 'Checking for songs available only as videos…',

@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { appendSearchResults } from '@/api/Catalog/Catalog.VideoFallback'
+import { reviewCandidates } from '@/api/PlaylistImport/PlaylistImport.Progress'
 import type { ImportedTrack } from '@/api/PlaylistImport/PlaylistImport.Schemas'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
@@ -21,6 +22,7 @@ import { AppFontNames } from '@/components/fonts/font-names'
 import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
 import { catalogTrack } from '@/lib/musicData'
+import { ActionButton } from './ImportControls'
 
 function duration(ms?: number) {
   if (!ms) return ''
@@ -51,6 +53,7 @@ export function PlaylistMatchReview({
     return () => back.remove()
   }, [])
 
+  const [selectedId, setSelectedId] = useState(track.match?.id)
   const [reviewedTrack, setReviewedTrack] = useState(track)
   const initialQuery = [
     track?.title,
@@ -64,6 +67,7 @@ export function PlaylistMatchReview({
 
   if (reviewedTrack !== track) {
     setReviewedTrack(track)
+    setSelectedId(track.match?.id)
     setQuery(initialQuery)
     setSubmittedQuery(videoSearchEnabled ? initialQuery : '')
   }
@@ -85,13 +89,7 @@ export function PlaylistMatchReview({
   const searching =
     !!term && (results.isPending || results.isFetching || videosPending || fetchingMore)
   const suggestions = useMemo(
-    () =>
-      track?.candidates ??
-      (track?.match
-        ? [
-            track.match,
-          ]
-        : []),
+    () => reviewCandidates(track),
     [
       track,
     ],
@@ -114,6 +112,8 @@ export function PlaylistMatchReview({
     })
   }
   const candidates = edited ? [] : term ? ordered.items : suggestions
+
+  const selected = candidates.find((item) => item.id === selectedId)
 
   function search() {
     const next = query.trim()
@@ -186,6 +186,7 @@ export function PlaylistMatchReview({
             autoCorrect={false}
             value={query}
             onChangeText={(text) => {
+              setSelectedId(undefined)
               setQuery(text)
               if (!text.trim()) setSubmittedQuery('')
             }}
@@ -236,14 +237,21 @@ export function PlaylistMatchReview({
         }
         keyboardShouldPersistTaps='handled'
         data={candidates}
+        extraData={selectedId}
         keyExtractor={(item) => item.id}
         estimatedItemSize={59}
         maintainVisibleContentPosition={false}
         renderItem={({ item }) => (
           <Pressable
             className='flex-row items-center gap-[10px] min-h-[62px] py-[8px] border-b-hairline border-border'
-            accessibilityRole='button'
-            onPress={() => onSelect(item)}
+            accessibilityRole='radio'
+            accessibilityState={{
+              checked: item.id === selectedId,
+            }}
+            disabled={edited}
+            onPress={() => {
+              if (!edited) setSelectedId(item.id)
+            }}
           >
             <Artwork
               source={catalogTrack(item).artwork}
@@ -264,9 +272,9 @@ export function PlaylistMatchReview({
               </Text>
             </View>
             <Ionicons
-              name={item.id === track.match?.id ? 'checkmark-circle' : 'ellipse-outline'}
+              name={item.id === selectedId ? 'checkmark-circle' : 'ellipse-outline'}
               size={22}
-              color={item.id === track.match?.id ? accent.color : Colors.muted}
+              color={item.id === selectedId ? accent.color : Colors.muted}
             />
           </Pressable>
         )}
@@ -298,11 +306,18 @@ export function PlaylistMatchReview({
         }
       />
       <View
-        className='px-[22px] pt-2'
+        className='px-[22px] pt-2 gap-2'
         style={{
           paddingBottom: Math.max(12, insets.bottom),
         }}
       >
+        <ActionButton
+          label={t('Confirmar selección')}
+          disabled={!selected}
+          onPress={() => {
+            if (selected) onSelect(selected)
+          }}
+        />
         <Pressable
           className='rounded-full h-[48px] items-center justify-center'
           style={GlossyStyles.button}

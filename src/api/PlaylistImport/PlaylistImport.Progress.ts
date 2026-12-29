@@ -26,6 +26,17 @@ export function importCounts(draft: ImportDraft) {
   }
 }
 
+export function reviewCandidates(track: ImportedTrack) {
+  const candidates = track.candidates ?? []
+  const match = track.match
+  return match
+    ? [
+        match,
+        ...candidates.filter((item) => item.id !== match.id),
+      ]
+    : candidates
+}
+
 export function chooseTrack(draft: ImportDraft, index: number, match?: CatalogItem) {
   const tracks = [
     ...draft.tracks,
