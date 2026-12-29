@@ -72,6 +72,15 @@ const confirmedAudioIds = new Map<string, string[]>()
 const RELEASE_CATALOG_STALE_TIME = 15 * 60_000
 const verify = verificationQueue(3)
 
+export function albumMetadataKey(id?: string) {
+  return [
+    'catalog',
+    'youtube-music',
+    'album-metadata',
+    id,
+  ] as const
+}
+
 export function catalogDetailKey(item: CatalogItem | null) {
   return [
     'catalog',
@@ -1155,6 +1164,16 @@ async function preferAlbumAudio(tracks: CatalogItem[], album: CatalogItem, signa
 
   const albumMatches = await findSongs(`${album.title} ${album.subtitle ?? ''}`)
   const preferred = tracks.map((track) => preferAlbumTrackAudio(track, albumMatches))
+  function publish() {
+    signal?.throwIfAborted()
+    queryClient.setQueryData(albumMetadataKey(album.id), {
+      item: album,
+      items: [
+        ...preferred,
+      ],
+    })
+  }
+  if (preferred.some((track, i) => track !== tracks[i])) publish()
   const pending = preferred.flatMap((track, index) =>
     isMusicVideo(track)
       ? [
@@ -1177,6 +1196,7 @@ async function preferAlbumAudio(tracks: CatalogItem[], album: CatalogItem, signa
         preferred[index] = matched === track ? await findLinkedAudio(track) : matched
       }),
     )
+    publish()
   }
   return preferred
 }
@@ -1239,9 +1259,21 @@ export class CatalogService {
 
   static async albumMetadata(item: CatalogItem, signal?: AbortSignal) {
     signal?.throwIfAborted()
-    const catalog = await getSession()
+    // A menu closing must not cancel a shared browse needed by the album screen.
+    const result = await queryClient.fetchQuery({
+      queryKey: albumMetadataKey(item.id),
+      staleTime: 5 * 60_000,
+      retry: false,
+      queryFn: ({ signal: shared }) =>
+        measureCatalogPage('album_metadata', shared, async (link) => {
+          const catalog = await getSession()
+          link(catalog)
+          shared.throwIfAborted()
+          return readAlbumMetadata(catalog, item, shared)
+        }),
+    })
     signal?.throwIfAborted()
-    return readAlbumMetadata(catalog, item, signal)
+    return result
   }
 
   static async trackArtworkVariants(song: CatalogItem, signal?: AbortSignal) {
@@ -1556,9 +1588,12 @@ export class CatalogService {
         break
       }
       case 'album': {
-        const album = await readAlbumMetadata(catalog, item, signal)
+        const album = await CatalogService.albumMetadata(item, signal)
         detail = album.item
-        items = await preferAlbumAudio(album.items, detail, signal).catch((error: unknown) => {
+        items = await measureCatalogPage('album_audio_variants', signal, (link) => {
+          link(catalog)
+          return preferAlbumAudio(album.items, detail, signal)
+        }).catch((error: unknown) => {
           signal?.throwIfAborted()
           diagnosticFailure(
             'catalog',

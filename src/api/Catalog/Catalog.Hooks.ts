@@ -1,6 +1,7 @@
 import {
   hashKey,
   queryOptions,
+  skipToken,
   type UseQueryResult,
   useInfiniteQuery,
   useQueries,
@@ -20,13 +21,14 @@ import {
 import { readNewReleasesCache, writeNewReleasesCache } from './Catalog.NewReleasesCache'
 import {
   type CatalogBrowseReference,
+  type CatalogDetail,
   CatalogDetailSchema,
   type CatalogItem,
   type CatalogKind,
   type CatalogPage,
   type CatalogSearchKind,
 } from './Catalog.Schemas'
-import { CatalogService, catalogDetailKey } from './Catalog.Service'
+import { albumMetadataKey, CatalogService, catalogDetailKey } from './Catalog.Service'
 import { hasAudioVersion, isMusicVideo, isSearchVideoCandidate } from './Catalog.VideoFallback'
 
 function nextCursor(
@@ -430,6 +432,13 @@ export class CatalogHooks {
       initialDataUpdatedAt: cached?.updatedAt,
       placeholderData: cached?.data,
     })
+    const metadata = useQuery<CatalogDetail>({
+      queryFn: skipToken,
+      queryKey: albumMetadataKey(item?.kind === 'album' ? item.id : undefined),
+      enabled: false,
+    })
+    const preview =
+      enabled && item?.kind === 'album' && !detail.data && !cached ? metadata.data : undefined
     const data = detail.isPlaceholderData ? undefined : detail.data
     const updatedAt = detail.dataUpdatedAt
     const cachedAt = cached?.updatedAt ?? 0
@@ -445,7 +454,8 @@ export class CatalogHooks {
     ])
     return {
       detail,
-      data: detail.data ?? cached?.data,
+      data: detail.data ?? cached?.data ?? preview,
+      isPreview: !!preview,
       isPersistedData:
         cached !== undefined && (!data || (data === cached.data && updatedAt === cachedAt)),
     }

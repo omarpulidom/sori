@@ -304,10 +304,12 @@ export function MusicList({
   const keyExtractor = useCallback(
     (item: MusicItem, index: number) =>
       collectionRow
-        ? `${item.id}:${index}`
+        ? (collection?.trackMenuSource?.kind === 'album' && isTrack(item) && item.albumRowKey) ||
+          `${item.id}:${index}`
         : `${isTrack(item) ? 'track' : itemCollection(item).kind}:${item.id}`,
     [
       collectionRow,
+      collection?.trackMenuSource?.kind,
     ],
   )
   const [menuSelection, setMenuSelection] = useState<{

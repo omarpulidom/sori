@@ -58,6 +58,30 @@ export function trackReleaseQuery(
           else running--
         }
       }
+      // Browse the direct release before broader searches finish. Use the
+      // same promise again below for verification against linked versions.
+      const direct = song.album
+      const directLookup = direct
+        ? run(() =>
+            CatalogService.albumMetadata(
+              {
+                ...direct,
+                kind: 'album',
+                provider: song.provider,
+              },
+              signal,
+            ),
+          ).then((detail) => {
+            signal.throwIfAborted()
+            if (
+              detail.items.some((track) => track.kind === 'song' && confirmedRecording(track, song))
+            )
+              publish?.(detail.item)
+            return detail
+          })
+        : undefined
+      // Verification consumes the rejection after the searches have settled.
+      void directLookup?.catch(() => undefined)
       const query = `${albumTrackTitle(song)} ${song.artists?.map((artist) => artist.title).join(' ') || song.subtitle || ''}`
       const [songSearch, releaseSearch, mixedSearch, linked] = await Promise.allSettled([
         run(() => CatalogService.search(query, 'song', signal)),
@@ -129,7 +153,9 @@ export function trackReleaseQuery(
       const verifyReleases = async (candidates: CatalogItem[], discovered: boolean) => {
         const verified = await Promise.allSettled(
           candidates.map(async (album) => {
-            const detail = await run(() => CatalogService.albumMetadata(album, signal))
+            const detail = await (directLookup && direct?.id === album.id
+              ? directLookup
+              : run(() => CatalogService.albumMetadata(album, signal)))
             signal.throwIfAborted()
             const tracks = detail.items.filter((item) => item.kind === 'song')
             const verifiedRecording =

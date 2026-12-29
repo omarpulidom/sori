@@ -88,6 +88,7 @@ import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
 import { backFromCollection, useBackWhenUnavailable } from '@/lib/collectionNavigation'
+import { diagnostic } from '@/lib/diagnostics'
 import { catalogCredit, knownMessage, useTranslation } from '@/lib/i18n'
 import { preferKnownAlbumAudio } from '@/lib/knownAlbumAudio'
 import {
@@ -108,6 +109,7 @@ import {
   removePlaylistArtwork,
   savePlaylistArtwork,
 } from '@/lib/playlistArtwork'
+import { confirmedRecording } from '@/lib/recordingIdentity'
 import { useVisibleStore } from '@/lib/useVisibleStore'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -223,11 +225,29 @@ function RemoteCollectionContent({
     detail,
     data: resolvedDetail,
     isPersistedData,
+    isPreview,
   } = CatalogHooks.useCollectionDetail(
     item,
     cacheDetail || albumSaved || artistSaved || recentlyPlayed,
   )
-  const freshDetail = isPersistedData ? undefined : resolvedDetail
+  const [openedAt] = useState(() => performance.now())
+  const measured = useRef(false)
+  useEffect(() => {
+    if (!resolvedDetail || measured.current) return
+    measured.current = true
+    diagnostic('catalog', 'collection_content_ready', {
+      operation: item.kind,
+      elapsedMs: performance.now() - openedAt,
+      itemCount: resolvedDetail.items.length,
+      stage: isPreview ? 'preview' : 'detail',
+    })
+  }, [
+    resolvedDetail,
+    item.kind,
+    openedAt,
+    isPreview,
+  ])
+  const freshDetail = isPersistedData || isPreview ? undefined : resolvedDetail
   const remoteItems = resolvedDetail?.items
   const focused = useIsFocused()
   const navigation = useNavigation()
@@ -243,6 +263,7 @@ function RemoteCollectionContent({
     ],
   )
   useEffect(() => {
+    if (isPreview) return
     if (item.kind === 'album' && albumSaved) {
       const { items, updated } = reconcileAlbumTracks(item.id, freshDetail?.items)
       const repository = getMusicRepository()
@@ -258,6 +279,7 @@ function RemoteCollectionContent({
     }
   }, [
     freshDetail,
+    isPreview,
     albumSaved,
     artistSaved,
     item,
@@ -281,7 +303,7 @@ function RemoteCollectionContent({
     ],
   )
   const viewingSongs = item.kind === 'artist' && view === 'songs'
-  const loading = detail.isPending || (viewingSongs && songs.isPending)
+  const loading = (detail.isPending && !resolvedDetail) || (viewingSongs && songs.isPending)
   const error = detail.isError || (viewingSongs && songs.isError && !songs.isFetchNextPageError)
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = songs
   const loadMore = useCallback(() => {
@@ -399,9 +421,12 @@ function CollectionContent({
     () =>
       remote?.items
         .filter((item) => item.kind === 'song')
-        .map((track) =>
+        .map((track, index) =>
           remote.item.kind === 'album'
-            ? catalogAlbumTrack(track, remote.item)
+            ? {
+                ...catalogAlbumTrack(track, remote.item),
+                albumRowKey: `album:${remote.item.id}:${index}`,
+              }
             : catalogTrack(track),
         ),
     [
@@ -702,7 +727,20 @@ function CollectionContent({
   )
 
   const sameQueue =
-    tracks.length === queue.length && tracks.every((track, index) => track.id === queue[index].id)
+    tracks.length === queue.length &&
+    tracks.every((track, index) => {
+      const other = queue[index]
+      return (
+        track.id === other.id ||
+        !!(
+          album &&
+          track.catalogItem &&
+          other.catalogItem &&
+          track.albumId === other.albumId &&
+          confirmedRecording(track.catalogItem, other.catalogItem)
+        )
+      )
+    })
   const shuffleActive = sameQueue && shuffleOrder !== null
   const recentEntry = useMemo(
     () =>
@@ -718,7 +756,7 @@ function CollectionContent({
   )
   const initialIndex = Math.max(
     0,
-    tracks.findIndex((track) => track.id === currentTrack?.id),
+    sameQueue ? trackIndex : tracks.findIndex((track) => track.id === currentTrack?.id),
   )
   const scrollPosition = useSharedValue(initialIndex)
   const leadingSpace = useSharedValue(-1)
@@ -1057,7 +1095,7 @@ function CollectionContent({
     backFromCollection()
   }
 
-  const playingTrackId = isPlaying && sameQueue ? currentTrack?.id : undefined
+  const playingTrackId = isPlaying && sameQueue ? tracks[trackIndex]?.id : undefined
   const metadata = (numberOfLines?: number) => (
     <>
       <Text

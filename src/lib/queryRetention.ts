@@ -12,6 +12,7 @@ const families = {
   detail: [
     'detail-v8',
     'album-header',
+    'album-metadata',
     'artist-song-pages',
     'artist-releases',
   ],

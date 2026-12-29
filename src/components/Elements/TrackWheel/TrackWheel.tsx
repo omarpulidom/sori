@@ -280,9 +280,13 @@ export function TrackWheel({
   })
   const [firstBatchKey, setFirstBatchKey] = useState<string | null>(null)
   const keys = useMemo(
-    () => trackKeys(tracks),
+    () =>
+      trackMenuSource?.kind === 'album' && tracks.every((t) => t.albumRowKey)
+        ? tracks.map((t) => t.albumRowKey ?? t.id)
+        : trackKeys(tracks),
     [
       tracks,
+      trackMenuSource?.kind,
     ],
   )
   const [selection, setSelection] = useState(() => ({

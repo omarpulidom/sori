@@ -17,6 +17,7 @@ import { albumFromSong } from '@/lib/recentMusic'
 import { recordingTitle, sameRecording } from '@/lib/recordingIdentity'
 
 export type PlayerTrack = VinylAlbum & {
+  albumRowKey?: string
   playlistPosition?: number
   albumId: string
   albumTitle: string

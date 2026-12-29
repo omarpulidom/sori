@@ -1,5 +1,5 @@
 import { LegendList } from '@legendapp/list/react-native'
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -320,6 +320,7 @@ export function TrackOptionsMenu({
   const [requested, setRequested] = useState<string>()
   const activeTrack = useRef<string | undefined>(undefined)
   const { data: verified } = useQuery<CatalogItem[]>({
+    queryFn: skipToken,
     queryKey: verifiedKey(song?.id),
     enabled: false,
   })

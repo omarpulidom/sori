@@ -195,3 +195,49 @@ test('complete releases survive a cold cache and a later incomplete response', a
     Object.assign(service, original)
   }
 })
+
+test('direct album is available before slow artwork searches and is only fetched once', async () => {
+  const original = {
+    ...service,
+  }
+  let finish
+  const slow = new Promise((resolve) => {
+    finish = resolve
+  })
+  const album = {
+    ...song,
+    kind: 'album',
+    id: 'direct',
+    releaseType: 'album',
+  }
+  const publish = mock()
+  try {
+    service.search = () => slow
+    service.albumMetadata = mock(async () => ({
+      item: album,
+      items: [
+        song,
+      ],
+    }))
+    const pending = trackReleaseQuery(
+      {
+        ...song,
+        album,
+      },
+      [],
+      publish,
+    ).queryFn({
+      signal: new AbortController().signal,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(publish).toHaveBeenCalledWith(album)
+    finish([])
+    expect((await pending).appearances).toEqual([
+      album,
+    ])
+    expect(service.albumMetadata).toHaveBeenCalledTimes(1)
+  } finally {
+    finish([])
+    Object.assign(service, original)
+  }
+})
