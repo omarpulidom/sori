@@ -38,7 +38,7 @@ import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
-import { CollectionSummary } from './CollectionSummary'
+import { CollectionSummary, type SummaryStatus } from './CollectionSummary'
 import { useWheelMotion } from './useWheelMotion'
 import {
   TRACK_ACTION_HEIGHT,
@@ -248,6 +248,7 @@ export function TrackWheel({
   topOverlap = 0,
   focusRequest,
   trackMenuSource,
+  summaryStatus,
   onPlay,
 }: {
   tracks: PlayerTrack[]
@@ -262,6 +263,7 @@ export function TrackWheel({
   }
   playingTrackId?: string
   trackMenuSource?: TrackMenuSource
+  summaryStatus?: SummaryStatus
   onPlay: (index: number) => void
 }) {
   const t = useTranslation()
@@ -635,12 +637,12 @@ export function TrackWheel({
                 style={[
                   {
                     top: metrics.centerY,
-                    marginTop: metrics.rowHeight / 2 + 8,
+                    marginTop: metrics.rowHeight / 2 + (summaryStatus === 'loading' ? 18 : 8),
                   },
                   summaryStyle,
                 ]}
               >
-                <CollectionSummary tracks={tracks} />
+                <CollectionSummary tracks={tracks} status={summaryStatus} />
               </Animated.View>
             </View>
           )}

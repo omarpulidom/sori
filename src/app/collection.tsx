@@ -81,7 +81,10 @@ import {
 } from '@/components/Elements/TabDock/DockContext'
 import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
-import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
+import {
+  CollectionSummary,
+  type SummaryStatus,
+} from '@/components/Elements/TrackWheel/CollectionSummary'
 import { CurveArtworkBackdrop } from '@/components/Elements/TrackWheel/CurveArtworkBackdrop'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
@@ -322,6 +325,19 @@ function RemoteCollectionContent({
     if (detail.isError) void detail.refetch()
     if (viewingSongs && songs.isError) void songs.refetch()
   }
+  // Top songs can be visible before the first page. Keep totals hidden
+  // between pages as well, even when the next request hasn't started yet.
+  const summaryStatus: SummaryStatus = viewingSongs
+    ? songs.isError
+      ? 'error'
+      : songs.isPending || songs.hasNextPage || songs.isFetchingNextPage
+        ? 'loading'
+        : 'ready'
+    : detail.isError && !resolvedDetail
+      ? 'error'
+      : loading || isPreview
+        ? 'loading'
+        : 'ready'
   const pageStatus = songs.isFetchNextPageError ? (
     <CatalogStatus
       message='No se pudieron cargar más canciones'
@@ -331,8 +347,6 @@ function RemoteCollectionContent({
         })
       }
     />
-  ) : songs.isFetchingNextPage ? (
-    <CatalogStatus message='Cargando más canciones…' />
   ) : undefined
   return (
     <CollectionContent
@@ -350,6 +364,7 @@ function RemoteCollectionContent({
           : undefined
       }
       remotePageStatus={pageStatus}
+      summaryStatus={summaryStatus}
     />
   )
 }
@@ -365,6 +380,7 @@ function CollectionContent({
   remoteRetry,
   remoteLoadMore,
   remotePageStatus,
+  summaryStatus,
 }: CollectionParams & {
   remote?: CatalogDetail
   remoteReady?: boolean
@@ -373,6 +389,7 @@ function CollectionContent({
   remoteRetry?: () => void
   remoteLoadMore?: () => void
   remotePageStatus?: ReactElement
+  summaryStatus?: SummaryStatus
 }) {
   const t = useTranslation()
 
@@ -1670,7 +1687,7 @@ function CollectionContent({
                     </>
                   ) : (
                     <View className='pt-[18px] pb-[8px]'>
-                      <CollectionSummary tracks={tracks} />
+                      {hasTracks && <CollectionSummary tracks={tracks} status={summaryStatus} />}
                       {remoteError && hasTracks && (
                         <CatalogStatus
                           message='No se pudo actualizar la colección'
@@ -1702,6 +1719,7 @@ function CollectionContent({
               focusRequest={focusRequest}
               playingTrackId={playingTrackId}
               trackMenuSource={trackMenuSource}
+              summaryStatus={summaryStatus}
               onPlay={playTrack}
             />
             {(remoteError || remotePageStatus) && (
