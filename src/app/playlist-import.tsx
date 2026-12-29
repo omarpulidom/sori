@@ -454,6 +454,7 @@ function LinkEntry({
 }
 
 export default function PlaylistImportScreen() {
+  const t = useTranslation()
   const [preview, setPreview] = useState<ImportDraft>()
   const [id, setId] = useState<string>()
   const load = usePlaylistImports((s) => s.load)
@@ -461,6 +462,38 @@ export default function PlaylistImportScreen() {
   const current = usePlaylistImports((s) => s.drafts.find((item) => item.id === id))
   const completed = usePlaylistImports((s) => s.completed)
   const focused = useIsFocused()
+  useEffect(() => {
+    if (!focused || !completed || usePlaylistImports.getState().notifiedId === completed.id) return
+    usePlaylistImports.setState({
+      notifiedId: completed.id,
+    })
+    if (id === completed.id) return
+    Alert.alert(
+      t('Lista guardada'),
+      t('La importación terminó. Encontrarás la lista en Biblioteca.'),
+      [
+        {
+          text: t('Listo'),
+        },
+        {
+          text: t('Abrir'),
+          onPress: () =>
+            router.push({
+              pathname: '/collection',
+              params: {
+                kind: 'playlist',
+                id: completed.playlistId,
+              },
+            }),
+        },
+      ],
+    )
+  }, [
+    t,
+    completed,
+    focused,
+    id,
+  ])
   useEffect(() => {
     load()
   }, [

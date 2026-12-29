@@ -3,6 +3,10 @@ export const english = {
   'Actualizando resultados…': 'Updating results…',
   'Resultados para «{query}»': 'Results for “{query}”',
   'Pulsa Buscar para actualizar las coincidencias': 'Tap Search to update matches',
+  'La importación terminó. Encontrarás la lista en Biblioteca.':
+    'Import complete. Find the playlist in Library.',
+  'Lista guardada': 'Playlist saved',
+  Abrir: 'Open',
   'Descargas pendientes': 'Downloads pending',
   Preparando: 'Preparing',
   'Se conservan los cambios de canciones. Revisa el nombre y la portada.':

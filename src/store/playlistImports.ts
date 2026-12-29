@@ -41,6 +41,7 @@ type State = {
     id: string
     message: Message
   }
+  notifiedId?: string
   completed?: {
     id: string
     playlistId: string
