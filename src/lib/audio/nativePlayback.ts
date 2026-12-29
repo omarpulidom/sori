@@ -268,6 +268,7 @@ export function startNativePlayback(options: Options) {
   let job: Job | undefined
   let leaseSequence = 0
   let scanNeeded = true
+  let downloadingId: string | undefined
   let lockScreenActive = false
   const leases = new Map<string, SourceLease>()
   const failedPrefetch = new Map<string, number>()
@@ -1052,8 +1053,12 @@ export function startNativePlayback(options: Options) {
         targetCount: reserved.length,
       })
     }
+    // The download publishes its verified file through downloadSubscription.
     const id = reserved.find(
-      (id) => !prepared.has(id) && (failedPrefetch.get(id) ?? 0) <= Date.now(),
+      (id) =>
+        !prepared.has(id) &&
+        (failedPrefetch.get(id) ?? 0) <= Date.now() &&
+        (!downloadingId || trackFor(id)?.id !== downloadingId),
     )
     const track = id ? trackFor(id) : undefined
     if (id && track) void prepareRemote(id, track, false, -1, 0)
@@ -1140,6 +1145,9 @@ export function startNativePlayback(options: Options) {
       .catch(() => undefined)
   })
   const downloadSubscription = useTrackDownloads.subscribe((state, previous) => {
+    if (state.records !== previous.records) {
+      downloadingId = state.records.find((record) => record.status === 'downloading')?.trackId
+    }
     if (state.readyRecords !== previous.readyRecords) {
       scanNeeded = true
       schedulePump()
