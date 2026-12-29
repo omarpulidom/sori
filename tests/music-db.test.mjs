@@ -129,7 +129,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readCatalogItems('album')).toEqual([])
   expect(repository.readCatalogItems('song')).toEqual([])
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(10)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(11)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -337,7 +337,7 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
   db.close()
   connections.splice(connections.indexOf(db), 1)
   const { db: reopenedDb, repository: reopened } = connect(filename)
-  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(10)
+  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(11)
   expect(
     reopenedDb
       .query('PRAGMA table_info(playlists)')
@@ -1997,7 +1997,7 @@ test('downloads migrate from version 5 and share an asset between collections', 
     'DROP TABLE library_track_dates; DROP TABLE catalog_collection_cache; DROP TABLE download_lyrics; DROP TABLE download_requests; DROP TABLE audio_downloads; DROP TABLE playlist_imports; PRAGMA user_version = 5;',
   )
   const migrated = new MusicRepository(adapter)
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(10)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(11)
   expect(migrated.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
   migrated.requestDownloads(
     [
@@ -2911,4 +2911,24 @@ test('song details retain guests without assigning them to the release', async (
   reopened.rememberCatalogItem(joint)
   reopened.rememberCatalogItem(remoteTrack)
   expect(reopened.getCatalogItem('album', remoteAlbum.id).artists).toEqual(joint.artists)
+})
+
+test('version 10 adds durable batch staging without rewriting downloads or references', () => {
+  const { db, adapter, repository } = connect()
+  repository.requestDownloads(
+    [
+      remoteTrack,
+    ],
+    'playlist:retained',
+  )
+  const before = repository.readDownloads()
+  db.exec('DROP TABLE download_batches; PRAGMA user_version=10;')
+  const migrated = new MusicRepository(adapter)
+  expect(migrated.pendingDownloadBatches()).toEqual([])
+  expect(migrated.readDownloads()).toEqual(before)
+  const reopened = new MusicRepository(adapter)
+  expect(reopened.readDownloads()).toEqual(before)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(11)
+  expect(db.query('PRAGMA integrity_check').get().integrity_check).toBe('ok')
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })

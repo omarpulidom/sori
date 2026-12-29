@@ -156,8 +156,58 @@ export class CatalogRepository {
     )
   }
 
+  // Only live during a synchronous batch. Nested album and artist writes see
+  // the latest merged snapshot even when several songs share a release.
+  private batch?: Partial<Record<CatalogKind, Map<string, CatalogItem>>>
+
+  prepareDownloadSongs(songs: readonly CatalogItem[]) {
+    if (!songs.length) return
+    const previous = this.readByIds(
+      'song',
+      songs.map((song) => musicTrackId(song.id)),
+    )
+    const changed = songs.filter((song) => {
+      const stored = previous.get(musicTrackId(song.id))
+      return !stored || JSON.stringify(stored) !== JSON.stringify(CatalogItemSchema.parse(song))
+    })
+    if (!changed.length) return
+    const albums = new Set<string>()
+    const artists = new Set<string>()
+    for (const song of changed) {
+      const stored = previous.get(musicTrackId(song.id))
+      for (const source of [
+        stored,
+        song,
+      ]) {
+        if (source?.album) albums.add(source.album.id)
+        for (const artist of source?.artists ?? []) artists.add(artist.id)
+      }
+    }
+    const album = this.readByIds('album', albums)
+    for (const item of album.values())
+      for (const artist of item.artists ?? []) artists.add(artist.id)
+    const batch = {
+      song: previous,
+      album,
+      artist: this.readByIds('artist', artists),
+    }
+    // The repository applies this plan synchronously, without yielding between
+    // reading the snapshots and opening the transaction.
+    return () => {
+      this.batch = batch
+      try {
+        let wrote = false
+        for (const song of changed) if (this.put(song)) wrote = true
+        return wrote
+      } finally {
+        this.batch = undefined
+      }
+    }
+  }
+
   get(kind: CatalogKind, id: string): CatalogItem | undefined {
     const storageId = kind === 'song' ? musicTrackId(id) : id
+    if (this.batch?.[kind]) return this.batch[kind].get(storageId)
     const row = this.db.getFirstSync<{
       catalog_json: string | null
     }>(`SELECT catalog_json FROM ${catalogTables[kind]} WHERE id = ?`, storageId)
@@ -425,6 +475,7 @@ export class CatalogRepository {
         )
         break
     }
+    this.batch?.[merged.kind]?.set(merged.kind === 'song' ? musicTrackId(id) : id, merged)
     return true
   }
 

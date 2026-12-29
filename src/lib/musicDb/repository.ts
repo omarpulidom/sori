@@ -15,6 +15,7 @@ import type {
   SearchHistoryData,
   TrackLibraryData,
 } from './models'
+import { MUSIC_TRACK_PREFIX, musicTrackId } from './models'
 import { initializeMusicSchema, type MusicDatabase } from './schema'
 
 const PLAYLIST_PREFIX = 'youtube-music:playlist:'
@@ -293,7 +294,7 @@ export class MusicRepository {
         checksum: string | null
         recent_album_json: string | null
         error: string | null
-      }>('SELECT * FROM audio_downloads ORDER BY requested_at, track_id')
+      }>('SELECT * FROM audio_downloads ORDER BY requested_at, rowid')
       .map((row) => ({
         trackId: row.track_id,
         status: row.status,
@@ -343,27 +344,102 @@ export class MusicRepository {
     )
   }
 
-  requestDownloads(items: readonly CatalogItem[], scope: string) {
+  private downloadBatchJSON(
+    tracks: readonly {
+      id: string
+      catalogItem?: CatalogItem
+    }[],
+  ) {
+    return JSON.stringify(
+      tracks.map(({ id, catalogItem }) => ({
+        id,
+        catalogItem,
+      })),
+    )
+  }
+
+  stageDownloadBatch(
+    tracks: readonly {
+      id: string
+      catalogItem?: CatalogItem
+    }[],
+    scope?: string,
+  ) {
+    return this.db.runSync(
+      'INSERT INTO download_batches(scope,tracks_json) VALUES (?,?)',
+      scope ?? null,
+      this.downloadBatchJSON(tracks),
+    ).lastInsertRowId
+  }
+
+  updateDownloadBatch(
+    id: number,
+    tracks: readonly {
+      id: string
+      catalogItem?: CatalogItem
+    }[],
+  ) {
+    this.db.runSync(
+      'UPDATE download_batches SET tracks_json=? WHERE id=?',
+      this.downloadBatchJSON(tracks),
+      id,
+    )
+  }
+
+  pendingDownloadBatches() {
+    return this.db.getAllSync<{
+      id: number
+      scope: string | null
+      tracks_json: string
+    }>('SELECT * FROM download_batches ORDER BY id')
+  }
+
+  cancelDownloadBatch(id: number) {
+    this.db.runSync('DELETE FROM download_batches WHERE id=?', id)
+  }
+
+  prepareDownloadCatalog(items: readonly CatalogItem[]) {
+    const write = this.catalog.prepareDownloadSongs(items)
+    if (!write) return
+    let changed = false
     this.db.withTransactionSync(() => {
-      for (const item of items) {
-        if (item.kind !== 'song') continue
-        this.catalog.put(item)
-        const trackId = `youtube-music:${item.id}`
+      changed = write()
+    })
+    if (changed) this.catalogChanged()
+  }
+
+  requestDownloads(items: readonly CatalogItem[], scope?: string, preparedBatch?: number) {
+    const songs = items.filter((item) => item.kind === 'song')
+    if (!songs.length) return
+    const write = preparedBatch === undefined ? this.catalog.prepareDownloadSongs(songs) : undefined
+    let changed = false
+    const now = Date.now()
+    this.db.withTransactionSync(() => {
+      if (preparedBatch !== undefined) {
+        const deleted = this.db.runSync('DELETE FROM download_batches WHERE id=?', preparedBatch)
+        if (!deleted.changes) return
+      } else if (write) changed = write()
+      // SQLite's JSON table keeps the statement and bind count independent of
+      // collection size. Both inserts and the durable job removal commit together.
+      for (let i = 0; i < songs.length; i += 500) {
+        const ids = JSON.stringify(songs.slice(i, i + 500).map((item) => musicTrackId(item.id)))
         this.db.runSync(
-          `INSERT INTO audio_downloads (track_id, status, requested_at) VALUES (?, 'queued', ?)
-           ON CONFLICT(track_id) DO UPDATE SET status = CASE WHEN status IN ('failed', 'waiting') THEN 'queued' ELSE status END,
-           error = NULL`,
-          trackId,
-          Date.now(),
+          `INSERT INTO audio_downloads(track_id,status,requested_at)
+           SELECT value,'queued',? FROM json_each(?) WHERE true
+           ON CONFLICT(track_id) DO UPDATE SET status='queued',error=NULL
+           WHERE status IN ('failed','waiting')`,
+          now,
+          ids,
         )
         this.db.runSync(
-          'INSERT OR IGNORE INTO download_requests (track_id, scope) VALUES (?, ?)',
-          trackId,
-          scope,
+          `INSERT OR IGNORE INTO download_requests(track_id,scope)
+           SELECT value,COALESCE(?, 'track:' || substr(value,${MUSIC_TRACK_PREFIX.length + 1})) FROM json_each(?)`,
+          scope ?? null,
+          ids,
         )
       }
     })
-    this.catalogChanged()
+    if (changed) this.catalogChanged()
   }
 
   updateDownloadStatus(trackId: string, status: Exclude<DownloadStatus, 'ready'>, error?: string) {

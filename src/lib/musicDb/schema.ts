@@ -6,7 +6,7 @@ export type MusicDatabase = Pick<
   'execSync' | 'runSync' | 'getAllSync' | 'getFirstSync' | 'withTransactionSync'
 >
 
-export const MUSIC_DATABASE_VERSION = 10
+export const MUSIC_DATABASE_VERSION = 11
 
 const schema = `
   CREATE TABLE IF NOT EXISTS artists (
@@ -190,6 +190,12 @@ export function initializeMusicSchema(db: MusicDatabase) {
       db.execSync(libraryDateSchema)
       if (version !== 0) backfillLibraryDates(db)
     }
+    if (version < 11)
+      db.execSync(`CREATE TABLE IF NOT EXISTS download_batches(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scope TEXT,
+      tracks_json TEXT NOT NULL
+    )`)
     db.execSync(`PRAGMA user_version = ${MUSIC_DATABASE_VERSION}`)
   })
 }

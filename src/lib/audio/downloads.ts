@@ -131,6 +131,7 @@ export function startDownloads(mintToken: MintToken) {
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let sequence = 0
+  const firstTransfers = new Map<Set<string>, number>()
 
   let interrupted = false
   let planning = false
@@ -228,6 +229,14 @@ export function startDownloads(mintToken: MintToken) {
     let owned: Awaited<ReturnType<typeof resolveSabrAudio>> | undefined
     let committed = false
     let releaseCached: (() => void) | undefined
+    for (const [ids, started] of firstTransfers) {
+      if (!ids.has(record.trackId)) continue
+      diagnostic('performance', 'download_first_transfer', {
+        durationMs: performance.now() - started,
+        count: ids.size,
+      })
+      firstTransfers.delete(ids)
+    }
     diagnostic('downloads', 'transfer_started', {
       trackId: record.trackId,
       appState: AppState.currentState,
@@ -434,10 +443,20 @@ export function startDownloads(mintToken: MintToken) {
   const unsubscribe = store.subscribe((state, previous) => {
     if (state.requestedIds !== previous.requestedIds && state.requestedIds.length) {
       interrupted = false
+      if (state.requestStarted !== undefined)
+        firstTransfers.set(new Set(state.requestedIds), state.requestStarted)
       void task.request(state.requestedIds)
     }
     if (state.records !== previous.records || state.progress !== previous.progress) task.update()
     if (state.records === previous.records) return
+    for (const ids of firstTransfers.keys()) {
+      if (
+        !state.records.some(
+          (r) => ids.has(r.trackId) && r.status !== 'ready' && r.status !== 'failed',
+        )
+      )
+        firstTransfers.delete(ids)
+    }
     if (current && !state.records.some((record) => record.trackId === current?.id))
       current.controller.abort()
     schedule()

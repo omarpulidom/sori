@@ -1,13 +1,15 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import { Alert } from 'react-native'
+import { z } from 'zod'
 import { create } from 'zustand'
-import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import { measureWork } from '@/lib/diagnostics/performance'
+import { type CatalogItem, CatalogItemSchema } from '@/api/Catalog/Catalog.Schemas'
+import { beginWork, measureWork } from '@/lib/diagnostics/performance'
+import { DownloadRecordings, downloadIdentity } from '@/lib/downloadRecordings'
 import { knownMessage, translateNow } from '@/lib/i18n'
 import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { DownloadRecord } from '@/lib/musicDb/models'
-import { recordingTitle, sameRecording } from '@/lib/recordingIdentity'
+import { MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
 
 export const downloadDirectory = new Directory(Paths.document, 'track-downloads')
 const pinned = new Map<string, number>()
@@ -42,53 +44,54 @@ const indexes = new WeakMap<
   {
     version: number
     byId: Map<string, DownloadRecord>
-    byTitle: Map<string, IndexedDownload[]>
+    recordings: DownloadRecordings<IndexedDownload>
   }
 >()
+
+function downloadIndex(records: readonly DownloadRecord[]) {
+  const repository = getMusicRepository()
+  const version = repository.getCatalogVersion()
+  const cached = indexes.get(records)
+  if (cached?.version === version) return cached
+  const byId = new Map<string, DownloadRecord>()
+  const recordings = new DownloadRecordings<IndexedDownload>()
+  const items = repository.readCatalogByIds(
+    'song',
+    records.map((record) => record.trackId),
+  )
+  for (const record of records) {
+    byId.set(record.trackId, record)
+    const song = items.get(record.trackId)
+    if (song)
+      recordings.add(downloadIdentity(song), {
+        record,
+        song,
+      })
+  }
+  const index = {
+    version,
+    byId,
+    recordings,
+  }
+  indexes.set(records, index)
+  return index
+}
 
 export function findDownload(
   records: readonly DownloadRecord[],
   trackId: string,
   item?: CatalogItem,
 ) {
-  if (!records.length) return undefined
-  const version = getMusicRepository().getCatalogVersion()
-  let index = indexes.get(records)
-  if (!index || index.version !== version) {
-    const byId = new Map<string, DownloadRecord>()
-    const byTitle = new Map<string, IndexedDownload[]>()
-    for (const record of records) {
-      byId.set(record.trackId, record)
-      const song = readTrackItem(record.trackId)
-      if (!song) continue
-      for (const alias of song.equivalentSongIds ?? []) {
-        if (!byId.has(`youtube-music:${alias}`)) byId.set(`youtube-music:${alias}`, record)
-      }
-      const title = recordingTitle(song)
-      const entries = byTitle.get(title) ?? []
-      entries.push({
-        record,
-        song,
-      })
-      byTitle.set(title, entries)
-    }
-    index = {
-      version,
-      byId,
-      byTitle,
-    }
-    indexes.set(records, index)
+  if (!records.length) return
+  const { byId, recordings } = downloadIndex(records)
+  const direct = byId.get(trackId)
+  if (direct) return direct
+  if (trackId.startsWith(MUSIC_TRACK_PREFIX)) {
+    const alias = recordings.byId(trackId.slice(MUSIC_TRACK_PREFIX.length))
+    if (alias) return alias.record
   }
-  const exact = index.byId.get(trackId)
-  if (exact) return exact
   const song = item ?? readTrackItem(trackId)
-  if (!song) return undefined
-  for (const alias of song.equivalentSongIds ?? []) {
-    const match = index.byId.get(`youtube-music:${alias}`)
-    if (match) return match
-  }
-  return index.byTitle.get(recordingTitle(song))?.find((entry) => sameRecording(song, entry.song))
-    ?.record
+  return song ? recordings.match(downloadIdentity(song))?.record : undefined
 }
 
 function refreshState(previous?: ReadonlySet<string>) {
@@ -116,21 +119,286 @@ function refreshState(previous?: ReadonlySet<string>) {
   )
 }
 
+type Input = Pick<PlayerTrack, 'id' | 'catalogItem'>
+type Batch = {
+  tracks: readonly Input[]
+  scope?: string
+  id?: number
+  restored: boolean
+  cancelled: boolean
+  work: ReturnType<typeof beginWork>
+  started: number
+}
+const jobs = new Map<Batch, Promise<void>>()
+const sliceSize = 128
+
+// Index existing recordings first, then known durations, then incomplete
+// search results. Resolve output in original selection order.
+function* prepare(batch: Batch) {
+  const { tracks, work } = batch
+  const fields = work.fields
+  const repository = getMusicRepository()
+  const records = useTrackDownloads.getState().records
+  const warmed = tracks.length === 1 ? indexes.get(records) : undefined
+  const single = warmed?.version === repository.getCatalogVersion() ? warmed : undefined
+  const index = new DownloadRecordings<CatalogItem>()
+  const existing = new Set<string>()
+  const identities: ReturnType<typeof downloadIdentity>[] = []
+  const resolved = new Map<string, CatalogItem>()
+  const baselineComparisons = single?.recordings.comparisons ?? 0
+  let normalizeMs = 0,
+    compareMs = 0
+  for (let i = 0; !single && i < records.length; i += sliceSize) {
+    const start = performance.now()
+    const page = records.slice(i, i + sliceSize)
+    const items = repository.readCatalogByIds(
+      'song',
+      page.map((r) => r.trackId),
+    )
+    for (const record of page) {
+      const song = items.get(record.trackId)
+      if (!song) continue
+      existing.add(song.id)
+      index.add(downloadIdentity(song), song)
+    }
+    normalizeMs += performance.now() - start
+    yield
+  }
+  for (let i = 0; i < tracks.length; i += sliceSize) {
+    const start = performance.now()
+    const page = tracks.slice(i, i + sliceSize)
+    const missing = repository.readCatalogByIds(
+      'song',
+      page.filter((t) => !t.catalogItem).map((t) => t.id),
+    )
+    for (const track of page) {
+      const song = track.catalogItem ?? missing.get(track.id)
+      if (song?.kind === 'song') {
+        const identity = downloadIdentity(song)
+        index.considerAlbum(identity)
+        identities.push(identity)
+      }
+    }
+    normalizeMs += performance.now() - start
+    yield
+  }
+  for (const known of [
+    true,
+    false,
+  ]) {
+    for (let i = 0; i < identities.length; i += sliceSize) {
+      const start = performance.now()
+      for (const identity of identities.slice(i, i + sliceSize)) {
+        const { song } = identity
+        if (Boolean(song.durationMs) !== known || resolved.has(song.id)) continue
+        const cached = single?.recordings.match(identity)
+        if (cached) existing.add(cached.song.id)
+        const match = cached?.song ?? index.match(identity)
+        if (!match) index.add(identity, song)
+        else index.link(song, match)
+        resolved.set(song.id, match ?? song)
+      }
+      compareMs += performance.now() - start
+      yield
+    }
+  }
+  const selected = new Map<string, CatalogItem>()
+  for (const { song } of identities) {
+    const target = resolved.get(song.id)
+    if (target) selected.set(target.id, target)
+  }
+  if (!selected.size) throw new Error('No hay canciones disponibles para descargar.')
+  fields.comparisons =
+    index.comparisons + ((single?.recordings.comparisons ?? 0) - baselineComparisons)
+  fields.normalizeMs = normalizeMs
+  fields.compareMs = compareMs
+  fields.uniqueCount = selected.size
+  const songs = Array.from(selected.values())
+  let writeMs = 0
+  if (batch.id !== undefined) {
+    const additions = songs.filter((song) => !existing.has(song.id))
+    for (let i = 0; i < additions.length; i += sliceSize) {
+      const start = performance.now()
+      repository.prepareDownloadCatalog(additions.slice(i, i + sliceSize))
+      writeMs += performance.now() - start
+      yield
+    }
+  }
+  if (batch.cancelled) return
+  const commit = performance.now()
+  repository.requestDownloads(songs, batch.scope, batch.id)
+  fields.writeMs = writeMs + performance.now() - commit
+  const publish = performance.now()
+  const store = useTrackDownloads
+  const state = refreshState(store.getState().trackIds)
+  const requestedIds = state.records
+    .filter(
+      (record) =>
+        record.status !== 'ready' && selected.has(record.trackId.slice(MUSIC_TRACK_PREFIX.length)),
+    )
+    .map((record) => record.trackId)
+  fields.pending = requestedIds.length
+  store.setState({
+    ...state,
+    ...(!batch.restored && requestedIds.length
+      ? {
+          requestedIds,
+          requestStarted: batch.started,
+        }
+      : {}),
+  })
+  fields.publishMs = performance.now() - publish
+}
+
+function showRequestError(error: unknown) {
+  Alert.alert(
+    translateNow('No se pudo iniciar la descarga'),
+    translateNow(knownMessage(error, 'Inténtalo de nuevo.')),
+  )
+}
+
+function updatePreparing() {
+  useTrackDownloads.setState({
+    preparing: Array.from(jobs.keys())
+      .filter((job) => !job.cancelled)
+      .map(({ scope, tracks }) => ({
+        scope,
+        tracks,
+      })),
+  })
+}
+
+function submit(tracks: readonly Input[], scope?: string, restoredId?: number): Promise<void> {
+  for (const [job, pending] of jobs) {
+    if (job.cancelled || job.scope !== scope) continue
+    if (
+      restoredId !== undefined
+        ? job.id === restoredId
+        : job.tracks === tracks ||
+          (job.tracks.length === tracks.length &&
+            tracks.every((track, i) => track.id === job.tracks[i].id))
+    )
+      return pending
+  }
+  const work = beginWork('download_prepare')
+  work.fields.count = tracks.length
+  work.fields.restored = restoredId !== undefined
+  const batch: Batch = {
+    tracks,
+    scope,
+    id: restoredId,
+    restored: restoredId !== undefined,
+    cancelled: false,
+    work,
+    started: performance.now(),
+  }
+  const previous = Array.from(jobs.values()).at(-1)
+  const records = useTrackDownloads.getState().records
+  const deferred =
+    !!previous ||
+    batch.restored ||
+    tracks.length > 32 ||
+    (records.length > sliceSize &&
+      !(
+        tracks.length === 1 &&
+        indexes.get(records)?.version === getMusicRepository().getCatalogVersion()
+      ))
+  async function execute() {
+    let outcome: 'ok' | 'error' | 'cancelled' = 'ok'
+    try {
+      if (deferred) {
+        if (batch.id === undefined) {
+          const stage = performance.now()
+          batch.id = work.run(() => getMusicRepository().stageDownloadBatch(tracks, scope))
+          work.fields.stageMs = performance.now() - stage
+        }
+        if (previous) await previous
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      let inputs = batch.tracks
+      let plan = prepare(batch)
+      while (!batch.cancelled) {
+        // A track removed during a yield also disappears from the durable input.
+        if (batch.tracks !== inputs) {
+          inputs = batch.tracks
+          plan = prepare(batch)
+        }
+        const done = work.run(() => {
+          const start = performance.now()
+          do {
+            if (plan.next().done) return true
+          } while (!deferred || performance.now() - start < 8)
+          return false
+        })
+        if (done) return
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      outcome = 'cancelled'
+    } catch (error) {
+      outcome = 'error'
+      if (batch.id !== undefined) {
+        try {
+          getMusicRepository().cancelDownloadBatch(batch.id)
+        } catch {
+          /* A failed rollback can be retried at launch. */
+        }
+      }
+      showRequestError(error)
+    } finally {
+      work.finish(outcome)
+      if (jobs.delete(batch)) updatePreparing()
+    }
+  }
+  const pending = execute()
+  if (deferred && batch.id !== undefined) {
+    jobs.set(batch, pending)
+    updatePreparing()
+  }
+  return pending
+}
+
+const batchSchema = z.array(
+  z.object({
+    id: z.string(),
+    catalogItem: CatalogItemSchema.optional(),
+  }),
+)
+
+export function resumeDownloadBatches() {
+  return Promise.all(
+    getMusicRepository()
+      .pendingDownloadBatches()
+      .map((row) => {
+        try {
+          const tracks = batchSchema.parse(JSON.parse(row.tracks_json))
+          return submit(tracks, row.scope ?? undefined, row.id)
+        } catch (error) {
+          getMusicRepository().cancelDownloadBatch(row.id)
+          showRequestError(error)
+          return Promise.resolve()
+        }
+      }),
+  )
+}
+
 export const useTrackDownloads = create<{
   offline: boolean
   requestedIds: string[]
+  requestStarted?: number
+  preparing: readonly Pick<Batch, 'scope' | 'tracks'>[]
   records: DownloadRecord[]
   readyRecords: DownloadRecord[]
   trackIds: ReadonlySet<string>
   progress: Record<string, number | undefined>
   refresh: () => void
   setProgress: (id: string, progress?: number) => void
-  request: (tracks: readonly PlayerTrack[], scope?: string) => void
+  request: (tracks: readonly PlayerTrack[], scope?: string) => Promise<void>
   retry: (id: string) => void
   remove: (kind: 'track' | 'album' | 'playlist' | 'songs', id: string) => void
 }>((set, get) => ({
   offline: false,
   requestedIds: [],
+  preparing: [],
   records: [],
   readyRecords: [],
   trackIds: new Set(),
@@ -143,73 +411,13 @@ export const useTrackDownloads = create<{
         [id]: progress,
       },
     })),
-  request: (tracks, scope) => {
-    try {
-      measureWork('download_prepare', (fields) => {
-        fields.count = tracks.length
-        const repository = getMusicRepository()
-        const records = get().records
-        let comparisons = 0
-        const songs = new Map<string, CatalogItem>()
-        for (const track of tracks) {
-          const item = track.catalogItem ?? readTrackItem(track.id)
-          if (item?.kind !== 'song') continue
-          const existing = findDownload(records, track.id, item)
-          const existingItem = existing && readTrackItem(existing.trackId)
-          const target =
-            existingItem ??
-            [
-              ...songs.values(),
-            ].find((song) => {
-              comparisons++
-              return sameRecording(song, item)
-            }) ??
-            item
-          songs.set(target.id, target)
-        }
-        fields.comparisons = comparisons
-        fields.uniqueCount = songs.size
-        if (!songs.size) throw new Error('No hay canciones disponibles para descargar.')
-        if (scope)
-          repository.requestDownloads(
-            [
-              ...songs.values(),
-            ],
-            scope,
-          )
-        else
-          for (const song of songs.values())
-            repository.requestDownloads(
-              [
-                song,
-              ],
-              `track:${song.id}`,
-            )
-        const state = refreshState(get().trackIds)
-        const requestedIds = state.records
-          .filter(
-            (record) =>
-              record.status !== 'ready' && songs.has(record.trackId.replace(/^youtube-music:/, '')),
-          )
-          .map((record) => record.trackId)
-        set({
-          ...state,
-          requestedIds,
-        })
-        fields.pending = requestedIds.length
-      })
-    } catch (error) {
-      Alert.alert(
-        translateNow('No se pudo iniciar la descarga'),
-        translateNow(knownMessage(error, 'Inténtalo de nuevo.')),
-      )
-    }
-  },
+  request: (tracks, scope) => submit(tracks, scope),
   retry: (id) => {
     getMusicRepository().updateDownloadStatus(id, 'queued')
     get().setProgress(id)
     set({
       ...refreshState(get().trackIds),
+      requestStarted: performance.now(),
       requestedIds: [
         id,
       ],
@@ -217,6 +425,21 @@ export const useTrackDownloads = create<{
   },
   remove: (kind, id) => {
     try {
+      for (const batch of jobs.keys()) {
+        if (batch.cancelled || batch.id === undefined) continue
+        if (kind === 'track') {
+          const remaining = batch.tracks.filter((track) => track.id !== id)
+          if (remaining.length === batch.tracks.length) continue
+          if (remaining.length) {
+            getMusicRepository().updateDownloadBatch(batch.id, remaining)
+            batch.tracks = remaining
+            continue
+          }
+        } else if (batch.scope !== `${kind}:${id}`) continue
+        getMusicRepository().cancelDownloadBatch(batch.id)
+        batch.cancelled = true
+      }
+      if (jobs.size) updatePreparing()
       const record = kind === 'track' ? findDownload(get().records, id) : undefined
       const removed =
         kind === 'track'
@@ -306,6 +529,7 @@ export function initializeDownloads() {
     }
   }
   useTrackDownloads.getState().refresh()
+  void resumeDownloadBatches()
 }
 
 export function verifyDownloadedFiles() {

@@ -62,6 +62,7 @@ export function CollectionDownloadAction({
   const scope = `${kind}:${id}`
   const records = useTrackDownloads((state) => state.records)
   const request = useTrackDownloads((state) => state.request)
+  const preparing = useTrackDownloads((state) => state.preparing.some((job) => job.scope === scope))
   const requested =
     tracks.length > 0 &&
     tracks.every((track) => {
@@ -70,7 +71,7 @@ export function CollectionDownloadAction({
         record?.scopes.includes(scope) && record.status !== 'failed' && record.status !== 'waiting'
       )
     })
-  if (requested || !tracks.length) return null
+  if (preparing || requested || !tracks.length) return null
   return (
     <MenuAction
       icon='arrow-down'
@@ -102,7 +103,10 @@ export function RemoveDownloadAction({
       : state.records.find((entry) => entry.scopes.includes(`${kind}:${id}`)),
   )
   const remove = useTrackDownloads((state) => state.remove)
-  if (!record) return null
+  const preparing = useTrackDownloads((state) =>
+    state.preparing.some((job) => job.scope === `${kind}:${id}`),
+  )
+  if (!record && !preparing) return null
 
   return (
     <>
@@ -110,7 +114,9 @@ export function RemoveDownloadAction({
       <MenuAction
         destructive
         icon='cloud-download-outline'
-        label={record.status === 'ready' ? t('Eliminar descarga') : t('Cancelar descarga')}
+        label={
+          !preparing && record?.status === 'ready' ? t('Eliminar descarga') : t('Cancelar descarga')
+        }
         onPress={() => {
           remove(kind, id)
           onClose()

@@ -19,7 +19,7 @@ export function confirmedRecording(first: CatalogItem, second: CatalogItem) {
   )
 }
 
-function artistKey(item: CatalogItem) {
+export function artistKey(item: CatalogItem) {
   if (item.artists?.length)
     return item.artists
       .map((artist) => artistNameKey(artist.title))

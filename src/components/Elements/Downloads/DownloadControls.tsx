@@ -122,6 +122,9 @@ export function DownloadProgress({
 }
 
 export function useDownloadSummary(tracks: readonly PlayerTrack[]) {
+  const preparing = useTrackDownloads((state) =>
+    state.preparing.some((job) => job.tracks === tracks),
+  )
   const records = useTrackDownloads((state) => state.records)
   const progress = useTrackDownloads((state) => state.progress)
   const found = useMemo(
@@ -148,11 +151,11 @@ export function useDownloadSummary(tracks: readonly PlayerTrack[]) {
   )
   return {
     complete: tracks.length > 0 && ready === tracks.length,
-    pending,
-    allRequested: found.every(
-      (record) => record && record.status !== 'failed' && record.status !== 'waiting',
-    ),
-    progress: tracks.length ? fraction / tracks.length : 0,
+    pending: preparing || pending,
+    allRequested:
+      preparing ||
+      found.every((record) => record && record.status !== 'failed' && record.status !== 'waiting'),
+    progress: preparing ? undefined : tracks.length ? fraction / tracks.length : 0,
   }
 }
 
@@ -173,8 +176,11 @@ export function DownloadTrackControl({
   )
   const request = useTrackDownloads((state) => state.request)
   const retry = useTrackDownloads((state) => state.retry)
+  const preparing = useTrackDownloads((state) =>
+    state.preparing.some((job) => job.tracks.length === 1 && job.tracks[0].id === track.id),
+  )
   if (record?.status === 'ready') return null
-  const pending = record?.status === 'queued' || record?.status === 'downloading'
+  const pending = preparing || record?.status === 'queued' || record?.status === 'downloading'
   const failed = record?.status === 'failed' || record?.status === 'waiting'
   return (
     <Pressable
