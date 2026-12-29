@@ -1,5 +1,9 @@
 import { create } from 'zustand'
-import { found, resolveImport } from '@/api/PlaylistImport/PlaylistImport.Progress'
+import {
+  found,
+  importCheckpoint,
+  resolveImport,
+} from '@/api/PlaylistImport/PlaylistImport.Progress'
 import { type ImportDraft, ImportDraftSchema } from '@/api/PlaylistImport/PlaylistImport.Schemas'
 import { PlaylistImportService } from '@/api/PlaylistImport/PlaylistImport.Service'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
@@ -8,13 +12,14 @@ import { knownMessage, type Message } from '@/lib/i18n'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { usePlaylistStore } from './playlists'
 
-function readDrafts() {
+function readDrafts(revisions: Map<string, number>) {
   return getMusicRepository()
     .readPlaylistImports()
     .flatMap((row) => {
       if (row.playlistId) return []
       try {
         const result = ImportDraftSchema.safeParse(JSON.parse(row.draft))
+        if (result.success) revisions.set(row.id, row.revision)
         return result.success
           ? [
               result.data,
@@ -51,13 +56,21 @@ type State = {
 export const usePlaylistImports = create<State>((set, get) => {
   let controller: AbortController | undefined
   let loaded = false
+  const revisions = new Map<string, number>()
 
-  function persist(draft: ImportDraft, processing: number[], processed: number) {
+  function persist(
+    draft: ImportDraft,
+    processing: number[],
+    processed: number,
+    changes?: number[],
+  ) {
     measureWork('import_save', (fields) => {
       fields.count = draft.tracks.length
-      const json = JSON.stringify(draft)
-      fields.bytes = utf8Length(json)
-      getMusicRepository().writePlaylistImport(draft.id, json)
+      const previous = get().drafts.find((item) => item.id === draft.id)
+      const checkpoint = importCheckpoint(draft, revisions.get(draft.id) ?? 0, previous, changes)
+      fields.bytes = utf8Length(checkpoint.header) + utf8Length(checkpoint.rows)
+      getMusicRepository().checkpointPlaylistImport(checkpoint)
+      revisions.set(draft.id, checkpoint.revision + 1)
     })
     set((state) => ({
       drafts: [
@@ -78,14 +91,18 @@ export const usePlaylistImports = create<State>((set, get) => {
         : [],
     )
     if (!songs.length || !draft.title.trim()) return
-    const playlistId = usePlaylistStore.getState().finishImport(
-      draft.id,
-      {
-        title: draft.title.trim(),
-        artworkUri: draft.artworkUri,
-      },
-      songs,
-    )
+    const playlistId = measureWork('import_finish', (fields) => {
+      fields.count = songs.length
+      return usePlaylistStore.getState().finishImport(
+        draft.id,
+        {
+          title: draft.title.trim(),
+          artworkUri: draft.artworkUri,
+        },
+        songs,
+        revisions.get(draft.id) ?? 0,
+      )
+    })
     set((state) => ({
       drafts: state.drafts.filter((item) => item.id !== draft.id),
       completed: {
@@ -94,6 +111,7 @@ export const usePlaylistImports = create<State>((set, get) => {
       },
       failure: undefined,
     }))
+    revisions.delete(draft.id)
     diagnostic('import', 'saved', {
       source: draft.source,
       trackCount: songs.length,
@@ -120,7 +138,7 @@ export const usePlaylistImports = create<State>((set, get) => {
     load: () => {
       if (loaded) return
       set({
-        drafts: readDrafts(),
+        drafts: readDrafts(revisions),
       })
       loaded = true
     },
@@ -200,6 +218,7 @@ export const usePlaylistImports = create<State>((set, get) => {
       if (get().active === id) return
       try {
         getMusicRepository().removePlaylistImport(id)
+        revisions.delete(id)
         set((state) => ({
           drafts: state.drafts.filter((item) => item.id !== id),
         }))

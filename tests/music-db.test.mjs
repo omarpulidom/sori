@@ -129,7 +129,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readCatalogItems('album')).toEqual([])
   expect(repository.readCatalogItems('song')).toEqual([])
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(11)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(12)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -337,7 +337,7 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
   db.close()
   connections.splice(connections.indexOf(db), 1)
   const { db: reopenedDb, repository: reopened } = connect(filename)
-  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(11)
+  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(12)
   expect(
     reopenedDb
       .query('PRAGMA table_info(playlists)')
@@ -2025,7 +2025,7 @@ test('downloads migrate from version 5 and share an asset between collections', 
     'DROP TABLE library_track_dates; DROP TABLE catalog_collection_cache; DROP TABLE download_lyrics; DROP TABLE download_requests; DROP TABLE audio_downloads; DROP TABLE playlist_imports; PRAGMA user_version = 5;',
   )
   const migrated = new MusicRepository(adapter)
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(11)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(12)
   expect(migrated.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
   migrated.requestDownloads(
     [
@@ -2956,7 +2956,7 @@ test('version 10 adds durable batch staging without rewriting downloads or refer
   expect(migrated.readDownloads()).toEqual(before)
   const reopened = new MusicRepository(adapter)
   expect(reopened.readDownloads()).toEqual(before)
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(11)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(12)
   expect(db.query('PRAGMA integrity_check').get().integrity_check).toBe('ok')
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
@@ -3613,4 +3613,265 @@ test('P05 migrates across builds, tolerates torn commits and remaps shuffled dup
   storage.set(head, '{')
   storage.set(name, 'invalid')
   expect((await reopen()).queue).toEqual([])
+})
+
+test('P08 playlist edits preserve duplicate identities and roll back a staged move', async () => {
+  const { editTrackOrder } = await import('../src/lib/musicDb/playlistOrder')
+  const { repository, adapter, db } = connect()
+  const ids = Array.from(
+    {
+      length: 1000,
+    },
+    (_, i) => `youtube-music:${i}`,
+  )
+  ids[2] = ids[0]
+  let state = {
+    playlists: [],
+  }
+  function apply(trackIds) {
+    const next = {
+      playlists: [
+        {
+          id: 'p',
+          title: 'P',
+          addedAt: 1,
+          updatedAt: 2,
+          lastPlayedAt: 0,
+          trackIds,
+        },
+      ],
+    }
+    repository.writePlaylists(next, state)
+    state = next
+  }
+  const entries = () => repository.readPlaylistEntries('p')
+  apply(ids)
+  const original = entries()
+  const writes = spyOn(adapter, 'runSync')
+  apply([
+    ids[1],
+    ids[0],
+    ...ids.slice(2),
+  ])
+  expect(writes.mock.calls.length).toBeLessThanOrEqual(10)
+  expect(entries().slice(2)).toEqual(original.slice(2))
+  const order = () => state.playlists[0].trackIds
+  apply(editTrackOrder(order(), 1, 2))
+  expect(entries()[1].id).toBe(original[2].id)
+  apply(editTrackOrder(order(), 1))
+  expect(entries()[1].id).toBe(original[0].id)
+  apply(editTrackOrder(order(), 0, order().length - 1))
+  expect(entries().at(-1).id).toBe(original[1].id)
+  apply([
+    order()[0],
+    'youtube-music:inserted',
+    ...order().slice(1),
+  ])
+  const before = entries()
+  expect(before.map((row) => row.position)).toEqual(ids.map((_, i) => i))
+  expect(before.map((row) => row.trackId)).toEqual(order())
+  db.exec(
+    "CREATE TRIGGER stop_move BEFORE UPDATE OF position ON playlist_entries WHEN NEW.position=0 BEGIN SELECT RAISE(ABORT,'stop'); END",
+  )
+  expect(() => apply(editTrackOrder(order(), 0, 1))).toThrow('stop')
+  expect(entries()).toEqual(before)
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+})
+
+test('P08 migration, incremental imports, stale saves and interrupted commits survive reopening', async () => {
+  const { importCheckpoint, chooseTrack } = await import(
+    '../src/api/PlaylistImport/PlaylistImport.Progress'
+  )
+  const dir = mkdtempSync(join(tmpdir(), 'sori-p08-'))
+  temporaryDirs.push(dir)
+  const file = join(dir, 'import.db')
+  const { db, repository } = connect(file)
+  const draft = {
+    id: 'p08',
+    title: 'Álbum 🎧',
+    source: 'file',
+    tracks: [
+      {
+        title: 'Canción',
+        state: 'pending',
+      },
+      {
+        title: 'Canción',
+        state: 'pending',
+      },
+    ],
+  }
+  repository.writePlaylistImport(draft.id, JSON.stringify(draft))
+  db.exec('DROP TABLE playlist_import_rows; PRAGMA user_version=11')
+  const reopen = () => connect(file).repository
+  const read = () => JSON.parse(reopen().readPlaylistImports()[0].draft)
+  expect(read()).toEqual(draft)
+  const initial = importCheckpoint(draft, 0)
+  const writer = reopen()
+  writer.checkpointPlaylistImport(initial)
+  expect(read().tracks).toEqual(draft.tracks)
+  const manual = chooseTrack(draft, 1, remoteTrack).draft
+  const change = importCheckpoint(manual, 1, draft)
+  expect(JSON.parse(change.rows)).toHaveLength(1)
+  db.exec(
+    "CREATE TRIGGER fail_row BEFORE UPDATE ON playlist_import_rows BEGIN SELECT RAISE(ABORT,'disk'); END",
+  )
+  expect(() => writer.checkpointPlaylistImport(change)).toThrow('disk')
+  expect(read().revision).toBe(1)
+  expect(read().tracks).toEqual(draft.tracks)
+  db.exec('DROP TRIGGER fail_row')
+  writer.checkpointPlaylistImport(change)
+  expect(read().tracks).toEqual(manual.tracks)
+  expect(() => writer.checkpointPlaylistImport(change)).toThrow()
+  const complete = chooseTrack(manual, 0, remoteTrack).draft
+  writer.checkpointPlaylistImport(importCheckpoint(complete, 2, manual))
+  expect(read().tracks).toEqual(complete.tracks)
+  const finish = () =>
+    reopen().finishPlaylistImport(
+      draft.id,
+      {
+        title: draft.title,
+      },
+      [
+        remoteTrack,
+        remoteTrack,
+      ],
+    )
+  db.exec(
+    "CREATE TRIGGER fail_commit BEFORE UPDATE OF playlist_id ON playlist_imports BEGIN SELECT RAISE(ABORT,'commit'); END",
+  )
+  expect(finish).toThrow('commit')
+  expect(reopen().readPlaylists().playlists).toHaveLength(0)
+  expect(read().tracks).toEqual(complete.tracks)
+  db.exec('DROP TRIGGER fail_commit')
+  const id = finish()
+  expect(finish()).toBe(id)
+  expect(reopen().readPlaylists().playlists).toHaveLength(1)
+  expect(reopen().readPlaylistEntries(id)).toHaveLength(2)
+  expect(() => writer.checkpointPlaylistImport(importCheckpoint(complete, 3, complete))).toThrow()
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
+})
+
+test('P08 menu resolves known releases by ID and keeps recording credits separate', async () => {
+  const { repository } = connect()
+  const { trackMenuReleases } = await import('../src/lib/songArtworkChoices')
+  const artist = {
+    id: 'bad',
+    title: 'Bad Bunny',
+  }
+  const album = {
+    ...remoteAlbum,
+    releaseType: 'album',
+    title: 'Un Verano Sin Ti',
+    subtitle: artist.title,
+    artists: [
+      artist,
+    ],
+    artworkUri: 'https://example.com/album',
+  }
+  const song = {
+    ...remoteTrack,
+    title: 'La Corriente',
+    subtitle: 'Bad Bunny, Tony Dize',
+    artists: [
+      artist,
+      {
+        id: 'tony',
+        title: 'Tony Dize',
+      },
+    ],
+    album: {
+      id: album.id,
+      title: album.title,
+    },
+    albumAppearances: [
+      {
+        id: album.id,
+        title: album.title,
+      },
+    ],
+  }
+  repository.rememberCatalogItems([
+    album,
+    {
+      ...song,
+      id: 'other',
+      artists: [
+        artist,
+        {
+          id: 'marias',
+          title: 'The Marías',
+        },
+      ],
+    },
+    song,
+  ])
+  const global = spyOn(repository, 'readCatalogItems')
+  const result = trackMenuReleases(repository, {
+    ...song,
+    albumAppearances: [],
+  })
+  expect(result.releases[0].artists).toEqual([
+    artist,
+  ])
+  expect(result.storedSong.artists).toEqual(song.artists)
+  expect(result.releases[0].artworkUri).toBe(album.artworkUri)
+  expect(global).not.toHaveBeenCalled()
+})
+
+test('P08 cold edit reads one ordered entry list and at most one query per 500 unique tracks', async () => {
+  const { repository, adapter } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { getPlaylistEditRows, getPlaylistTracks } = await import('../src/lib/musicData')
+  const songs = Array.from(
+    {
+      length: 5000,
+    },
+    (_, i) => ({
+      ...remoteTrack,
+      id: `row-${i}`,
+    }),
+  )
+  const ids = songs.map((item) => `youtube-music:${item.id}`)
+  const draft = {
+    id: 'bulk',
+    title: 'List',
+    addedAt: 1,
+    updatedAt: 1,
+    lastPlayedAt: 0,
+  }
+  repository.rememberCatalogItems(songs)
+  let previous = {
+    playlists: [],
+  }
+  for (const n of [
+    1000,
+    5000,
+  ]) {
+    const trackIds = ids.slice(0, n)
+    trackIds[n - 1] = trackIds[0]
+    const playlist = {
+      ...draft,
+      trackIds,
+    }
+    const next = {
+      playlists: [
+        playlist,
+      ],
+    }
+    repository.writePlaylists(next, previous)
+    previous = next
+    const all = spyOn(adapter, 'getAllSync')
+    const first = spyOn(adapter, 'getFirstSync')
+    const rows = getPlaylistEditRows(playlist.id, getPlaylistTracks(playlist))
+    expect(all.mock.calls.length).toBe(1 + n / 500)
+    expect(first).not.toHaveBeenCalled()
+    expect(rows.map((row) => row.track.id)).toEqual(trackIds)
+    expect(new Set(rows.map((row) => row.key)).size).toBe(n)
+    expect(rows.at(-1).index).toBe(n - 1)
+    all.mockRestore()
+    first.mockRestore()
+  }
 })

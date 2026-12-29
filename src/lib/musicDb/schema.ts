@@ -7,7 +7,7 @@ export type MusicDatabase = Pick<
 > &
   Partial<Pick<SQLiteDatabase, 'getEachAsync'>>
 
-export const MUSIC_DATABASE_VERSION = 11
+export const MUSIC_DATABASE_VERSION = 12
 
 const schema = `
   CREATE TABLE IF NOT EXISTS artists (
@@ -197,6 +197,13 @@ export function initializeMusicSchema(db: MusicDatabase) {
       scope TEXT,
       tracks_json TEXT NOT NULL
     )`)
+    if (version < 12)
+      db.execSync(`CREATE TABLE IF NOT EXISTS playlist_import_rows(
+      import_id TEXT NOT NULL REFERENCES playlist_imports(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL CHECK(position>=0),
+      payload TEXT NOT NULL,
+      PRIMARY KEY(import_id,position)
+    ) WITHOUT ROWID`)
     db.execSync(`PRAGMA user_version = ${MUSIC_DATABASE_VERSION}`)
   })
 }

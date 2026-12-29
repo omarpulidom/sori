@@ -12,6 +12,7 @@ type Operation =
   | 'menu_catalog'
   | 'playlist_edit'
   | 'import_save'
+  | 'import_finish'
   | 'cache_sample'
   | 'journal_sync'
   | 'library_index'

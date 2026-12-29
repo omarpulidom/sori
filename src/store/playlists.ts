@@ -4,10 +4,16 @@ import { catalogTrackId, readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { PlaylistData, PlaylistDetails } from '@/lib/musicDb/models'
 import { withMusicPersistence } from '@/lib/musicDb/persistence'
+import { editTrackOrder } from '@/lib/musicDb/playlistOrder'
 
 type PlaylistState = PlaylistData & {
   markPlayed: (id: string) => void
-  finishImport: (id: string, details: PlaylistDetails, songs: CatalogItem[]) => string
+  finishImport: (
+    id: string,
+    details: PlaylistDetails,
+    songs: CatalogItem[],
+    revision: number,
+  ) => string
   createPlaylist: (details: PlaylistDetails, songs?: readonly CatalogItem[]) => string
   updatePlaylist: (id: string, details: PlaylistDetails) => void
   moveTrack: (id: string, from: number, to: number) => void
@@ -24,12 +30,12 @@ type PlaylistState = PlaylistData & {
 
 export const usePlaylistStore = create<PlaylistState>()(
   withMusicPersistence<PlaylistState, PlaylistData>(
-    (set, get) => ({
+    (set, get, _api, reload) => ({
       playlists: [],
-      finishImport: (id, details, songs) => {
+      finishImport: (id, details, songs, revision) => {
         const repository = getMusicRepository()
-        const playlistId = repository.finishPlaylistImport(id, details, songs)
-        set(repository.readPlaylists())
+        const playlistId = repository.finishPlaylistImport(id, details, songs, revision)
+        reload()
         return playlistId
       },
       createPlaylist: (details, songs = []) => {
@@ -92,11 +98,7 @@ export const usePlaylistStore = create<PlaylistState>()(
               to >= playlist.trackIds.length
             )
               return playlist
-            const trackIds = [
-              ...playlist.trackIds,
-            ]
-            const [trackId] = trackIds.splice(from, 1)
-            trackIds.splice(to, 0, trackId)
+            const trackIds = editTrackOrder(playlist.trackIds, from, to)
             return {
               ...playlist,
               trackIds,
@@ -235,7 +237,7 @@ export const usePlaylistStore = create<PlaylistState>()(
             index < playlist.trackIds.length
               ? {
                   ...playlist,
-                  trackIds: playlist.trackIds.filter((_, position) => position !== index),
+                  trackIds: editTrackOrder(playlist.trackIds, index),
                   updatedAt: Date.now(),
                 }
               : playlist,

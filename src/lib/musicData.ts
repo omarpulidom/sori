@@ -719,6 +719,22 @@ export function libraryTracksFromIndex(index: LibraryRecordingIndex, favoriteOnl
   })
 }
 
+export function getPlaylistEditRows(id: string, tracks: readonly PlayerTrack[]) {
+  const byId = new Map(
+    tracks.map((track) => [
+      track.id,
+      track,
+    ]),
+  )
+  return getMusicRepository()
+    .readPlaylistEntries(id)
+    .map((entry) => ({
+      key: String(entry.id),
+      index: entry.position,
+      track: byId.get(entry.trackId),
+    }))
+}
+
 export function getPlaylistTracks(playlist?: Pick<MusicPlaylist, 'trackIds'>): PlayerTrack[] {
   if (!playlist?.trackIds.length) return []
   const songs = getMusicRepository().readCatalogByIds('song', playlist.trackIds)

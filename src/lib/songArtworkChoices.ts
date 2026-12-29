@@ -6,6 +6,21 @@ import { musicTrackId } from '@/lib/musicDb/models'
 import { artistNameKey } from '@/lib/musicReleaseAudience'
 import { confirmedRecording, sameRecording } from '@/lib/recordingIdentity'
 import { type Translator, translators } from '@/lib/translations/messages'
+import type { MusicRepository } from './musicDb/repository'
+
+export function trackMenuReleases(repository: MusicRepository, song: CatalogItem) {
+  const storedSong = repository.getCatalogItem('song', song.id)
+  const ids = new Set(
+    [
+      ...(song.albumAppearances ?? []),
+      ...(storedSong?.albumAppearances ?? []),
+    ].map((album) => album.id),
+  )
+  return {
+    storedSong,
+    releases: Array.from(repository.readCatalogByIds('album', ids).values()),
+  }
+}
 
 function imageKey(uri: string) {
   return /^https:\/\/(?:lh\d+\.googleusercontent\.com|yt3\.(?:googleusercontent\.com|ggpht\.com))\//i.test(

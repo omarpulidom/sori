@@ -1,3 +1,4 @@
+import { Alert } from 'react-native'
 import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
@@ -78,9 +79,26 @@ export function PlaylistOptions({
             icon='trash-outline'
             label={t('Eliminar de la biblioteca')}
             onPress={() => {
-              removeFromLibrary(playlist.id)
-              onClose()
-              onRemoved?.()
+              Alert.alert(t('Eliminar de la biblioteca'), playlist.title, [
+                {
+                  text: t('Cancelar'),
+                  style: 'cancel',
+                },
+                {
+                  text: t('Eliminar'),
+                  style: 'destructive',
+                  onPress: () => {
+                    try {
+                      removeFromLibrary(playlist.id)
+                    } catch {
+                      Alert.alert(t('No se pudo guardar la playlist.'))
+                      return
+                    }
+                    onClose()
+                    onRemoved?.()
+                  },
+                },
+              ])
             }}
           />
         </>

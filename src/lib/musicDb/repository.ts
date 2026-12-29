@@ -1,5 +1,6 @@
 import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
 import { type Lyrics, LyricsSchema } from '@/api/Lyrics/Lyrics.Schemas'
+import type { importCheckpoint } from '@/api/PlaylistImport/PlaylistImport.Progress'
 import { measureWork } from '@/lib/diagnostics/performance'
 import { CatalogRepository } from './catalogRepository'
 import { syncLibraryDates } from './libraryDates'
@@ -16,6 +17,7 @@ import type {
   TrackLibraryData,
 } from './models'
 import { MUSIC_TRACK_PREFIX, musicTrackId } from './models'
+import { occurrenceOrder } from './playlistOrder'
 import { initializeMusicSchema, type MusicDatabase } from './schema'
 
 const libraryArtworkSql = `
@@ -694,22 +696,95 @@ export class MusicRepository {
     return removed
   }
 
-  readPlaylistImports(): {
-    id: string
-    draft: string
-    playlistId?: string
-  }[] {
+  readPlaylistImports() {
     return this.db
       .getAllSync<{
         id: string
         draft_json: string
         playlist_id: string | null
       }>('SELECT id, draft_json, playlist_id FROM playlist_imports ORDER BY updated_at DESC')
-      .map((row) => ({
-        id: row.id,
-        draft: row.draft_json,
-        playlistId: row.playlist_id ?? undefined,
-      }))
+      .flatMap((row) => {
+        const base = {
+          id: row.id,
+          playlistId: row.playlist_id ?? undefined,
+        }
+        let header: {
+          revision?: number
+          trackCount?: number
+        }
+        try {
+          header = JSON.parse(row.draft_json)
+        } catch {
+          return []
+        }
+        if (!header?.revision || row.playlist_id)
+          return [
+            {
+              ...base,
+              draft: row.draft_json,
+              revision: 0,
+            },
+          ]
+        const rows = this.db.getAllSync<{
+          position: number
+          payload: string
+        }>(
+          'SELECT position,payload FROM playlist_import_rows WHERE import_id=? ORDER BY position',
+          row.id,
+        )
+        if (rows.length !== header.trackCount || rows.some((r, i) => r.position !== i)) return []
+        try {
+          const draft = JSON.stringify({
+            ...header,
+            tracks: rows.map((r) => JSON.parse(r.payload)),
+          })
+          return [
+            {
+              ...base,
+              revision: Number(header.revision),
+              draft,
+            },
+          ]
+        } catch {
+          return []
+        }
+      })
+  }
+
+  checkpointPlaylistImport({
+    id,
+    revision,
+    header,
+    rows,
+    count,
+  }: ReturnType<typeof importCheckpoint>) {
+    this.db.withTransactionSync(() => {
+      const current = this.db.getFirstSync<{
+        revision: number
+        trackCount: number | null
+        playlist_id: string | null
+      }>(
+        "SELECT COALESCE(json_extract(draft_json,'$.revision'),0) AS revision,json_extract(draft_json,'$.trackCount') AS trackCount,playlist_id FROM playlist_imports WHERE id=?",
+        id,
+      )
+      if (current?.playlist_id || (current?.revision ?? 0) !== revision)
+        throw new Error('Importación desactualizada')
+      this.writePlaylistImport(id, header)
+      if (rows !== '[]')
+        this.db.runSync(
+          `INSERT INTO playlist_import_rows(import_id,position,payload)
+        SELECT ?,json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?) WHERE true
+        ON CONFLICT(import_id,position) DO UPDATE SET payload=excluded.payload`,
+          id,
+          rows,
+        )
+      if ((current?.trackCount ?? 0) > count)
+        this.db.runSync(
+          'DELETE FROM playlist_import_rows WHERE import_id=? AND position>=?',
+          id,
+          count,
+        )
+    })
   }
 
   writePlaylistImport(id: string, draft: string) {
@@ -734,38 +809,44 @@ export class MusicRepository {
       artworkUri?: string
     },
     songs: CatalogItem[],
+    revision?: number,
   ) {
     let playlistId = ''
     this.db.withTransactionSync(() => {
       const row = this.db.getFirstSync<{
         playlist_id: string | null
-      }>('SELECT playlist_id FROM playlist_imports WHERE id = ?', id)
+        revision: number
+      }>(
+        "SELECT playlist_id,COALESCE(json_extract(draft_json,'$.revision'),0) AS revision FROM playlist_imports WHERE id = ?",
+        id,
+      )
       if (!row) throw new Error('Importación no disponible')
       if (row.playlist_id) {
         playlistId = row.playlist_id
         return
       }
-      for (const song of songs) this.catalog.put(song)
-      const previous = this.readPlaylists()
+      if (revision !== undefined && row.revision !== revision)
+        throw new Error('Importación desactualizada')
+      this.catalog.prepareSongs(songs)?.()
+      const ids = songs.map((song) => musicTrackId(song.id))
       const now = Date.now()
       playlistId = `local:playlist:import:${id}`
-      this.syncPlaylists(
-        {
-          playlists: [
-            ...previous.playlists,
-            {
-              id: playlistId,
-              title: details.title,
-              artworkUri: details.artworkUri,
-              trackIds: songs.map((song) => `youtube-music:${song.id}`),
-              addedAt: now,
-              updatedAt: now,
-              lastPlayedAt: 0,
-            },
-          ],
-        },
-        previous,
+      this.db.runSync(
+        `INSERT INTO playlists(id,title,artwork_uri,added_at,updated_at,last_played_at,position)
+        SELECT ?,?,?,?,?,0,COALESCE(MAX(position)+1,0) FROM playlists`,
+        playlistId,
+        details.title,
+        details.artworkUri ?? null,
+        now,
+        now,
       )
+      this.db.runSync(
+        `INSERT INTO playlist_entries(playlist_id,position,track_id)
+        SELECT ?,key,value FROM json_each(?)`,
+        playlistId,
+        JSON.stringify(ids),
+      )
+      syncLibraryDates(this.db, ids, now)
       this.db.runSync(
         'UPDATE playlist_imports SET playlist_id = ?, updated_at = ? WHERE id = ?',
         playlistId,
@@ -1090,66 +1171,58 @@ export class MusicRepository {
       )
   }
 
-  private entries(playlist: MusicPlaylist): Omit<PlaylistEntry, 'id'>[] {
-    return playlist.trackIds.map((trackId, position) => ({
-      trackId,
-      position,
-    }))
-  }
-
   private syncPlaylistEntries(
     playlist: MusicPlaylist,
     metrics?: Record<string, number | boolean | undefined>,
   ) {
-    const entries = this.entries(playlist)
+    const ids = playlist.trackIds
     const old = this.readPlaylistEntries(playlist.id)
-    const same = (a: Omit<PlaylistEntry, 'id'>, b: Omit<PlaylistEntry, 'id'>) =>
-      a.trackId === b.trackId
+    const order = occurrenceOrder(ids, old.length)
+    if (
+      order &&
+      (order.length !== ids.length || order.some((index, i) => old[index]?.trackId !== ids[i]))
+    )
+      throw new Error('La playlist ha cambiado')
+    const same = (i: number) => old[i].trackId === ids[i] && (!order || order[i] === i)
     let prefix = 0
-    while (prefix < old.length && prefix < entries.length && same(old[prefix], entries[prefix]))
-      prefix++
-    if (prefix === old.length && prefix === entries.length) return
+    while (prefix < Math.min(old.length, ids.length) && same(prefix)) prefix++
+    let end = Math.max(old.length, ids.length)
+    // An insertion or deletion shifts even the unchanged suffix.
+    if (old.length === ids.length) while (end > prefix && same(end - 1)) end--
+    if (prefix === end) return
     if (metrics) {
-      metrics.affected =
-        Number(metrics.affected ?? 0) + Math.max(old.length, entries.length) - prefix
-      metrics.tracks = Number(metrics.tracks ?? 0) + entries.length
+      metrics.affected = Number(metrics.affected ?? 0) + end - prefix
+      metrics.tracks = Number(metrics.tracks ?? 0) + ids.length
     }
-
-    // Move the changing suffix out of the way, then reuse occurrence IDs when
-    // possible. Positions can change without changing the identity of a song.
-    const offset = old.length + entries.length + 1
+    const offset = Math.max(old.length, ids.length) + 1
+    const remaining = new Map<string, PlaylistEntry[]>()
     if (prefix < old.length) {
       this.db.runSync(
-        'UPDATE playlist_entries SET position = position + ? WHERE playlist_id = ? AND position >= ?',
+        'UPDATE playlist_entries SET position = position + ? WHERE playlist_id = ? AND position >= ? AND position < ?',
         offset,
         playlist.id,
         prefix,
+        end,
       )
+      if (!order)
+        for (let i = Math.min(end, old.length) - 1; i >= prefix; i--) {
+          const entry = old[i]
+          const group = remaining.get(entry.trackId) ?? []
+          group.push(entry)
+          remaining.set(entry.trackId, group)
+        }
     }
-    const entryKey = (entry: Omit<PlaylistEntry, 'id'>) => entry.trackId
-    const remaining = new Map<string, PlaylistEntry[]>()
-    for (const entry of old.slice(prefix)) {
-      const key = entryKey(entry)
-      const occurrences = remaining.get(key) ?? []
-      occurrences.push(entry)
-      remaining.set(key, occurrences)
-    }
-    for (const entry of entries.slice(prefix)) {
-      this.catalog.ensureTrack(entry.trackId)
-      const existing = remaining.get(entryKey(entry))?.shift()
+    for (let i = prefix; i < Math.min(end, ids.length); i++) {
+      const existing = order ? old[order[i]] : remaining.get(ids[i])?.pop()
       if (existing) {
-        this.db.runSync(
-          'UPDATE playlist_entries SET position = ?, track_id = ? WHERE id = ?',
-          entry.position,
-          entry.trackId,
-          existing.id,
-        )
+        this.db.runSync('UPDATE playlist_entries SET position = ? WHERE id = ?', i, existing.id)
       } else {
+        this.catalog.ensureTrack(ids[i])
         this.db.runSync(
           'INSERT INTO playlist_entries (playlist_id, position, track_id) VALUES (?, ?, ?)',
           playlist.id,
-          entry.position,
-          entry.trackId,
+          i,
+          ids[i],
         )
       }
     }

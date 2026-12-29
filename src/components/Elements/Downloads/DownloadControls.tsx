@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
+import { LegendList } from '@legendapp/list/react-native'
 import { type ReactElement, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
@@ -15,8 +16,8 @@ import {
 } from '@/components/Elements/TrackRowDetails'
 import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
 import { knownMessage, useTranslation } from '@/lib/i18n'
-import { catalogTrack, type PlayerTrack, readTrackItem } from '@/lib/musicData'
-import type { DownloadRecord } from '@/lib/musicDb/models'
+import { catalogTrack, type PlayerTrack } from '@/lib/musicData'
+import type { TransferRowData } from '@/lib/transferRows'
 import { usePlayerStore } from '@/store/player'
 import { findDownload, useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
@@ -231,15 +232,13 @@ function DownloadFavorite({ track }: { track: PlayerTrack }) {
   )
 }
 
-function TransferRow({ record }: { record: DownloadRecord }) {
+function TransferRow({ row: { record, item } }: { row: TransferRowData }) {
   const t = useTranslation()
 
   const offline = useTrackDownloads((state) => state.offline)
-  const item = readTrackItem(record.trackId)
   const progress = useTrackDownloads((state) => state.progress[record.trackId])
   const retry = useTrackDownloads((state) => state.retry)
   const remove = useTrackDownloads((state) => state.remove)
-  if (!item) return null
   const track = catalogTrack(item)
   const label =
     record.status === 'failed'
@@ -293,21 +292,29 @@ function TransferRow({ record }: { record: DownloadRecord }) {
   )
 }
 
-export function PendingDownloadList({ records }: { records: readonly DownloadRecord[] }) {
-  if (!records.length) return null
-
+export function PendingDownloadList({ records: rows }: { records: TransferRowData[] }) {
+  const { width } = useWindowDimensions()
+  if (!rows.length) return null
   return (
-    <ScrollView
-      className='grow-0 px-[22px]'
+    <LegendList
+      data={rows}
+      keyExtractor={(row) => row.key}
+      renderItem={({ item }) => <TransferRow row={item} />}
+      estimatedItemSize={84}
+      drawDistance={150}
+      estimatedListSize={{
+        width,
+        height: 150,
+      }}
       style={{
-        maxHeight: 150,
+        flexGrow: 0,
+        height: 150,
+      }}
+      contentContainerStyle={{
+        paddingHorizontal: 22,
       }}
       nestedScrollEnabled
-    >
-      {records.map((record) => (
-        <TransferRow key={record.trackId} record={record} />
-      ))}
-    </ScrollView>
+    />
   )
 }
 
@@ -317,7 +324,7 @@ export function DownloadList({
   header,
   topInset,
 }: {
-  pending: DownloadRecord[]
+  pending: TransferRowData[]
   ready: PlayerTrack[]
   header?: ReactElement
   topInset?: number
@@ -327,10 +334,7 @@ export function DownloadList({
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const menuTiming = useMenuTiming(!!menuTrack)
   const tracks = [
-    ...pending.map((record) => ({
-      key: record.trackId,
-      record,
-    })),
+    ...pending,
     ...ready.map((track) => ({
       key: track.id,
       track,
@@ -358,7 +362,7 @@ export function DownloadList({
         ListEmptyComponent={<LibraryEmptyState icon='arrow-down' message={t('Sin descargas')} />}
         renderItem={({ item }) =>
           'record' in item ? (
-            <TransferRow record={item.record} />
+            <TransferRow row={item} />
           ) : (
             <View className={TRACK_ROW_CLASS}>
               <Pressable

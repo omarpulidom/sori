@@ -49,7 +49,12 @@ export async function resolveImport(
   draft: ImportDraft,
   signal: AbortSignal,
   resolve: (track: ImportedTrack, signal: AbortSignal) => Promise<ImportedTrack>,
-  persist: (draft: ImportDraft, processing: number[], processed: number) => void,
+  persist: (
+    draft: ImportDraft,
+    processing: number[],
+    processed: number,
+    changes?: number[],
+  ) => void,
   retry: boolean,
 ) {
   let current = draft
@@ -106,8 +111,54 @@ export async function resolveImport(
         positions.length +
         offset +
         results.filter((r) => r.status === 'fulfilled').length,
+      results.flatMap((result) =>
+        result.status === 'fulfilled'
+          ? [
+              result.value.index,
+            ]
+          : [],
+      ),
     )
     if (failure?.status === 'rejected') throw failure.reason
   }
   return current
+}
+
+// Immutable manual edits share the unchanged rows. Resolution already knows
+// the positions it completed, including partial batches after a network error.
+export function importCheckpoint(
+  draft: ImportDraft,
+  revision: number,
+  previous?: ImportDraft,
+  changes?: number[],
+) {
+  const { tracks, ...details } = draft
+  const header = JSON.stringify({
+    ...details,
+    revision: revision + 1,
+    trackCount: tracks.length,
+  })
+  const indices =
+    revision && previous && changes
+      ? changes
+      : tracks.flatMap((track, i) =>
+          !revision || track !== previous?.tracks[i]
+            ? [
+                i,
+              ]
+            : [],
+        )
+  const rows = JSON.stringify(
+    indices.map((i) => [
+      i,
+      tracks[i],
+    ]),
+  )
+  return {
+    id: draft.id,
+    revision,
+    header,
+    rows,
+    count: tracks.length,
+  }
 }

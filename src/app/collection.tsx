@@ -95,10 +95,10 @@ import {
   catalogAlbumTrack,
   catalogTrack,
   getAlbumTracks,
+  getPlaylistEditRows,
   getPlaylistTracks,
   readAlbumItem,
   readArtistItem,
-  readTrackItem,
 } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { sortSongs } from '@/lib/musicSorting'
@@ -645,19 +645,11 @@ function CollectionContent({
   )
   const editRows = useMemo(() => {
     if (!editingPlaylist || !localPlaylist) return []
-    return getMusicRepository()
-      .readPlaylistEntries(localPlaylist.id)
-      .map((entry) => {
-        const item = readTrackItem(entry.trackId)
-        return {
-          index: entry.position,
-          key: String(entry.id),
-          track: item ? catalogTrack(item) : undefined,
-        }
-      })
+    return getPlaylistEditRows(localPlaylist.id, baseTracks)
   }, [
     editingPlaylist,
     localPlaylist,
+    baseTracks,
   ])
   const editTracksCurrent = useCallback(() => {
     const current = usePlaylistStore
@@ -1754,7 +1746,7 @@ function CollectionContent({
                 sortPreference={sortPreference}
                 onSelectSort={(criterion) => setCollectionSort(sortKey, criterion)}
                 onChoosePlaylist={() => setMenu('addToPlaylist')}
-                onRemoved={onCollectionRemoved}
+                onRemoved={remoteItem ? undefined : onCollectionRemoved}
                 onEdit={beginPlaylistEdit}
                 onAddMusic={() => {
                   setMenu(null)

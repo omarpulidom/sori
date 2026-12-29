@@ -52,3 +52,141 @@ test('successive windows retain overlapping rows and handle long jumps', () => {
   expect(rows(4999).at(-1)).toBe(4999)
   expect(rows(0)[0]).toBe(0)
 })
+
+test('P08 pending transfers share a batch and create rows only on demand in the nested window', async () => {
+  const { mock } = await import('bun:test')
+  const { pendingTransferRows } = await import('../src/lib/transferRows')
+  const records = Array.from(
+    {
+      length: 1001,
+    },
+    (_, i) => ({
+      trackId: String(i),
+      status: i === 0 ? 'ready' : i % 2 ? 'queued' : 'downloading',
+    }),
+  )
+  const readCatalogByIds = mock(
+    (_kind, ids) =>
+      new Map(
+        ids.map((id) => [
+          id,
+          {
+            id,
+            title: id,
+          },
+        ]),
+      ),
+  )
+  const rows = pendingTransferRows(
+    {
+      readCatalogByIds,
+    },
+    records,
+  )
+  expect(rows).toHaveLength(1000)
+  expect(readCatalogByIds).toHaveBeenCalledTimes(1)
+  expect(readCatalogByIds.mock.calls[0][1]).not.toContain('0')
+  const catalogTrack = mock((item) => item)
+  mock.module('react-native', () => ({
+    View: 'View',
+    Text: 'Text',
+    Pressable: 'Pressable',
+    ActivityIndicator: 'ActivityIndicator',
+    useWindowDimensions: () => ({
+      width: 390,
+      fontScale: 2,
+    }),
+  }))
+  mock.module('@legendapp/list/react-native', () => ({
+    LegendList: 'LegendList',
+  }))
+  mock.module('@expo/vector-icons', () => ({
+    Ionicons: 'Icon',
+  }))
+  mock.module('../src/lib/i18n', () => ({
+    useTranslation: () => (text) => text,
+    knownMessage: () => '',
+  }))
+  mock.module('../src/lib/musicData', () => ({
+    catalogTrack,
+  }))
+  mock.module('../src/store/trackDownloads', () => ({
+    useTrackDownloads: (selector) =>
+      selector({
+        progress: {},
+      }),
+    findDownload: () => undefined,
+  }))
+  mock.module('../src/store/player', () => ({
+    usePlayerStore: () => null,
+  }))
+  mock.module('../src/store/trackLibrary', () => ({
+    useTrackLibrary: () => null,
+    useTrackLibraryStatus: () => ({}),
+  }))
+  mock.module('../src/components/colors', () => ({
+    Colors: {},
+  }))
+  for (const [path, exports] of Object.entries({
+    'OptionsMenu/TrackOptionsMenu': [
+      'TrackOptionsMenu',
+    ],
+    'OptionsMenu/useMenuTiming': [
+      'useMenuTiming',
+    ],
+    'TabDock/DockContext': [
+      'TabLegendList',
+    ],
+    'TabDock/LibraryEmptyState': [
+      'LibraryEmptyState',
+    ],
+    TrackRowDetails: [
+      'TRACK_ACTIONS_CLASS',
+      'TRACK_DETAILS_CLASS',
+      'TRACK_ROW_CLASS',
+      'TrackFavoriteButton',
+      'TrackRowDetails',
+    ],
+    'TrackWheel/CollectionSummary': [
+      'CollectionSummary',
+    ],
+  }))
+    mock.module(`../src/components/Elements/${path}`, () =>
+      Object.fromEntries(
+        exports.map((name) => [
+          name,
+          name,
+        ]),
+      ),
+    )
+  const { PendingDownloadList } = await import(
+    '../src/components/Elements/Downloads/DownloadControls'
+  )
+  const list = PendingDownloadList({
+    records: rows,
+  })
+  expect(list.type).toBe('LegendList')
+  expect(list.props.nestedScrollEnabled).toBe(true)
+  expect(list.props.style.height).toBe(150)
+  expect(list.props.getFixedItemSize).toBeUndefined()
+  expect(catalogTrack).not.toHaveBeenCalled()
+  const window = Math.ceil(
+    (list.props.style.height + 2 * list.props.drawDistance) / list.props.estimatedItemSize,
+  )
+  expect(window).toBeLessThanOrEqual(6)
+  for (const start of [
+    0,
+    500,
+    1000 - window,
+  ]) {
+    for (const item of list.props.data.slice(start, start + window)) {
+      const row = list.props.renderItem({
+        item,
+      })
+      row.type(row.props)
+      expect(catalogTrack.mock.calls.at(-1)[0].id).toBe(list.props.keyExtractor(item))
+    }
+  }
+  expect(catalogTrack).toHaveBeenCalledTimes(3 * window)
+  expect(readCatalogByIds).toHaveBeenCalledTimes(1)
+})

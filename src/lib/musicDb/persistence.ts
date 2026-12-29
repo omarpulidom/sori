@@ -10,7 +10,12 @@ type Persistence<State, Data extends Partial<State>> = {
 // publishing the new state, so a failed write cannot leave the UI ahead of
 // the database. A synchronous transaction also serializes adjacent actions.
 export function withMusicPersistence<State, Data extends Partial<State>>(
-  initializer: StateCreator<State>,
+  initializer: (
+    ...args: [
+      ...Parameters<StateCreator<State>>,
+      reload: () => void,
+    ]
+  ) => State,
   persistence: Persistence<State, Data>,
 ): StateCreator<State> {
   return (set, get, api) => {
@@ -35,7 +40,7 @@ export function withMusicPersistence<State, Data extends Partial<State>>(
     }) as StoreApi<State>['setState']
 
     api.setState = commit
-    const initial = initializer(commit, get, api)
+    const initial = initializer(commit, get, api, () => set(persistence.read()))
     return {
       ...initial,
       ...persistence.read(),

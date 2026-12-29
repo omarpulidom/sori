@@ -299,3 +299,52 @@ test('review advances by occurrence, wraps and never retries skipped or confirme
   })
   expect(chooseTrack(skip.draft, 0, matched(value.tracks[0]).match).next).toBe(-1)
 })
+
+test('P08 UTF-8 checkpoint payloads grow linearly with duplicate multibyte CSV and JSON rows', async () => {
+  const { importCheckpoint } = await import('../src/api/PlaylistImport/PlaylistImport.Progress')
+  const { utf8Length } = await import('../src/lib/diagnostics/performance')
+  async function size(n, format) {
+    const row = {
+      title: 'Café 🎧 東京',
+      artist: 'Ángel',
+    }
+    const input =
+      format === 'csv'
+        ? `Track Name,Artist Name(s)\n${Array(n).fill(`${row.title},${row.artist}`).join('\n')}`
+        : JSON.stringify({
+            title: 'Álbum',
+            tracks: Array(n).fill(row),
+          })
+    const original = {
+      ...parsePlaylistFile(input, `Álbum.${format}`),
+      id: 'test',
+      source: 'file',
+    }
+    expect(original.tracks).toHaveLength(n)
+    let bytes = 0,
+      revision = 0,
+      previous
+    await resolveImport(
+      original,
+      new AbortController().signal,
+      async (track) => matched(track),
+      (draft, _active, _done, changes) => {
+        const { header, rows } = importCheckpoint(draft, revision++, previous, changes)
+        expect(JSON.parse(rows)).toHaveLength(previous ? 2 : n)
+        expect(utf8Length(header) + utf8Length(rows)).toBe(
+          Buffer.byteLength(header) + Buffer.byteLength(rows),
+        )
+        bytes += Buffer.byteLength(header) + Buffer.byteLength(rows)
+        previous = draft
+      },
+      false,
+    )
+    expect(previous.tracks.every((track) => track.state === 'matched')).toBe(true)
+    return bytes
+  }
+  for (const format of [
+    'csv',
+    'json',
+  ])
+    expect((await size(1000, format)) / (await size(500, format))).toBeLessThanOrEqual(2.5)
+})

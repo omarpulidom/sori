@@ -13,7 +13,7 @@ import { measureWork } from '@/lib/diagnostics/performance'
 import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
-import { songArtworkChoices } from '@/lib/songArtworkChoices'
+import { songArtworkChoices, trackMenuReleases } from '@/lib/songArtworkChoices'
 import { usePlaylistStore } from '@/store/playlists'
 import { setSongArtwork, trackArtworkIds, useSongArtworkUri } from '@/store/songArtwork'
 import { useTrackDownloads } from '@/store/trackDownloads'
@@ -259,25 +259,37 @@ export function TrackOptionsMenu({
   const song = track?.catalogItem
   const trackId = track?.id
   const catalogVersion = useCatalogVersion()
-  // biome-ignore lint/correctness/useExhaustiveDependencies: SQLite can gain releases while this menu is open.
+  const choosing = panel === 'artwork'
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Re-read releases when SQLite changes.
+  const local = useMemo(
+    () =>
+      song &&
+      measureWork('menu_catalog', (fields) => {
+        const result = trackMenuReleases(getMusicRepository(), song)
+        fields.count = result.releases.length
+        return result
+      }),
+    [
+      song,
+      catalogVersion,
+    ],
+  )
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Include newly stored artwork while choosing.
   const localArtworkItems = useMemo(() => {
-    if (!track) return []
-    return measureWork('menu_catalog', (fields) => {
-      const repository = getMusicRepository()
-      const items = [
-        ...repository.readCatalogItems('album'),
-        ...repository.readCatalogItems('song'),
-      ]
-      fields.count = items.length
-      return items
-    })
+    if (!track || !choosing) return []
+    const repository = getMusicRepository()
+    return [
+      ...repository.readCatalogItems('album'),
+      ...repository.readCatalogItems('song'),
+    ]
   }, [
     track,
+    choosing,
     catalogVersion,
   ])
   const { data: remoteArtwork } = useQuery({
     ...trackReleaseQuery(song),
-    enabled: !!song,
+    enabled: !!song && choosing,
   })
   useEffect(() => {
     if (trackId && remoteArtwork) rememberTrackReleases(trackId, remoteArtwork.appearances)
@@ -285,28 +297,20 @@ export function TrackOptionsMenu({
     trackId,
     remoteArtwork,
   ])
-  const storedSong = localArtworkItems.find((item) => item.kind === 'song' && item.id === song?.id)
-  const confirmedReleases = useMemo(() => {
-    const releaseIds = new Set(
-      [
-        ...(song?.albumAppearances ?? []),
-        ...(storedSong?.albumAppearances ?? []),
-      ].map((album) => album.id),
-    )
-    return [
-      ...localArtworkItems.filter((item) => item.kind === 'album' && releaseIds.has(item.id)),
+  const confirmedReleases = useMemo(
+    () => [
+      ...(local?.releases ?? []),
       ...(remoteArtwork?.appearances ?? []),
-    ]
-  }, [
-    song,
-    storedSong,
-    localArtworkItems,
-    remoteArtwork,
-  ])
+    ],
+    [
+      local,
+      remoteArtwork,
+    ],
+  )
   const destinationAlbum =
     confirmedReleases.find((item) => item.releaseType === 'album') ??
     confirmedReleases.find((item) => item.releaseType === 'ep') ??
-    storedSong?.album ??
+    local?.storedSong?.album ??
     song?.album ??
     (track?.albumId && track.albumTitle
       ? {
@@ -316,18 +320,20 @@ export function TrackOptionsMenu({
       : undefined)
   const artwork = useMemo(
     () =>
-      track &&
-      songArtworkChoices(
-        track,
-        [
-          ...localArtworkItems,
-          ...(remoteArtwork?.items ?? []),
-        ],
-        artworkOverride,
-        confirmedReleases,
-        t,
-      ),
+      choosing && track
+        ? songArtworkChoices(
+            track,
+            [
+              ...localArtworkItems,
+              ...(remoteArtwork?.items ?? []),
+            ],
+            artworkOverride,
+            confirmedReleases,
+            t,
+          )
+        : undefined,
     [
+      choosing,
       track,
       localArtworkItems,
       remoteArtwork,
@@ -336,8 +342,7 @@ export function TrackOptionsMenu({
       t,
     ],
   )
-  const canChangeArtwork =
-    !!artworkOverride || !!artwork?.choices.some((choice) => choice.uri !== artwork.defaultUri)
+  const canChangeArtwork = !!song || !!artworkOverride || !!track?.albumId
   const { height } = useWindowDimensions()
   const openPlaylistCreation = usePlaylistCreation()
   const pendingCreation = useRef<PlayerTrack[] | undefined>(undefined)

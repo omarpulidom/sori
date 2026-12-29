@@ -38,6 +38,7 @@ import { catalogAlbum, libraryTracksFromIndex, playlistSummary } from '@/lib/mus
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { type SortSection, sortMusic, sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
+import { pendingTransferRows } from '@/lib/transferRows'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
@@ -203,20 +204,17 @@ export default function LibraryScreen() {
     section === 'downloads' ? state.records : undefined,
   )
   const requestDownloads = useTrackDownloads((state) => state.request)
+  const transfers = useMemo(
+    () => (downloadRecords ? pendingTransferRows(getMusicRepository(), downloadRecords) : []),
+    [
+      downloadRecords,
+    ],
+  )
   const pendingDownloads = useMemo(() => {
-    if (!downloadRecords) return []
-    const pending = downloadRecords.filter((record) => record.status !== 'ready')
-    if (!query) return pending
-    const items = getMusicRepository().readCatalogByIds(
-      'song',
-      pending.map((record) => record.trackId),
-    )
-    return pending.filter((record) => {
-      const item = items.get(record.trackId)
-      return matchesLibrarySearch(query, item?.title, item?.subtitle)
-    })
+    if (!query) return transfers
+    return transfers.filter(({ item }) => matchesLibrarySearch(query, item.title, item.subtitle))
   }, [
-    downloadRecords,
+    transfers,
     query,
   ])
   const allPlaylists = useMemo(
