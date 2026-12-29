@@ -34,7 +34,7 @@ import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { FilterStyles, GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
-import { catalogAlbum, getLibraryTracks, playlistSummary } from '@/lib/musicData'
+import { catalogAlbum, libraryTracksFromIndex, playlistSummary } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { type SortSection, sortMusic, sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
@@ -43,7 +43,7 @@ import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useCatalogVersion, useLibraryAlbums, useTrackLibrary } from '@/store/trackLibrary'
+import { useLibraryAlbums } from '@/store/trackLibrary'
 import { type LayoutSection, type LibraryLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const LIBRARY_LIST_TOP_SPACING = 10
@@ -195,13 +195,9 @@ export default function LibraryScreen() {
   }
   const playlists = usePlaylistStore((state) => state.playlists)
   const openPlaylistCreation = usePlaylistCreation()
-  const addedAtById = useAlbumLibrary((state) => state.addedAtById)
   const favoriteAlbums = useAlbumLibrary((state) => state.favoriteIds)
   const artistMembership = useArtistLibrary((state) => state.addedAtById)
   const artistFavorites = useArtistLibrary((state) => state.favoriteIds)
-  const trackMembership = useTrackLibrary((state) => state.membershipById)
-  const trackAddedAt = useTrackLibrary((state) => state.addedAtById)
-  const trackFavorites = useTrackLibrary((state) => state.favoriteIds)
   const downloadedTrackIds = useTrackDownloads((state) => state.trackIds)
   const downloadRecords = useTrackDownloads((state) =>
     section === 'downloads' ? state.records : undefined,
@@ -348,35 +344,13 @@ export default function LibraryScreen() {
     artistFavorites,
     favoriteOnly,
   ])
-  const catalogVersion = useCatalogVersion()
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Catalog updates can change recording equivalence without changing saved IDs.
   const allSongs = useMemo(
     () =>
-      sortSongs(
-        getLibraryTracks(
-          addedAtById,
-          {
-            membershipById: trackMembership,
-            addedAtById: trackAddedAt,
-            favoriteIds: trackFavorites,
-          },
-          favoriteOnly,
-          playlists,
-          downloadedTrackIds,
-        ),
-        librarySorts.songs,
-        false,
-      ),
+      sortSongs(libraryTracksFromIndex(recordingIndex, favoriteOnly), librarySorts.songs, false),
     [
-      librarySorts.songs,
-      catalogVersion,
-      addedAtById,
-      trackMembership,
-      trackAddedAt,
-      trackFavorites,
+      recordingIndex,
       favoriteOnly,
-      playlists,
-      downloadedTrackIds,
+      librarySorts.songs,
     ],
   )
   const sortedPlaylists = useMemo(

@@ -2,10 +2,19 @@ import type { MusicPlaylist } from '@/lib/musicDb/models'
 
 export function recentHomePlaylists(playlists: readonly MusicPlaylist[]) {
   const recent = (list: MusicPlaylist) => Math.max(list.addedAt, list.lastPlayedAt)
-  return playlists
-    .filter((list) => !list.removedFromLibrary)
-    .sort((a, b) => recent(b) - recent(a) || b.addedAt - a.addedAt)
-    .slice(0, 3)
+  const result: MusicPlaylist[] = []
+  for (const list of playlists) {
+    if (list.removedFromLibrary) continue
+    const position = result.findIndex(
+      (other) =>
+        recent(list) > recent(other) ||
+        (recent(list) === recent(other) && list.addedAt > other.addedAt),
+    )
+    if (position >= 0) result.splice(position, 0, list)
+    else if (result.length < 3) result.push(list)
+    if (result.length > 3) result.pop()
+  }
+  return result
 }
 
 export const homeSectionLabels = {

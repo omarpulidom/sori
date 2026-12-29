@@ -69,7 +69,7 @@ let cursor:
     }
   | undefined
 
-function refreshState(previous: Snapshot, mode: Refresh = 'delta', initial?: DownloadRecord[]) {
+function refreshState(previous: Snapshot, mode: Refresh = 'delta') {
   const repository = getMusicRepository()
   const last =
     cursor?.repository === repository && cursor.records === previous.records ? cursor : undefined
@@ -94,13 +94,11 @@ function refreshState(previous: Snapshot, mode: Refresh = 'delta', initial?: Dow
     'download_refresh',
     (fields) => {
       const ids = reason === 'delta' ? changes : undefined
-      const rows =
-        initial ??
-        repository.readDownloads(
-          ids && [
-            ...ids,
-          ],
-        )
+      const rows = repository.readDownloads(
+        ids && [
+          ...ids,
+        ],
+      )
       let records = rows
       if (ids) {
         const replacements = new Map(
@@ -587,7 +585,10 @@ export function acquireDownloadedAudio(track: PlayerTrack) {
 
 export function initializeDownloads() {
   const repository = getMusicRepository()
-  const initial = repository.readDownloads()
+  // The splash preload may already have hydrated this repository. Check the
+  // revision before validating files without replacing an identical ready set.
+  useTrackDownloads.getState().refresh()
+  const initial = useTrackDownloads.getState().records
   let invalid = false
   let interrupted = false
   for (const record of initial) {
@@ -603,12 +604,9 @@ export function initializeDownloads() {
       repository.updateDownloadStatus(record.trackId, 'queued')
     }
   }
-  const snapshot = refreshState(
-    useTrackDownloads.getState(),
-    invalid ? 'missing_file' : 'hydrate',
-    invalid || interrupted ? undefined : initial,
-  )
-  useTrackDownloads.setState(snapshot)
+  if (invalid || interrupted)
+    useTrackDownloads.getState().refresh(invalid ? 'missing_file' : 'delta')
+  const snapshot = useTrackDownloads.getState()
   if (downloadDirectory.exists) {
     const names = new Set(snapshot.records.map((record) => record.fileName))
     // Only clean files created by this manager; older directory-based assets are untouched.

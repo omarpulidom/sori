@@ -43,3 +43,33 @@ test('home includes a newly added playlist ahead of older plays and excludes rem
     'played',
   ])
 })
+
+test('P04 only three cards survive, with stable ties and no reads of playlist contents', () => {
+  const lists = Array.from(
+    {
+      length: 1000,
+    },
+    (_, i) => ({
+      id: String(i),
+      title: `List ${i}`,
+      addedAt: i % 12,
+      lastPlayedAt: i % 17,
+      removedFromLibrary: i % 7 === 0,
+      get trackIds() {
+        throw Error('ranking should only inspect playlist headers')
+      },
+    }),
+  )
+  const expected = lists
+    .filter((p) => !p.removedFromLibrary)
+    .sort(
+      (a, b) =>
+        Math.max(b.addedAt, b.lastPlayedAt) - Math.max(a.addedAt, a.lastPlayedAt) ||
+        b.addedAt - a.addedAt,
+    )
+  const cards = recentHomePlaylists(lists)
+  expect(cards).toHaveLength(3)
+  for (const [i, card] of cards.entries()) expect(card).toBe(expected[i])
+  lists[1].lastPlayedAt = 100
+  expect(recentHomePlaylists(lists)[0]).toBe(lists[1])
+})

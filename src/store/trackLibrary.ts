@@ -12,6 +12,7 @@ import {
   type PlayerTrack,
   readTrackItem,
   recordingStatus,
+  selectLibraryPlaylists,
 } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { TrackLibraryData } from '@/lib/musicDb/models'
@@ -194,7 +195,7 @@ function useRecordingIndex(downloadedIds: ReadonlySet<string>) {
   const addedAtById = useTrackLibrary((state) => state.addedAtById)
   const favoriteIds = useTrackLibrary((state) => state.favoriteIds)
   const albums = useAlbumLibrary((state) => state.addedAtById)
-  const playlists = usePlaylistStore((state) => state.playlists)
+  const playlists = usePlaylistStore(selectLibraryPlaylists)
   return {
     index: getLibraryRecordingIndex(
       albums,

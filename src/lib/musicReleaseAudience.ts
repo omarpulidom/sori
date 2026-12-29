@@ -8,6 +8,7 @@ export type ReleaseArtist = {
 }
 
 export type MusicReleaseAudience = {
+  recentArtistIds?: string[]
   priorityArtists: ReleaseArtist[]
   artistIds: string[]
   artistNames: string[]
@@ -126,4 +127,68 @@ export function prioritizeReleases(
     )
   }
   return selected
+}
+
+// Reorder the already selected cards locally. Recency cannot displace a
+// saved artist, change the representative credit or introduce duplicates.
+export function orderRecentReleases(items: CatalogItem[], audience: MusicReleaseAudience) {
+  const recent = audience.recentArtistIds ?? []
+  if (!recent.length || items.length < 2) return items
+  const positions = new Map(
+    recent.map((id, i) => [
+      id,
+      i,
+    ]),
+  )
+  const saved = new Set(audience.priorityArtists.map((a) => a.id))
+  const names = new Set(
+    audience.priorityArtists.flatMap((a) =>
+      a.title
+        ? [
+            artistNameKey(a.title),
+          ]
+        : [],
+    ),
+  )
+  function rank(item: CatalogItem) {
+    const artist = item.artists?.[0]
+    const priority = artist
+      ? saved.has(artist.id) || names.has(artistNameKey(artist.title))
+      : artistCreditNames(item.subtitle).some((name) => names.has(name))
+    const position = artist ? positions.get(artist.id) : undefined
+    return (priority ? 0 : recent.length + 1) + (position ?? recent.length)
+  }
+  return [
+    ...items,
+  ].sort((a, b) => rank(a) - rank(b))
+}
+
+// A queued callback can outlive cancellation when the native idle queue has
+// already handed it off. Each focus/input generation owns its cleanup.
+export function scheduleReleaseAudience(defer: boolean, publish: () => void) {
+  let cancelled = false
+  let idle: number | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function schedule() {
+    if (cancelled) return
+    idle = requestIdleCallback(
+      () => {
+        if (!cancelled) publish()
+      },
+      {
+        timeout: 1000,
+      },
+    )
+  }
+  const frame = requestAnimationFrame(() => {
+    if (cancelled) return
+    if (defer) timer = setTimeout(schedule, 800)
+    else schedule()
+  })
+  return () => {
+    cancelled = true
+    cancelAnimationFrame(frame)
+    if (timer !== undefined) clearTimeout(timer)
+    if (idle !== undefined) cancelIdleCallback(idle)
+  }
 }

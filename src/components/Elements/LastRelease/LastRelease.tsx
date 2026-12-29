@@ -29,7 +29,7 @@ import {
   type LibraryRecordingIndex,
 } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
-import type { MusicReleaseAudience } from '@/lib/musicReleaseAudience'
+import { type MusicReleaseAudience, scheduleReleaseAudience } from '@/lib/musicReleaseAudience'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
@@ -49,7 +49,6 @@ const emptyAudience: MusicReleaseAudience = {
   unresolvedArtistNames: [],
 }
 function useReleaseAudience(index: LibraryRecordingIndex, focused: boolean) {
-  const [audience, setAudience] = useState<MusicReleaseAudience>()
   const ready = useRef(false)
   const addedArtists = useArtistLibrary((state) => state.addedAtById)
   const favoriteArtists = useArtistLibrary((state) => state.favoriteIds)
@@ -58,50 +57,47 @@ function useReleaseAudience(index: LibraryRecordingIndex, focused: boolean) {
   const history = usePlayerStore((state) => state.recentlyPlayed)
   const catalogRecent = useSearchHistory((state) => state.catalogRecent)
 
+  const request = useMemo(
+    () => ({
+      index,
+      inputs: {
+        addedArtists,
+        favoriteArtists,
+        addedAlbums,
+        favoriteAlbums,
+        history,
+        catalogRecent,
+      },
+    }),
+    [
+      index,
+      addedArtists,
+      favoriteArtists,
+      addedAlbums,
+      favoriteAlbums,
+      history,
+      catalogRecent,
+    ],
+  )
+  const [resolved, setResolved] = useState<{
+    request: typeof request
+    audience: MusicReleaseAudience
+  }>()
   useEffect(() => {
-    if (!focused) return
-    let idle: number | undefined
-    let timer: ReturnType<typeof setTimeout> | undefined
-    function schedule() {
-      idle = requestIdleCallback(
-        () => {
-          ready.current = true
-          setAudience(
-            homeReleaseAudience(index, {
-              addedArtists,
-              favoriteArtists,
-              addedAlbums,
-              favoriteAlbums,
-              history,
-              catalogRecent,
-            }),
-          )
-        },
-        {
-          timeout: 1000,
-        },
-      )
-    }
-    const frame = requestAnimationFrame(() => {
-      if (ready.current) timer = setTimeout(schedule, 800)
-      else schedule()
+    if (!focused || resolved?.request === request) return
+    return scheduleReleaseAudience(ready.current, () => {
+      ready.current = true
+      setResolved({
+        request,
+        audience: homeReleaseAudience(request.index, request.inputs),
+      })
     })
-    return () => {
-      cancelAnimationFrame(frame)
-      if (timer !== undefined) clearTimeout(timer)
-      if (idle !== undefined) cancelIdleCallback(idle)
-    }
   }, [
-    index,
     focused,
-    favoriteArtists,
-    addedArtists,
-    addedAlbums,
-    favoriteAlbums,
-    history,
-    catalogRecent,
+    request,
+    resolved,
   ])
-  return audience
+  return resolved?.request === request ? resolved.audience : undefined
 }
 
 function releaseAlbumCollection(album: CatalogItem) {
@@ -152,7 +148,7 @@ function ReleaseCard({
   const resolvedArtist = artistDetail?.item
   const artist = resolvedArtist ?? artistItem
   useEffect(() => {
-    if (!resolvedArtist?.artworkUri) return
+    if (!loadDetails || !resolvedArtist?.artworkUri) return
     const retained = rememberNewReleaseArtistArtwork({
       releaseId: item.id,
       id: resolvedArtist.id,
@@ -165,6 +161,7 @@ function ReleaseCard({
     )
   }, [
     item.id,
+    loadDetails,
     resolvedArtist,
   ])
   const albumArt = useMemo(
@@ -345,7 +342,7 @@ export function LastRelease({ index }: { index: LibraryRecordingIndex }) {
   const railHeight =
     ARTIST_ARTWORK_SIZE + RELEASE_CARD_SPACING + RELEASE_CARD_MIN_HEIGHT + RAIL_PADDING_BOTTOM
 
-  if ((audience && !hasAudience) || (releases.isSuccess && !releases.data.length))
+  if ((audience && !hasAudience) || (releases.isSuccess && !releases.data?.length))
     return (
       <HomeSectionEmptyState
         title={t('Últimos lanzamientos')}

@@ -480,3 +480,78 @@ test('P03 offline restart retains favorites, verifies files and reconciles exter
   expect(state().readyRecords).toHaveLength(0)
   expect(attempts).toEqual([])
 })
+
+test('P04 splash preload, offline validation and first Home activation reuse one album snapshot', async () => {
+  const [t] = tracks(1)
+  t.catalogItem.album = {
+    id: 'only',
+    title: 'Offline',
+  }
+  t.catalogItem.artworkUri = 'https://example.com/only.jpg'
+  repo.requestDownloads([
+    t.catalogItem,
+  ])
+  const asset = {
+    fileName: 'sori-only.m4a',
+    durationMs: 180000,
+    byteSize: 256,
+    checksum: '1',
+    providerId: '0',
+  }
+  files.set(asset.fileName, asset)
+  repo.completeDownload(t.id, asset)
+  const dates = {},
+    library = repo.readTrackLibrary(),
+    playlists = []
+  const covers = []
+  mock.module('../src/components/Elements/Artwork/Artwork', () => ({
+    preloadArtworkSource: async (source) => {
+      covers.push(source)
+      return true
+    },
+  }))
+  mock.module('../src/store/albumLibrary', () => ({
+    useAlbumLibrary: {
+      getState: () => ({
+        addedAtById: dates,
+      }),
+    },
+  }))
+  mock.module('../src/store/trackLibrary', () => ({
+    useTrackLibrary: {
+      getState: () => library,
+    },
+  }))
+  mock.module('../src/store/playlists', () => ({
+    usePlaylistStore: {
+      getState: () => ({
+        playlists,
+      }),
+    },
+  }))
+  const { preloadInitialHomeAlbumArtwork, initialHomeAlbum } = await import(
+    '../src/lib/homeAlbumArtwork'
+  )
+  const { getLibraryAlbums } = await import('../src/lib/musicData')
+  const original = repo.readDownloads.bind(repo)
+  let hydrations = 0
+  repo.readDownloads = (ids) => {
+    if (!ids) hydrations++
+    return original(ids)
+  }
+  preloadInitialHomeAlbumArtwork()
+  const before = initialHomeAlbum()
+  const downloaded = state().trackIds
+  expect(before.id).toBe('only')
+  online = false
+  start()
+  expect(state().trackIds).toBe(downloaded)
+  expect(initialHomeAlbum()).toBe(before)
+  expect(getLibraryAlbums(dates, library, playlists, downloaded)[0]).toBe(before)
+  expect(hydrations).toBe(1)
+  expect(covers).toEqual([
+    {
+      uri: t.catalogItem.artworkUri,
+    },
+  ])
+})

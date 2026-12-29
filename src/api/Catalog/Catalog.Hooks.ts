@@ -7,7 +7,11 @@ import {
   useQuery,
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { type MusicReleaseAudience, NEW_RELEASE_LIMIT } from '@/lib/musicReleaseAudience'
+import {
+  type MusicReleaseAudience,
+  NEW_RELEASE_LIMIT,
+  orderRecentReleases,
+} from '@/lib/musicReleaseAudience'
 import {
   collectionCacheFreshMs,
   readCollectionSnapshot,
@@ -307,20 +311,28 @@ export class CatalogHooks {
   }
 
   static useNewReleases(audience: MusicReleaseAudience, enabled: boolean) {
+    // Listening order affects presentation only, never the remote query.
+    const { recentArtistIds: _recent, ...selection } = audience
     const queryKey = [
       'catalog',
       'youtube-music',
       'personalized-new-releases-v2',
       NEW_RELEASE_LIMIT,
-      audience,
+      selection,
     ] as const
     const audienceKey = hashKey(queryKey)
     const [cached] = useState(readNewReleasesCache)
     const releases = useQuery({
       queryKey,
-      queryFn: ({ signal }) => CatalogService.newReleases(audience, signal),
+      queryFn: async ({ signal }) => {
+        const result = await CatalogService.newReleases(selection, signal)
+        signal.throwIfAborted()
+        return result
+      },
       initialData: cached?.audienceKey === audienceKey ? cached.items : undefined,
-      placeholderData: (previous) => previous ?? cached?.items,
+      // Keep the last displayed cards during the idle delay, without loading
+      // their details or persisting them under the incoming selection.
+      placeholderData: enabled ? undefined : (previous) => previous,
       enabled:
         enabled &&
         !!(audience.artistIds.length || audience.artistNames.length || audience.albumIds.length),
@@ -335,7 +347,19 @@ export class CatalogHooks {
       isPlaceholderData,
     ])
 
-    return releases
+    const ordered = useMemo(
+      () => data && orderRecentReleases(data, audience),
+      [
+        data,
+        audience,
+      ],
+    )
+    return {
+      isSuccess: releases.isSuccess,
+      isError: releases.isError,
+      refetch: releases.refetch,
+      data: ordered,
+    }
   }
 
   static useSongReference(item: CatalogItem, enabled: boolean) {

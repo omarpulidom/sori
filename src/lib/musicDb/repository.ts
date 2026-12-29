@@ -254,8 +254,8 @@ export class MusicRepository {
     return this.catalog.readTracksByAlbum(ids)
   }
 
-  readReleaseSongs(id: string) {
-    return this.catalog.readReleaseSongs(id)
+  readReleaseSongs(ids: Iterable<string>) {
+    return this.catalog.readReleaseSongs(ids)
   }
 
   readCatalogItems(kind: CatalogKind) {

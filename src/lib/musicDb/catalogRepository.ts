@@ -261,12 +261,29 @@ export class CatalogRepository {
   }
 
   // Include songs learned outside an ordered album response.
-  readReleaseSongs(id: string): CatalogItem[] {
-    return this.db
-      .getAllSync<{
+  readReleaseSongs(ids: Iterable<string>) {
+    const result = new Map<string, CatalogItem[]>()
+    for (const batch of batches(ids)) {
+      const rows = this.db.getAllSync<{
+        album_id: string
         catalog_json: string
-      }>('SELECT catalog_json FROM tracks WHERE album_id=? AND catalog_json IS NOT NULL', id)
-      .map((row) => CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
+      }>(
+        `WITH candidates(id) AS (SELECT value FROM json_each(?)),
+        songs(album_id,track_id) AS (
+          SELECT album_id,id FROM tracks WHERE album_id IN candidates
+          UNION SELECT album_id,track_id FROM album_tracks WHERE album_id IN candidates
+        )
+        SELECT songs.album_id,tracks.catalog_json FROM songs JOIN tracks ON tracks.id=songs.track_id
+        WHERE tracks.catalog_json IS NOT NULL`,
+        JSON.stringify(batch),
+      )
+      for (const row of rows) {
+        const tracks = result.get(row.album_id) ?? []
+        tracks.push(CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
+        result.set(row.album_id, tracks)
+      }
+    }
+    return result
   }
 
   readAlbumTracks(id: string): CatalogItem[] {

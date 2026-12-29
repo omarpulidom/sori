@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test'
-import { prioritizeReleases } from '../src/lib/musicReleaseAudience'
+import {
+  orderRecentReleases,
+  prioritizeReleases,
+  scheduleReleaseAudience,
+} from '../src/lib/musicReleaseAudience'
 
 const favorite = {
   id: 'favorite',
@@ -113,4 +117,95 @@ test('provider release type takes precedence over the shelf and the track count'
   expect(resolveReleaseType('EP • 2026', 'single', 5)).toBe('ep')
   expect(resolveReleaseType(undefined, undefined, 1)).toBe('single')
   expect(resolveReleaseType(undefined, undefined, 10)).toBe('album')
+})
+
+test('P04 recency changes the order within each priority tier without changing the selection', () => {
+  const other = {
+    id: 'other',
+    title: 'Other',
+  }
+  const cards = [
+    release('fav', [
+      favorite,
+    ]),
+    release('saved', [
+      saved,
+    ]),
+    release('related', [
+      related,
+    ]),
+    release('other', [
+      other,
+    ]),
+  ]
+  const ordered = orderRecentReleases(cards, {
+    priorityArtists: [
+      favorite,
+      saved,
+    ],
+    recentArtistIds: [
+      'other',
+      'saved',
+      'related',
+    ],
+  })
+  expect(ordered.map((c) => c.id)).toEqual([
+    'saved',
+    'fav',
+    'other',
+    'related',
+  ])
+  expect(cards.map((c) => c.id)).toEqual([
+    'fav',
+    'saved',
+    'related',
+    'other',
+  ])
+  expect(ordered[0]).toBe(cards[1])
+  expect(
+    orderRecentReleases(cards, {
+      recentArtistIds: [],
+    }),
+  ).toBe(cards)
+})
+
+test('P04 cancelled release generations cannot publish after focus or inputs change', () => {
+  const frames = [],
+    idle = [],
+    seen = []
+  const callbacks = {
+    requestAnimationFrame: (callback) => frames.push(callback),
+    requestIdleCallback: (callback) => idle.push(callback),
+    cancelAnimationFrame: () => {},
+    cancelIdleCallback: () => {},
+  }
+  const previous = new Map(
+    Object.keys(callbacks).map((name) => [
+      name,
+      globalThis[name],
+    ]),
+  )
+  Object.assign(globalThis, callbacks)
+  try {
+    const blurred = scheduleReleaseAudience(true, () => seen.push('hidden'))
+    blurred()
+    frames.shift()()
+    expect(idle).toHaveLength(0)
+    const stale = scheduleReleaseAudience(false, () => seen.push('stale'))
+    frames.shift()()
+    stale()
+    const current = scheduleReleaseAudience(false, () => seen.push('active'))
+    frames.shift()()
+    expect(seen).toEqual([])
+    idle.pop()()
+    idle.pop()()
+    current()
+    expect(seen).toEqual([
+      'active',
+    ])
+  } finally {
+    for (const [key, value] of previous)
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+  }
 })

@@ -426,8 +426,53 @@ function groupRecordings(
     byTitle,
     byAlias,
     byId,
+    findStored(item: CatalogItem) {
+      return confirmedGroups(catalogTrackId(item), item)[0] ?? metadataMatch(item)
+    },
     find,
   }
+}
+
+// Playlist updates preserve the immutable trackIds array for presentation
+// changes. Only inspect playlist headers, never traverse their tracks here.
+function sameLibraryPlaylists(a: readonly MusicPlaylist[], b: readonly MusicPlaylist[]) {
+  return (
+    a === b ||
+    (a.length === b.length &&
+      a.every((list, i) => {
+        const other = b[i]
+        return (
+          list === other ||
+          (list.id === other.id &&
+            list.trackIds === other.trackIds &&
+            Boolean(list.removedFromLibrary) === Boolean(other.removedFromLibrary))
+        )
+      }))
+  )
+}
+
+function samePlaylistDates(a: readonly MusicPlaylist[], b: readonly MusicPlaylist[]) {
+  return (
+    a === b ||
+    (a.length === b.length &&
+      a.every((list, i) => list.removedFromLibrary || list.addedAt === b[i].addedAt))
+  )
+}
+
+// Only for recording and date consumers. Cards must subscribe to the current
+// playlist objects so that their titles, covers and play order stay live.
+let previousInput: readonly MusicPlaylist[] = emptyPlaylists
+let libraryPlaylists: readonly MusicPlaylist[] = emptyPlaylists
+export function selectLibraryPlaylists({ playlists }: { playlists: readonly MusicPlaylist[] }) {
+  if (previousInput !== playlists) {
+    if (
+      !sameLibraryPlaylists(libraryPlaylists, playlists) ||
+      !samePlaylistDates(libraryPlaylists, playlists)
+    )
+      libraryPlaylists = playlists
+    previousInput = playlists
+  }
+  return libraryPlaylists
 }
 
 let recordingIndexes: {
@@ -457,7 +502,7 @@ export function getLibraryRecordingIndex(
       entry.membership === library.membershipById &&
       entry.dates === library.addedAtById &&
       entry.favorites === library.favoriteIds &&
-      entry.playlists === playlists,
+      sameLibraryPlaylists(entry.playlists, playlists),
   )
   const cached = compatible.find(
     (entry) => entry.version === version && entry.downloadedIds === downloadedIds,
@@ -486,6 +531,7 @@ export function getLibraryRecordingIndex(
         prior && changed
           ? updateRecordings(prior.index, downloadedIds, prior.downloadedIds, changed)
           : buildRecordingIndex(albumDates, library, playlists, downloadedIds)
+      fields.catalogVersion = version
       fields.incremental = !!changed
       const completions = prior && repository.completedAlbumsSince(prior.version)
       if (prior && completions) {
@@ -565,7 +611,13 @@ export function getLibraryTracks(
   playlists: readonly MusicPlaylist[] = emptyPlaylists,
   downloadedIds: ReadonlySet<string> = emptyDownloadedIds,
 ) {
-  const index = getLibraryRecordingIndex(albumDates, library, playlists, downloadedIds)
+  return libraryTracksFromIndex(
+    getLibraryRecordingIndex(albumDates, library, playlists, downloadedIds),
+    favoriteOnly,
+  )
+}
+
+export function libraryTracksFromIndex(index: LibraryRecordingIndex, favoriteOnly: boolean) {
   const cache = trackCaches.get(index) ?? new WeakMap<RecordingGroup, PlayerTrack>()
   trackCaches.set(index, cache)
   const missing = index.groups.filter(
@@ -760,14 +812,35 @@ function releasesFor(index: LibraryRecordingIndex, ids: Iterable<string>) {
   for (const id of missing) cache.set(id, items.get(id))
   return cache
 }
-function librarySongReleases(index: LibraryRecordingIndex, song?: CatalogItem) {
+// Resolve missing references too, so fallback covers and dates use the
+// same snapshot even when the catalog only knows part of a release.
+const appearancesByIndex = new WeakMap<
+  LibraryRecordingIndex,
+  Map<string, CatalogItem | undefined>
+>()
+function appearancesFor(index: LibraryRecordingIndex) {
+  const cached = appearancesByIndex.get(index)
+  if (cached) return cached
+  const ids = new Set<string>()
+  for (const entry of index.entries.values()) {
+    if (entry.membership || entry.favorite || entry.inPlaylist || entry.downloaded) {
+      for (const album of entry.item?.albumAppearances ?? []) ids.add(album.id)
+    }
+  }
+  const resolved = releasesFor(index, ids)
+  const items = new Map<string, CatalogItem | undefined>()
+  for (const id of ids) items.set(id, resolved.get(id))
+  appearancesByIndex.set(index, items)
+  return items
+}
+
+function librarySongReleases(
+  items: ReadonlyMap<string, CatalogItem | undefined>,
+  song?: CatalogItem,
+) {
   const original = albumFromSong(song)
   const verified = (song?.albumAppearances ?? [])
-    .map((album) =>
-      releasesFor(index, [
-        album.id,
-      ]).get(album.id),
-    )
+    .map((album) => items.get(album.id))
     .filter((album): album is CatalogItem => album !== undefined)
   const albums = verified.filter(
     (album) => album.releaseType === 'album' || album.releaseType === 'ep',
@@ -784,6 +857,7 @@ function librarySongReleases(index: LibraryRecordingIndex, song?: CatalogItem) {
 function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRecordingIndex) {
   const cached = albumGroupsByIndex.get(index)
   if (cached) return cached
+  const appearances = appearancesFor(index)
   const releases = new Map<string, CatalogItem | undefined>()
   function add(id: string, fallback?: CatalogItem) {
     if (!releases.get(id)) releases.set(id, fallback)
@@ -793,7 +867,7 @@ function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRe
     if (!recordingStatus(group).inLibrary) continue
     for (const entry of group) {
       if (!entry.membership && !entry.favorite && !entry.inPlaylist && !entry.downloaded) continue
-      for (const album of librarySongReleases(index, entry.item)) add(album.id, album)
+      for (const album of librarySongReleases(appearances, entry.item)) add(album.id, album)
     }
   }
 
@@ -805,65 +879,96 @@ function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRe
   }
   const knownSongs = releaseSongsByIndex.get(index) ?? new Map<string, CatalogItem[]>()
   releaseSongsByIndex.set(index, knownSongs)
-  function albumSongs(id: string) {
-    const cached = knownSongs.get(id)
-    if (cached) return cached
-    const repository = getMusicRepository()
-    const tracks = repository.readReleaseSongs(id)
-    const ids = new Set(tracks.map((track) => track.id))
-    for (const track of repository.readAlbumCatalogTracks(id))
-      if (!ids.has(track.id)) tracks.push(track)
-    knownSongs.set(id, tracks)
-    return tracks
-  }
-
-  function equivalent(first: CatalogItem, second: CatalogItem) {
-    if (artistNameKey(first.title) !== artistNameKey(second.title)) return false
+  const credits = new Map<
+    CatalogItem,
+    {
+      ids: string
+      names: string
+    }
+  >()
+  const byCredit = new Map<string, CatalogItem[]>()
+  const bucketsByItem = new Map<CatalogItem, CatalogItem[][]>()
+  const compareSongs = new Set<string>()
+  function compatible(first: CatalogItem, second: CatalogItem) {
     if (first.releaseType && second.releaseType && first.releaseType !== second.releaseType)
       return false
-    const firstIds = first.artists
-      ?.map((artist) => artist.id)
-      .sort()
-      .join('|')
-    const secondIds = second.artists
-      ?.map((artist) => artist.id)
-      .sort()
-      .join('|')
-    const firstCredit = albumArtistKey(first)
-    if (
-      firstIds && secondIds
-        ? firstIds !== secondIds
-        : !firstCredit || firstCredit !== albumArtistKey(second)
-    )
-      return false
+    const a = credits.get(first)
+    const b = credits.get(second)
+    if (!a || !b) return false
+    return a.ids && b.ids ? a.ids === b.ids : !!a.names && a.names === b.names
+  }
+  for (const item of candidates.values()) {
+    const title = artistNameKey(item.title)
+    const ids =
+      item.artists
+        ?.map((artist) => artist.id)
+        .sort()
+        .join('|') ?? ''
+    const names = albumArtistKey(item)
+    credits.set(item, {
+      ids,
+      names,
+    })
+    const buckets: CatalogItem[][] = []
+    bucketsByItem.set(item, buckets)
+    for (const key of [
+      ids && `id:${ids}`,
+      names && `name:${names}`,
+    ]) {
+      if (!key) continue
+      const bucket = `${title}\0${key}`
+      const peers = byCredit.get(bucket) ?? []
+      for (const peer of peers) {
+        if (!compatible(item, peer)) continue
+        if (item.year !== undefined && peer.year !== undefined && item.year !== peer.year) continue
+        compareSongs.add(item.id)
+        compareSongs.add(peer.id)
+      }
+      buckets.push(peers)
+      peers.push(item)
+      byCredit.set(bucket, peers)
+    }
+  }
+  const missing = [
+    ...compareSongs,
+  ].filter((id) => !knownSongs.has(id))
+  if (missing.length) {
+    const loaded = getMusicRepository().readReleaseSongs(missing)
+    for (const id of missing) knownSongs.set(id, loaded.get(id) ?? [])
+  }
+  function albumSongs(id: string) {
+    return knownSongs.get(id) ?? []
+  }
+  function equivalent(first: CatalogItem, second: CatalogItem) {
+    if (!compatible(first, second)) return false
     if (first.year !== undefined && second.year !== undefined) return first.year === second.year
-    // If a song-derived album has no release year, require evidence from its
-    // recordings before joining it with a similarly named release.
     return albumSongs(first.id).some((song) =>
       albumSongs(second.id).some((other) => sameRecording(song, other)),
     )
   }
 
   const groups: CatalogItem[][] = []
-  const groupsByTitle = new Map<string, CatalogItem[][]>()
+  const groupByItem = new Map<CatalogItem, CatalogItem[]>()
   for (const item of candidates.values()) {
-    const title = artistNameKey(item.title)
-    const titleGroups = groupsByTitle.get(title) ?? []
-    const matches = titleGroups.filter((group) => group.every((other) => equivalent(item, other)))
-    if (matches.length === 1) matches[0].push(item)
-    else {
-      const group = [
-        item,
-      ]
-      groups.push(group)
-      titleGroups.push(group)
-      groupsByTitle.set(title, titleGroups)
-    }
+    const possible = new Set<CatalogItem[]>()
+    for (const bucket of bucketsByItem.get(item) ?? [])
+      for (const peer of bucket) {
+        if (peer === item) break
+        const group = groupByItem.get(peer)
+        if (group) possible.add(group)
+      }
+    const matches = [
+      ...possible,
+    ].filter((group) => group.every((other) => equivalent(item, other)))
+    const target = matches.length === 1 ? matches[0] : []
+    if (!target.length) groups.push(target)
+    target.push(item)
+    groupByItem.set(item, target)
   }
   function savedRecordingCount(album: CatalogItem) {
     return new Set(
       albumSongs(album.id).flatMap((item) => {
-        const group = index.find(catalogTrackId(item), item)
+        const group = index.findStored(item)
         return group && recordingStatus(group).inLibrary
           ? [
               group,
@@ -890,7 +995,13 @@ function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRe
   return result
 }
 
-const albumsByIndex = new WeakMap<LibraryRecordingIndex, LibraryAlbum[]>()
+const albumsByIndex = new WeakMap<
+  LibraryRecordingIndex,
+  {
+    albums: LibraryAlbum[]
+    playlists: readonly MusicPlaylist[]
+  }
+>()
 export function libraryAlbumsFromIndex(
   albumDates: Record<string, number>,
   index: LibraryRecordingIndex,
@@ -898,13 +1009,16 @@ export function libraryAlbumsFromIndex(
   downloadedIds: ReadonlySet<string>,
 ): LibraryAlbum[] {
   const cached = albumsByIndex.get(index)
-  if (cached) {
+  if (cached && samePlaylistDates(playlists, cached.playlists)) {
     performanceRecorder.hit('library_albums')
-    return cached
+    return cached.albums
   }
   return measureLibraryWork(
     'library_albums',
     (fields) => {
+      const appearances = appearancesFor(index)
+      fields.uniqueCount = appearances.size
+      fields.catalogVersion = getMusicRepository().getCatalogVersion()
       const datesByAlbum = new Map<string, number>()
       const playlistDates = new Map<string, number>()
       for (const playlist of playlists) {
@@ -948,7 +1062,7 @@ export function libraryAlbumsFromIndex(
             entry.downloaded ? downloadDates.get(entry.id) : undefined,
           ].filter((date): date is number => date !== undefined)
           const date = dates.length ? Math.max(...dates) : undefined
-          for (const album of librarySongReleases(index, entry.item)) addDate(album.id, date)
+          for (const album of librarySongReleases(appearances, entry.item)) addDate(album.id, date)
         }
       }
       const albums: LibraryAlbum[] = libraryAlbumGroups(albumDates, index).map(
@@ -970,7 +1084,10 @@ export function libraryAlbumsFromIndex(
           }
         },
       )
-      albumsByIndex.set(index, albums)
+      albumsByIndex.set(index, {
+        albums,
+        playlists,
+      })
       fields.count = albums.length
       fields.cacheHit = false
       return albums

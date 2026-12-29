@@ -2932,3 +2932,362 @@ test('version 10 adds durable batch staging without rewriting downloads or refer
   expect(db.query('PRAGMA integrity_check').get().integrity_check).toBe('ok')
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
+
+test('P04 batches 1000 tracks, caches missing appearances and reuses the shelf across ten tab changes', async () => {
+  const { repository, adapter } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const {
+    getLibraryRecordingIndex,
+    getLibraryAlbums,
+    playlistSummary,
+    selectLibraryPlaylists,
+    recentLibraryAlbums,
+    libraryAlbumTracksFromIndex,
+  } = await import('../src/lib/musicData')
+  const albums = Array.from(
+    {
+      length: 100,
+    },
+    (_, i) => ({
+      ...remoteAlbum,
+      id: `release-${i}`,
+      title: `Release ${i}`,
+      releaseType: 'album',
+      artworkUri: `https://example.com/${i}.jpg`,
+    }),
+  )
+  const songs = Array.from(
+    {
+      length: 1000,
+    },
+    (_, i) => {
+      const { id, title } = albums[Math.floor(i / 10)]
+      return {
+        ...remoteTrack,
+        id: `track-${i}`,
+        title: `Track ${i}`,
+        album: {
+          id,
+          title,
+        },
+        albumAppearances: [
+          {
+            id,
+            title,
+          },
+        ],
+      }
+    },
+  )
+  repository.rememberCatalogItems([
+    ...albums,
+    ...songs,
+  ])
+  const dates = {}
+  const library = repository.readTrackLibrary()
+  const lists = [
+    {
+      id: 'playlist',
+      title: 'List',
+      addedAt: 123,
+      lastPlayedAt: 0,
+      trackIds: songs.map((t) => `youtube-music:${t.id}`),
+    },
+  ]
+  const all = spyOn(adapter, 'getAllSync')
+  const first = spyOn(adapter, 'getFirstSync')
+  const reads = () => all.mock.calls.length + first.mock.calls.length
+  const clear = () => {
+    all.mockClear()
+    first.mockClear()
+  }
+  const offline = new Set(repository.readDownloads().map((r) => r.trackId))
+  function shelf(playlists = lists) {
+    return getLibraryAlbums(dates, library, playlists, offline)
+  }
+  const membership = selectLibraryPlaylists({
+    playlists: lists,
+  })
+  const initial = shelf()
+  expect(initial).toHaveLength(100)
+  expect(reads()).toBeLessThanOrEqual(6)
+  expect(initial.map((a) => a.id)).toEqual(albums.map((a) => a.id))
+  expect(initial[0].artwork.uri).toBe(albums[0].artworkUri)
+  const index = getLibraryRecordingIndex(dates, library, lists, offline)
+  const card = playlistSummary(index, lists[0])
+  expect(card.count).toBe(1000)
+  expect(card.artworks).toHaveLength(3)
+  const vinyls = recentLibraryAlbums(initial)
+  expect(vinyls).toHaveLength(6)
+  clear()
+  for (let i = 1; i <= 10; i++) {
+    const edited = [
+      {
+        ...lists[0],
+        lastPlayedAt: i,
+        title: `List ${i}`,
+        artworkUri: `cover-${i}`,
+      },
+    ]
+    expect(
+      selectLibraryPlaylists({
+        playlists: edited,
+      }),
+    ).toBe(membership)
+    expect(shelf(edited)).toBe(initial)
+    expect(recentLibraryAlbums(shelf())).toBe(vinyls)
+    expect(getLibraryRecordingIndex(dates, library, edited, offline)).toBe(index)
+    expect(playlistSummary(index, edited[0])).toBe(card)
+  }
+  expect(reads()).toBe(0)
+  const dated = [
+    {
+      ...lists[0],
+      addedAt: 456,
+    },
+  ]
+  expect(
+    selectLibraryPlaylists({
+      playlists: dated,
+    }),
+  ).not.toBe(membership)
+  expect(shelf(dated)[0].addedAt).toBe(456)
+  expect(getLibraryRecordingIndex(dates, library, dated, offline)).toBe(index)
+  expect(shelf()[0].addedAt).toBe(123)
+  expect(reads()).toBe(0)
+  repository.rememberCatalogItems(
+    songs.map((s, i) => ({
+      ...s,
+      albumAppearances: [
+        {
+          id: `absent-${i}`,
+          title: 'Missing',
+        },
+      ],
+    })),
+  )
+  clear()
+  const enriched = shelf()
+  expect(enriched).toEqual(initial)
+  // Two song batches and three batches of unique appearances, including misses.
+  expect(reads()).toBeLessThanOrEqual(5)
+  clear()
+  expect(shelf()).toBe(enriched)
+  expect(reads()).toBe(0)
+  repository.rememberCatalogItem({
+    ...songs[0],
+    title: 'Correction',
+    artworkUri: 'https://example.com/new.jpg',
+  })
+  const changed = getLibraryRecordingIndex(dates, library, lists, offline)
+  expect(changed).not.toBe(index)
+  expect(playlistSummary(changed, lists[0]).artworks[0].uri).toBe('https://example.com/new.jpg')
+  expect(libraryAlbumTracksFromIndex(albums[0].id, dates, changed)[0].title).toBe('Correction')
+  expect(
+    shelf([
+      {
+        ...lists[0],
+        trackIds: lists[0].trackIds.slice(10),
+      },
+    ]),
+  ).toHaveLength(99)
+  expect(
+    shelf([
+      {
+        ...lists[0],
+        removedFromLibrary: true,
+      },
+    ]),
+  ).toEqual([])
+  all.mockRestore()
+  first.mockRestore()
+})
+
+test('P04 undated editions need shared recordings and matching credits, including ordered-only links', async () => {
+  const { repository, adapter } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { getLibraryAlbums, getLibraryRecordingIndex, libraryAlbumTracksFromIndex } = await import(
+    '../src/lib/musicData'
+  )
+  const editions = [
+    'a',
+    'b',
+    'c',
+    'd',
+  ].map((id) => ({
+    ...remoteAlbum,
+    id,
+    title: 'Same Title',
+    releaseType: 'album',
+    artworkUri: `https://example.com/${id}.jpg`,
+  }))
+  editions[3].artists = [
+    {
+      id: 'other',
+      title: 'Other',
+    },
+  ]
+  const songs = editions.map(({ id, title, artists }, i) => ({
+    ...remoteTrack,
+    id: `track-${id}`,
+    artists,
+    title: i === 2 ? 'Unique' : 'Shared',
+    album: {
+      id,
+      title,
+    },
+  }))
+  repository.rememberCatalogItems([
+    ...editions,
+    ...songs,
+  ])
+  const extra = {
+    ...songs[1],
+    id: 'extra',
+    title: 'Extra',
+  }
+  repository.rememberAlbum(editions[1], [
+    songs[1],
+    extra,
+  ])
+  repository.rememberCatalogItem({
+    ...extra,
+    album: {
+      id: 'other-source',
+      title: 'Other source',
+    },
+    albumAppearances: [
+      {
+        id: 'b',
+        title: 'Same Title',
+      },
+    ],
+  })
+  const library = {
+    membershipById: {},
+    addedAtById: {},
+    favoriteIds: [
+      'youtube-music:track-c',
+    ],
+  }
+  const lists = [
+    {
+      id: 'p',
+      addedAt: 50,
+      trackIds: [
+        'youtube-music:track-a',
+        'youtube-music:track-b',
+        'youtube-music:track-d',
+        'youtube-music:extra',
+      ],
+    },
+  ]
+  const dates = {}
+  const reads = spyOn(adapter, 'getAllSync')
+  const result = getLibraryAlbums(dates, library, lists)
+  expect(result).toHaveLength(3)
+  expect(result.find((a) => a.id === 'c')?.addedAt).toBeUndefined()
+  expect(result.find((a) => a.id === 'd')?.equivalentAlbumIds).toEqual([
+    'd',
+  ])
+  const merged = result.find((a) => a.equivalentAlbumIds.includes('a'))
+  expect(merged.equivalentAlbumIds).toEqual([
+    'a',
+    'b',
+  ])
+  expect(merged.id).toBe('b')
+  expect(merged.addedAt).toBe(50)
+  expect(merged.artwork.uri).toBe(editions[1].artworkUri)
+  expect(reads.mock.calls.filter(([sql]) => sql.includes('WITH candidates'))).toHaveLength(1)
+  const index = getLibraryRecordingIndex(dates, library, lists)
+  expect(libraryAlbumTracksFromIndex('b', dates, index).map((t) => t.title)).toEqual([
+    'Shared',
+    'Extra',
+  ])
+  reads.mockRestore()
+})
+
+test('P04 release history reuses saved credits and only reads new references', async () => {
+  const { repository, adapter } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { getLibraryRecordingIndex } = await import('../src/lib/musicData')
+  const { homeReleaseAudience } = await import('../src/lib/homeReleaseAudience')
+  repository.rememberCatalogItems([
+    remoteArtist,
+    remoteAlbum,
+    remoteTrack,
+  ])
+  const index = getLibraryRecordingIndex({}, repository.readTrackLibrary(), [
+    {
+      trackIds: [
+        remoteTrackId,
+      ],
+      addedAt: 1,
+    },
+  ])
+  const inputs = {
+    addedArtists: {
+      [remoteArtist.id]: 1,
+    },
+    favoriteArtists: [],
+    addedAlbums: {
+      [remoteAlbum.id]: 2,
+    },
+    favoriteAlbums: [],
+    catalogRecent: [],
+    history: [
+      {
+        kind: 'artist',
+        id: 'missing',
+      },
+      {
+        kind: 'album',
+        id: remoteAlbum.id,
+      },
+    ],
+  }
+  const reads = spyOn(adapter, 'getAllSync')
+  const original = homeReleaseAudience(index, inputs)
+  expect(reads.mock.calls.length).toBeLessThanOrEqual(2)
+  expect(original.recentArtistIds).toEqual([
+    'missing',
+    remoteArtist.id,
+  ])
+  reads.mockClear()
+  const next = homeReleaseAudience(index, {
+    ...inputs,
+    history: [
+      ...inputs.history,
+    ].reverse(),
+  })
+  expect(next.recentArtistIds).toEqual([
+    remoteArtist.id,
+    'missing',
+  ])
+  expect(next.artistIds).toEqual(original.artistIds)
+  expect(next.priorityArtists).toEqual([
+    {
+      id: remoteArtist.id,
+      title: remoteArtist.title,
+    },
+  ])
+  expect(reads).not.toHaveBeenCalled()
+  homeReleaseAudience(index, {
+    ...inputs,
+    history: [
+      ...inputs.history,
+      {
+        kind: 'album',
+        id: 'new',
+      },
+    ],
+  })
+  expect(reads).toHaveBeenCalledTimes(1)
+  reads.mockRestore()
+})
