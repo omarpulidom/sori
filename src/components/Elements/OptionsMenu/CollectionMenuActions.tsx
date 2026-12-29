@@ -115,49 +115,6 @@ export function RemoveDownloadAction({
   const ready = relevant.filter((r) => r.status === 'ready')
   const pending = preparing || relevant.length > ready.length
   if (!pending && !ready.length) return null
-  function confirmRemoval() {
-    const shared = kind === 'track' ? 0 : ready.filter((r) => r.scopes.length > 1).length
-    Alert.alert(
-      t('Eliminar descarga'),
-      kind === 'track'
-        ? t('Se quitará del dispositivo para todas las listas y álbumes.')
-        : t('Se quitarán {count} descargas. Se conservarán {shared} compartidas.', {
-            count: ready.length - shared,
-            shared,
-          }),
-      [
-        {
-          text: t('Cancelar'),
-          style: 'cancel',
-        },
-        {
-          text: t('Eliminar'),
-          style: 'destructive',
-          onPress: () => {
-            const current = useTrackDownloads.getState().records
-            const latest =
-              kind === 'track'
-                ? [
-                    findDownload(current, id),
-                  ].filter((r) => r?.status === 'ready')
-                : current.filter((r) => r.scopes.includes(scope) && r.status === 'ready')
-            if (
-              latest.length !== ready.length ||
-              latest.some(
-                (r, i) =>
-                  r?.trackId !== ready[i].trackId || r?.scopes.length !== ready[i].scopes.length,
-              )
-            ) {
-              Alert.alert(t('Las descargas cambiaron. Revisa la selección.'))
-              return
-            }
-            remove(kind, id, 'ready')
-            onClose()
-          },
-        },
-      ],
-    )
-  }
   return (
     <>
       {dividerBefore && <MenuDivider />}
@@ -177,7 +134,10 @@ export function RemoveDownloadAction({
           destructive
           icon='cloud-download-outline'
           label={t('Eliminar descarga')}
-          onPress={confirmRemoval}
+          onPress={() => {
+            remove(kind, id, 'ready')
+            onClose()
+          }}
         />
       )}
     </>

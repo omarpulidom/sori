@@ -31,11 +31,6 @@ export const english = {
   'No encontramos otras portadas.': 'No other covers found.',
   'Busca una canción y toca + para guardarla en Biblioteca.':
     'Search for a song and tap + to save it to Library.',
-  'Se quitarán {count} descargas. Se conservarán {shared} compartidas.':
-    'Downloads to remove: {count}. Shared downloads to keep: {shared}.',
-  'Se quitará del dispositivo para todas las listas y álbumes.':
-    'This will remove the download from this device for all playlists and albums.',
-  'Las descargas cambiaron. Revisa la selección.': 'Downloads changed. Check the selection.',
   'Preparando descargas · {count} canciones': 'Preparing downloads · {count} songs',
   'Cancelar pendientes': 'Cancel pending downloads',
   'Se agregaron {added} de {count} canciones.': 'Added {added} of {count} songs.',
