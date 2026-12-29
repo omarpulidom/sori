@@ -1,6 +1,7 @@
 import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
 import { type Lyrics, LyricsSchema } from '@/api/Lyrics/Lyrics.Schemas'
 import { CatalogRepository } from './catalogRepository'
+import { syncLibraryDates } from './libraryDates'
 import type {
   AlbumLibraryData,
   ArtistLibraryData,
@@ -116,6 +117,33 @@ export class MusicRepository {
     db.withTransactionSync(() => this.catalog.repairAlbumMetadata())
   }
 
+  readLibraryDates() {
+    const rows = this.db.getAllSync<{
+      track_id: string
+      added_at: number
+      batch_position: number
+    }>(
+      'SELECT track_id, added_at, batch_position FROM library_track_dates WHERE added_at IS NOT NULL',
+    )
+    return new Map(
+      rows.map(
+        (row) =>
+          [
+            row.track_id,
+            row,
+          ] as const,
+      ),
+    )
+  }
+
+  private albumTrackIds(albumId: string) {
+    return this.db
+      .getAllSync<{
+        track_id: string
+      }>('SELECT track_id FROM album_tracks WHERE album_id = ? ORDER BY position', albumId)
+      .map((row) => row.track_id)
+  }
+
   readArtist(id: string) {
     return this.catalog.readArtist(id)
   }
@@ -205,7 +233,20 @@ export class MusicRepository {
   rememberAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
     let changed = false
     this.db.withTransactionSync(() => {
+      const saved = this.db.getFirstSync<{
+        added_at: number
+      }>('SELECT added_at FROM saved_albums WHERE album_id = ? AND added_at IS NOT NULL', item.id)
+      const before = saved ? this.albumTrackIds(item.id) : []
       changed = this.catalog.putAlbum(item, tracks)
+      if (saved && changed)
+        syncLibraryDates(
+          this.db,
+          [
+            ...this.albumTrackIds(item.id),
+            ...before,
+          ],
+          saved.added_at,
+        )
     })
     if (changed) this.catalogChanged()
     return changed
@@ -317,13 +358,27 @@ export class MusicRepository {
   }
 
   updateDownloadStatus(trackId: string, status: Exclude<DownloadStatus, 'ready'>, error?: string) {
-    this.db.runSync(
-      `UPDATE audio_downloads SET status = ?, error = ?, file_name = NULL, provider_id = NULL,
+    this.db.withTransactionSync(() => {
+      const wasReady = this.db.getFirstSync(
+        "SELECT 1 FROM audio_downloads WHERE track_id = ? AND status = 'ready'",
+        trackId,
+      )
+      this.db.runSync(
+        `UPDATE audio_downloads SET status = ?, error = ?, file_name = NULL, provider_id = NULL,
        duration_ms = NULL, byte_size = NULL, checksum = NULL, recent_album_json = NULL WHERE track_id = ?`,
-      status,
-      error ?? null,
-      trackId,
-    )
+        status,
+        error ?? null,
+        trackId,
+      )
+      if (wasReady)
+        syncLibraryDates(
+          this.db,
+          [
+            trackId,
+          ],
+          Date.now(),
+        )
+    })
   }
 
   completeDownload(trackId: string, asset: DownloadAsset) {
@@ -353,6 +408,13 @@ export class MusicRepository {
         asset.recentAlbum ? JSON.stringify(asset.recentAlbum) : null,
         trackId,
       )
+      syncLibraryDates(
+        this.db,
+        [
+          trackId,
+        ],
+        Date.now(),
+      )
     })
     if (changed) this.catalogChanged()
   }
@@ -368,6 +430,11 @@ export class MusicRepository {
         removed.push(record)
         this.db.runSync('DELETE FROM audio_downloads WHERE track_id = ?', record.trackId)
       }
+      syncLibraryDates(
+        this.db,
+        removed.map((record) => record.trackId),
+        Date.now(),
+      )
     })
     return removed
   }
@@ -521,7 +588,9 @@ export class MusicRepository {
 
   writeAlbumLibrary(next: AlbumLibraryData) {
     this.db.withTransactionSync(() => {
-      this.syncSaved('saved_albums', savedRows(next.addedAtById, next.favoriteIds))
+      const changed = this.syncSaved('saved_albums', savedRows(next.addedAtById, next.favoriteIds))
+      for (const id of changed)
+        syncLibraryDates(this.db, this.albumTrackIds(id), next.addedAtById[id] ?? Date.now())
     })
   }
 
@@ -559,7 +628,10 @@ export class MusicRepository {
 
   writeTrackLibrary(next: TrackLibraryData) {
     this.db.withTransactionSync(() => {
-      this.syncSaved('saved_tracks', savedRows(next.membershipById, next.favoriteIds))
+      const changed = this.syncSaved(
+        'saved_tracks',
+        savedRows(next.membershipById, next.favoriteIds),
+      )
       const datedRows = this.db.getAllSync<{
         track_id: string
         added_at: number | null
@@ -576,6 +648,15 @@ export class MusicRepository {
             row.track_id,
           )
       }
+      const now = Date.now()
+      const batches = new Map<number, string[]>()
+      for (const id of changed) {
+        const date = next.addedAtById[id] ?? now
+        const ids = batches.get(date) ?? []
+        ids.push(id)
+        batches.set(date, ids)
+      }
+      for (const [date, ids] of batches) syncLibraryDates(this.db, ids, date)
     })
   }
 
@@ -613,6 +694,7 @@ export class MusicRepository {
 
   private syncSaved(table: SavedTable, next: Map<string, SavedRow>) {
     const { id, value } = savedColumns[table]
+    const changed: string[] = []
     const previous = new Map(
       this.readSaved(table).map((row) => [
         row.id,
@@ -620,12 +702,16 @@ export class MusicRepository {
       ]),
     )
     for (const key of previous.keys()) {
-      if (!next.has(key)) this.db.runSync(`DELETE FROM ${table} WHERE ${id} = ?`, key)
+      if (!next.has(key)) {
+        changed.push(key)
+        this.db.runSync(`DELETE FROM ${table} WHERE ${id} = ?`, key)
+      }
     }
     for (const row of next.values()) {
       const old = previous.get(row.id)
       if (old && old.value === row.value && old.favorite_position === row.favorite_position)
         continue
+      changed.push(row.id)
       if (table === 'saved_albums') this.catalog.ensureAlbum(row.id)
       else if (table === 'saved_tracks') this.catalog.ensureTrack(row.id)
       else this.catalog.ensureArtist(row.id)
@@ -637,6 +723,7 @@ export class MusicRepository {
         row.favorite_position,
       )
     }
+    return changed
   }
 
   readPlaylists(): PlaylistData {
@@ -684,9 +771,16 @@ export class MusicRepository {
         },
       ]),
     )
+    const removed = new Set<string>()
+    const additions: {
+      ids: string[]
+      date: number
+    }[] = []
     const currentIds = new Set(next.playlists.map((playlist) => playlist.id))
     for (const id of old.keys()) {
-      if (!currentIds.has(id)) this.db.runSync('DELETE FROM playlists WHERE id = ?', id)
+      if (currentIds.has(id)) continue
+      for (const trackId of old.get(id)?.playlist.trackIds ?? []) removed.add(trackId)
+      this.db.runSync('DELETE FROM playlists WHERE id = ?', id)
     }
     for (const [position, playlist] of next.playlists.entries()) {
       const last = old.get(playlist.id)
@@ -723,7 +817,31 @@ export class MusicRepository {
       const lastPlaylist = last?.playlist
       if (!lastPlaylist || lastPlaylist.trackIds !== playlist.trackIds)
         this.syncPlaylistEntries(playlist)
+      if (
+        lastPlaylist?.trackIds === playlist.trackIds &&
+        lastPlaylist.removedFromLibrary === playlist.removedFromLibrary
+      )
+        continue
+      const before = new Set(lastPlaylist?.removedFromLibrary ? [] : lastPlaylist?.trackIds)
+      const after = new Set(playlist.removedFromLibrary ? [] : playlist.trackIds)
+      for (const id of before) if (!after.has(id)) removed.add(id)
+      additions.push({
+        ids: [
+          ...after,
+        ].filter((id) => !before.has(id)),
+        date:
+          !lastPlaylist || lastPlaylist.removedFromLibrary ? playlist.addedAt : playlist.updatedAt,
+      })
     }
+    for (const { ids, date } of additions) syncLibraryDates(this.db, ids, date)
+    if (removed.size)
+      syncLibraryDates(
+        this.db,
+        [
+          ...removed,
+        ],
+        Date.now(),
+      )
   }
 
   private entries(playlist: MusicPlaylist): Omit<PlaylistEntry, 'id'>[] {

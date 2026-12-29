@@ -129,7 +129,7 @@ test('a fresh installation starts with empty catalog and library', () => {
   })
   expect(repository.readCatalogItems('album')).toEqual([])
   expect(repository.readCatalogItems('song')).toEqual([])
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(9)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(10)
   expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
@@ -337,7 +337,7 @@ test('a locally created playlist keeps edited metadata, cover and manual order a
   db.close()
   connections.splice(connections.indexOf(db), 1)
   const { db: reopenedDb, repository: reopened } = connect(filename)
-  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(9)
+  expect(reopenedDb.query('PRAGMA user_version').get().user_version).toBe(10)
   expect(
     reopenedDb
       .query('PRAGMA table_info(playlists)')
@@ -767,7 +767,7 @@ test('production library, playlist and search history actions persist after rest
     const libraryTracks = () =>
       getLibraryTracks(useAlbumLibrary.getState().addedAtById, useTrackLibrary.getState(), false)
     expect(libraryTracks().find((track) => track.id === sharedId).addedAt).toBe(1000)
-    expect(sortSongs(libraryTracks(), addedDescending, false)[0].id).toBe(standaloneId)
+    expect(sortSongs(libraryTracks(), addedDescending, false)[0].id).toBe(favoriteId)
     const favorites = getLibraryTracks(
       useAlbumLibrary.getState().addedAtById,
       useTrackLibrary.getState(),
@@ -778,8 +778,8 @@ test('production library, playlist and search history actions persist after rest
       favoriteId,
     ])
     expect(sortSongs(favorites, addedDescending, false).map((track) => track.id)).toEqual([
-      sharedId,
       favoriteId,
+      sharedId,
     ])
     useTrackLibrary.getState().setMembership(standaloneId, false, standalone)
     expect(repository.readTrackLibrary().addedAtById[standaloneId]).toBeUndefined()
@@ -896,8 +896,8 @@ test('production library, playlist and search history actions persist after rest
     expect(sortSongs(restored, addedDescending, false).map((track) => track.id)).toEqual([
       remoteTrackId,
       standaloneId,
-      sharedId,
       favoriteId,
+      sharedId,
     ])
     expect(restoredTracks.getState().addedAtById).toEqual({
       [remoteTrackId]: 3000,
@@ -1993,10 +1993,10 @@ test('downloads migrate from version 5 and share an asset between collections', 
   const { db, repository, adapter } = connect()
   repository.rememberCatalogItem(remoteTrack)
   db.exec(
-    'DROP TABLE catalog_collection_cache; DROP TABLE download_lyrics; DROP TABLE download_requests; DROP TABLE audio_downloads; DROP TABLE playlist_imports; PRAGMA user_version = 5;',
+    'DROP TABLE library_track_dates; DROP TABLE catalog_collection_cache; DROP TABLE download_lyrics; DROP TABLE download_requests; DROP TABLE audio_downloads; DROP TABLE playlist_imports; PRAGMA user_version = 5;',
   )
   const migrated = new MusicRepository(adapter)
-  expect(db.query('PRAGMA user_version').get().user_version).toBe(9)
+  expect(db.query('PRAGMA user_version').get().user_version).toBe(10)
   expect(migrated.getCatalogItem('song', remoteTrack.id)).toEqual(remoteTrack)
   migrated.requestDownloads(
     [
@@ -2074,7 +2074,7 @@ test('download lyrics migrate from version 7 and follow the verified download', 
   )
   repository.completeDownload(remoteTrackId, asset)
   db.exec(
-    'DROP TABLE catalog_collection_cache; DROP TABLE download_lyrics; PRAGMA user_version = 7;',
+    'DROP TABLE library_track_dates; DROP TABLE catalog_collection_cache; DROP TABLE download_lyrics; PRAGMA user_version = 7;',
   )
 
   const migrated = new MusicRepository(adapter)
@@ -2105,7 +2105,9 @@ test('version 8 migrates album detail snapshots independently of downloads', () 
   repository.rememberAlbum(remoteAlbum, [
     remoteTrack,
   ])
-  db.exec('DROP TABLE catalog_collection_cache; PRAGMA user_version = 8;')
+  db.exec(
+    'DROP TABLE library_track_dates; DROP TABLE catalog_collection_cache; PRAGMA user_version = 8;',
+  )
 
   const migrated = new MusicRepository(adapter)
   const key = 'detail:album:MPREtest'
@@ -2397,4 +2399,229 @@ test('library album editions share one recent cover and all saved recordings', a
     'Candy',
   ])
   expect(libraryAlbumTracksFromIndex(firstAlbum.id, albumDates, index)).toHaveLength(3)
+})
+
+test('Songs keeps first membership and original batch order through playlist edits, downloads and favorites', async () => {
+  const { repository, adapter } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { getLibraryTracks } = await import('../src/lib/musicData')
+  const songs = [
+    'Zeta',
+    'Alpha',
+    'Beta',
+  ].map((title) => ({
+    ...remoteTrack,
+    title,
+    id: title,
+  }))
+  const [z, a, b] = songs.map((song) => `youtube-music:${song.id}`)
+  repository.rememberCatalogItems(songs)
+  const playlist = (trackIds, updatedAt) =>
+    repository.writePlaylists(
+      {
+        playlists: [
+          {
+            id: 'local:original',
+            title: 'Test',
+            addedAt: 100,
+            updatedAt,
+            lastPlayedAt: 0,
+            trackIds,
+          },
+        ],
+      },
+      repository.readPlaylists(),
+    )
+  const favorites = (...favoriteIds) =>
+    repository.writeTrackLibrary({
+      favoriteIds,
+      addedAtById: {},
+      membershipById: {},
+    })
+  const sorted = (direction) =>
+    sortSongs(
+      getLibraryTracks(
+        {},
+        repository.readTrackLibrary(),
+        false,
+        repository.readPlaylists().playlists,
+        new Set(
+          repository
+            .readDownloads()
+            .filter((item) => item.status === 'ready')
+            .map((item) => item.trackId),
+        ),
+      ),
+      {
+        criterion: 'addedAt',
+        direction,
+      },
+      false,
+    ).map((track) => track.title)
+  const clock = spyOn(Date, 'now').mockReturnValue(300)
+  try {
+    playlist(
+      [
+        z,
+        a,
+      ],
+      100,
+    )
+    playlist(
+      [
+        a,
+        z,
+        b,
+      ],
+      200,
+    )
+    favorites(z)
+    expect(sorted('desc')).toEqual([
+      'Beta',
+      'Zeta',
+      'Alpha',
+    ])
+    expect(sorted('asc')).toEqual([
+      'Zeta',
+      'Alpha',
+      'Beta',
+    ])
+    playlist(
+      [
+        b,
+        a,
+      ],
+      300,
+    )
+    expect(repository.readLibraryDates().get(z).added_at).toBe(100)
+    repository.requestDownloads(
+      [
+        songs[0],
+      ],
+      'songs:library',
+    )
+    clock.mockReturnValue(400)
+    repository.completeDownload(z, {
+      fileName: 'z.m4a',
+      providerId: 'z',
+      byteSize: 8,
+      durationMs: 1000,
+      checksum: 'ok',
+    })
+    favorites()
+    expect(new MusicRepository(adapter).readLibraryDates().get(z).added_at).toBe(100)
+    repository.removeDownloads('songs:library')
+    expect(repository.readLibraryDates().has(z)).toBe(false)
+    clock.mockReturnValue(500)
+    favorites(z)
+    expect(repository.readLibraryDates().get(z).added_at).toBe(500)
+    expect(sorted('desc')).toEqual([
+      'Zeta',
+      'Beta',
+      'Alpha',
+    ])
+    favorites()
+    repository.requestDownloads(
+      [
+        songs[0],
+      ],
+      'songs:library',
+    )
+    expect(repository.readLibraryDates().has(z)).toBe(false)
+    clock.mockReturnValue(600)
+    repository.completeDownload(z, {
+      fileName: 'z.m4a',
+      providerId: 'z',
+      byteSize: 8,
+      durationMs: 1000,
+      checksum: 'ok',
+    })
+    expect(repository.readLibraryDates().get(z).added_at).toBe(600)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+test('v9 migration recovers the oldest available dates without dating unknown favorites', () => {
+  const { db, repository, adapter } = connect()
+  const songs = [
+    'album',
+    'playlist',
+    'favorite',
+    'offline',
+  ].map((title) => ({
+    ...remoteTrack,
+    title,
+    id: title,
+  }))
+  const [album, playlist, favorite, offline] = songs.map((song) => `youtube-music:${song.id}`)
+  repository.rememberCatalogItems(songs)
+  repository.rememberAlbum(remoteAlbum, [
+    songs[0],
+  ])
+  repository.writeAlbumLibrary({
+    addedAtById: {
+      [remoteAlbum.id]: 100,
+    },
+    favoriteIds: [],
+  })
+  repository.writeTrackLibrary({
+    membershipById: {
+      [album]: true,
+    },
+    addedAtById: {
+      [album]: 300,
+    },
+    favoriteIds: [
+      favorite,
+    ],
+  })
+  repository.writePlaylists(
+    {
+      playlists: [
+        {
+          title: 'Test',
+          id: 'p',
+          addedAt: 200,
+          updatedAt: 300,
+          lastPlayedAt: 0,
+          trackIds: [
+            playlist,
+            album,
+          ],
+        },
+      ],
+    },
+    {
+      playlists: [],
+    },
+  )
+  repository.requestDownloads(
+    [
+      songs[3],
+    ],
+    'songs:library',
+  )
+  repository.completeDownload(offline, {
+    fileName: 'offline.m4a',
+    providerId: 'o',
+    byteSize: 8,
+    durationMs: 1000,
+    checksum: 'ok',
+  })
+  const requested = repository.readDownloads()[0].requestedAt
+  db.exec('DROP TABLE library_track_dates; PRAGMA user_version = 9;')
+  const migrated = new MusicRepository(adapter)
+  const dates = migrated.readLibraryDates()
+  expect(dates.get(album).added_at).toBe(100)
+  expect(dates.get(playlist).added_at).toBe(200)
+  expect(dates.get(offline).added_at).toBe(requested)
+  expect(dates.has(favorite)).toBe(false)
+  expect(migrated.readTrackLibrary().favoriteIds).toEqual([
+    favorite,
+  ])
+  expect(migrated.readTrackLibrary().addedAtById[album]).toBe(300)
+  expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
 })

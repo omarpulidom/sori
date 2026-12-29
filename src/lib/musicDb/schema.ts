@@ -1,11 +1,12 @@
 import type { SQLiteDatabase } from 'expo-sqlite'
+import { backfillLibraryDates, libraryDateSchema } from './libraryDates'
 
 export type MusicDatabase = Pick<
   SQLiteDatabase,
   'execSync' | 'runSync' | 'getAllSync' | 'getFirstSync' | 'withTransactionSync'
 >
 
-export const MUSIC_DATABASE_VERSION = 9
+export const MUSIC_DATABASE_VERSION = 10
 
 const schema = `
   CREATE TABLE IF NOT EXISTS artists (
@@ -185,6 +186,10 @@ export function initializeMusicSchema(db: MusicDatabase) {
     if (version < 7) db.execSync(importSchema)
     if (version < 8) db.execSync(downloadLyricsSchema)
     if (version < 9) db.execSync(collectionCacheSchema)
+    if (version < 10) {
+      db.execSync(libraryDateSchema)
+      if (version !== 0) backfillLibraryDates(db)
+    }
     db.execSync(`PRAGMA user_version = ${MUSIC_DATABASE_VERSION}`)
   })
 }

@@ -72,6 +72,7 @@ export function sortMusic<T>(
   items: T[],
   preference: SortPreference | undefined,
   valueFor: (item: T, index: number, criterion: SortCriterion) => SortValue,
+  tieBreak?: (a: T, b: T) => number,
 ): T[] {
   if (!preference) return items
   const direction = preference.direction === 'asc' ? 1 : -1
@@ -87,7 +88,7 @@ export function sortMusic<T>(
         typeof a.value === 'number' && typeof b.value === 'number'
           ? a.value - b.value
           : collator.compare(String(a.value), String(b.value))
-      return direction * comparison
+      return comparison === 0 && tieBreak ? tieBreak(a.item, b.item) : direction * comparison
     })
     .map(({ item }) => item)
 }
@@ -97,13 +98,21 @@ export function sortSongs<
     title: string
     artist: string
     addedAt?: number
+    batchPosition?: number
   },
 >(tracks: T[], preference: SortPreference | undefined, useListOrderForMissingDates = true): T[] {
-  return sortMusic(tracks, preference, (track, index, criterion) => {
-    if (criterion === 'title') return track.title
-    if (criterion === 'artist') return track.artist
-    if (criterion === 'addedAt')
-      return track.addedAt ?? (useListOrderForMissingDates ? tracks.length - index : undefined)
-    return undefined
-  })
+  return sortMusic(
+    tracks,
+    preference,
+    (track, index, criterion) => {
+      if (criterion === 'title') return track.title
+      if (criterion === 'artist') return track.artist
+      if (criterion === 'addedAt')
+        return track.addedAt ?? (useListOrderForMissingDates ? tracks.length - index : undefined)
+      return undefined
+    },
+    preference?.criterion === 'addedAt' && !useListOrderForMissingDates
+      ? (a, b) => (a.batchPosition ?? 0) - (b.batchPosition ?? 0)
+      : undefined,
+  )
 }

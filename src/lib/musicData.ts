@@ -363,6 +363,7 @@ export function getLibraryTracks(
   playlists: readonly MusicPlaylist[] = emptyPlaylists,
   downloadedIds: ReadonlySet<string> = emptyDownloadedIds,
 ) {
+  const dates = getMusicRepository().readLibraryDates()
   const albums = new Map<string, CatalogItem | undefined>()
   function readRelease(id: string) {
     if (!albums.has(id)) albums.set(id, readAlbumItem(id))
@@ -405,9 +406,25 @@ export function getLibraryTracks(
               .map(readRelease)
               .find((release) => release?.releaseType === 'album' && release.artworkUri)
       const track = catalogAlbumTrack(displayed, album)
+      let first: ReturnType<typeof dates.get>
+      for (const entry of group) {
+        const date = dates.get(entry.id)
+        if (
+          date &&
+          (!first ||
+            date.added_at < first.added_at ||
+            (date.added_at === first.added_at && date.batch_position < first.batch_position))
+        )
+          first = date
+      }
       const addedAt =
-        oldest(group.map((entry) => entry.addedAt)) ??
-        (status.excluded ? undefined : oldest(group.map((entry) => entry.albumDate)))
+        first?.added_at ??
+        oldest(
+          group.flatMap((entry) => [
+            entry.addedAt,
+            status.excluded ? undefined : entry.albumDate,
+          ]),
+        )
       return [
         {
           ...track,
@@ -419,6 +436,7 @@ export function getLibraryTracks(
           id: representative.id,
           catalogItem: representative.item,
           addedAt,
+          batchPosition: first?.batch_position,
         },
       ]
     },
