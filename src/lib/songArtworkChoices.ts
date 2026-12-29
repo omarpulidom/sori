@@ -12,6 +12,10 @@ export function trackMenuReleases(repository: MusicRepository, song: CatalogItem
   const storedSong = repository.getCatalogItem('song', song.id)
   const ids = new Set(
     [
+      ...[
+        song.album,
+        storedSong?.album,
+      ].filter((ref) => ref !== undefined),
       ...(song.albumAppearances ?? []),
       ...(storedSong?.albumAppearances ?? []),
     ].map((album) => album.id),

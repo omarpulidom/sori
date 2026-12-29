@@ -11,14 +11,26 @@ import { CatalogService } from './Catalog.Service'
 const MAX_REFERENCED_RELEASES = 4
 const MAX_DISCOVERED_RELEASES = 4
 
-export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly CatalogItem[] = []) {
+export function preferredRelease(releases: readonly CatalogItem[]) {
+  return (
+    releases.find((r) => r.releaseType === 'album') ??
+    releases.find((r) => r.releaseType === 'ep') ??
+    releases.find((r) => r.releaseType === 'single') ??
+    releases[0]
+  )
+}
+
+export function trackReleaseQuery(
+  song?: CatalogItem,
+  searchReleases: readonly CatalogItem[] = [],
+  publish?: (release: CatalogItem) => void,
+) {
   return {
     queryKey: [
       'song-release-appearances',
       song?.id,
-      song?.album?.id,
     ],
-    staleTime: searchReleases.length ? 0 : 10 * 60_000,
+    staleTime: 10 * 60_000,
     retry: false,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       if (!song)
@@ -31,21 +43,27 @@ export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly C
         ...(song.artists ?? []).map((artist) => artistNameKey(artist.title)),
         ...artistCreditNames(song.subtitle),
       ])
-      const hasSearchAlbum = searchReleases.some(
-        (release) =>
-          release.releaseType !== 'single' &&
-          releaseMatchesAudience(release, artistIds, artistNames),
-      )
+      // Limit each lookup to two provider calls in flight, including verification.
+      let running = 0
+      const waiting: (() => void)[] = []
+      async function run<T>(read: () => Promise<T>) {
+        if (running >= 2) await new Promise<void>((resolve) => waiting.push(resolve))
+        else running++
+        try {
+          signal.throwIfAborted()
+          return await read()
+        } finally {
+          const next = waiting.shift()
+          if (next) next()
+          else running--
+        }
+      }
       const query = `${albumTrackTitle(song)} ${song.artists?.map((artist) => artist.title).join(' ') || song.subtitle || ''}`
       const [songSearch, releaseSearch, mixedSearch, linked] = await Promise.allSettled([
-        hasSearchAlbum ? Promise.resolve([]) : CatalogService.search(query, 'song', signal),
-        hasSearchAlbum ? Promise.resolve([]) : CatalogService.search(query, 'album', signal),
-        hasSearchAlbum
-          ? Promise.resolve({
-              items: [],
-            })
-          : CatalogService.searchPage(query, 'all', undefined, signal),
-        CatalogService.trackArtworkVariants(song, signal),
+        run(() => CatalogService.search(query, 'song', signal)),
+        run(() => CatalogService.search(query, 'album', signal)),
+        run(() => CatalogService.searchPage(query, 'all', undefined, signal)),
+        run(() => CatalogService.trackArtworkVariants(song, signal)),
       ])
       signal.throwIfAborted()
       if (
@@ -80,8 +98,8 @@ export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly C
       }
       const variants = linked.status === 'fulfilled' ? linked.value : []
       const recordings = [
-        ...variants,
         song,
+        ...variants,
         ...mixed.filter((item) => sameRecording(song, item)),
         ...songs.filter((item) => sameRecording(song, item)),
       ]
@@ -100,10 +118,19 @@ export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly C
         )
       }
 
+      for (const ref of song.albumAppearances ?? []) {
+        if (!references.has(ref.id))
+          references.set(ref.id, {
+            ...ref,
+            provider: song.provider,
+            kind: 'album',
+          })
+      }
       const verifyReleases = async (candidates: CatalogItem[], discovered: boolean) => {
         const verified = await Promise.allSettled(
           candidates.map(async (album) => {
-            const detail = await CatalogService.albumMetadata(album, signal)
+            const detail = await run(() => CatalogService.albumMetadata(album, signal))
+            signal.throwIfAborted()
             const tracks = detail.items.filter((item) => item.kind === 'song')
             const verifiedRecording =
               tracks.some((item) =>
@@ -114,6 +141,7 @@ export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly C
                   (!discovered || (!!song.durationMs && !!item.durationMs)) &&
                   sameRecording(song, item),
               ).length === 1
+            if (verifiedRecording) publish?.(detail.item)
             return verifiedRecording ? detail.item : undefined
           }),
         )
@@ -141,7 +169,12 @@ export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly C
         const candidates = [
           ...releases.values(),
         ]
-          .filter((release) => release.releaseType !== 'single' && !references.has(release.id))
+          .filter(
+            (release) =>
+              !references.has(release.id) &&
+              (release.releaseType !== 'single' ||
+                (matchesArtist(release) && albumTrackTitle(song) === albumTrackTitle(release))),
+          )
           .sort((a, b) => matchesArtist(b) - matchesArtist(a))
           .slice(0, MAX_DISCOVERED_RELEASES)
         appearances.push(...(await verifyReleases(candidates, true)))

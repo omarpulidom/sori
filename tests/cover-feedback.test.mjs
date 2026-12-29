@@ -74,3 +74,61 @@ test('a cancelled request cannot publish an empty result', async () => {
   request.abort()
   await expect(query(song, request.signal)).rejects.toThrow()
 })
+
+test('linked singles remain valid destinations without a direct album reference', async () => {
+  const { preferredRelease } = await import('../src/api/Catalog/Catalog.TrackReleases')
+  const original = {
+    ...service,
+  }
+  const single = {
+    ...song,
+    kind: 'album',
+    id: 'single',
+    releaseType: 'single',
+  }
+  const ep = {
+    ...single,
+    id: 'ep',
+    releaseType: 'ep',
+  }
+  const album = {
+    ...single,
+    id: 'album',
+    releaseType: 'album',
+  }
+  try {
+    service.trackArtworkVariants = async () => [
+      {
+        ...song,
+        album: single,
+      },
+    ]
+    service.albumMetadata = async () => ({
+      item: single,
+      items: [
+        song,
+      ],
+    })
+    const publish = mock()
+    const result = await trackReleaseQuery(song, [], publish).queryFn({
+      signal: new AbortController().signal,
+    })
+    expect(publish).toHaveBeenCalledWith(single)
+    expect(preferredRelease(result.appearances)).toEqual(single)
+    expect(
+      preferredRelease([
+        single,
+        ep,
+      ]),
+    ).toBe(ep)
+    expect(
+      preferredRelease([
+        single,
+        ep,
+        album,
+      ]),
+    ).toBe(album)
+  } finally {
+    Object.assign(service, original)
+  }
+})
