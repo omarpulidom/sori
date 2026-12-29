@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import { router, useIsFocused } from 'expo-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
@@ -20,153 +20,88 @@ import { HomeSectionEmptyState } from '@/components/Elements/HomeSectionEmptySta
 import { HomeSectionHeading } from '@/components/Elements/HomeSectionHeading'
 import { useAppAccent } from '@/components/glossyStyles'
 import { retainReleaseArtistArtwork } from '@/lib/artworkCache'
+import { homeReleaseAudience } from '@/lib/homeReleaseAudience'
 import { useTranslation } from '@/lib/i18n'
 import {
   catalogAlbum,
   catalogTrack,
-  catalogTrackId,
   getAlbumTracks,
-  getPlaylistTracks,
-  readAlbumItem,
-  readArtistItem,
-  readTrackItem,
+  type LibraryRecordingIndex,
 } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
-import { artistCreditNames, artistNameKey } from '@/lib/musicReleaseAudience'
+import type { MusicReleaseAudience } from '@/lib/musicReleaseAudience'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
-import { usePlaylistStore } from '@/store/playlists'
 import { useSearchHistory } from '@/store/searchHistory'
-import { useTrackLibrary } from '@/store/trackLibrary'
 
 const ARTIST_ARTWORK_SIZE = 44
 const RELEASE_CARD_MIN_HEIGHT = 96
 const RELEASE_CARD_SPACING = 8
 const RAIL_PADDING_BOTTOM = 4
 
-function useReleaseAudience() {
-  const playlists = usePlaylistStore((state) => state.playlists)
+const emptyAudience: MusicReleaseAudience = {
+  priorityArtists: [],
+  artistIds: [],
+  artistNames: [],
+  albumIds: [],
+  unresolvedArtistIds: [],
+  unresolvedArtistNames: [],
+}
+function useReleaseAudience(index: LibraryRecordingIndex, focused: boolean) {
+  const [audience, setAudience] = useState<MusicReleaseAudience>()
+  const ready = useRef(false)
   const addedArtists = useArtistLibrary((state) => state.addedAtById)
   const favoriteArtists = useArtistLibrary((state) => state.favoriteIds)
   const addedAlbums = useAlbumLibrary((state) => state.addedAtById)
   const favoriteAlbums = useAlbumLibrary((state) => state.favoriteIds)
-  const membership = useTrackLibrary((state) => state.membershipById)
-  const favoriteTracks = useTrackLibrary((state) => state.favoriteIds)
   const history = usePlayerStore((state) => state.recentlyPlayed)
   const catalogRecent = useSearchHistory((state) => state.catalogRecent)
 
-  return useMemo(() => {
-    const artistIds = new Set<string>()
-    const knownArtistIds = new Set<string>()
-    const knownArtistNames = new Set<string>()
-    const artistNames = new Set<string>()
-    const albumIds = new Set<string>()
-    const trackIds = new Set([
-      ...Object.keys(membership).filter((id) => membership[id]),
-      ...favoriteTracks,
-    ])
-
-    function addCredits(credit?: string) {
-      for (const name of artistCreditNames(credit)) artistNames.add(name)
+  useEffect(() => {
+    if (!focused) return
+    let idle: number | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function schedule() {
+      idle = requestIdleCallback(
+        () => {
+          ready.current = true
+          setAudience(
+            homeReleaseAudience(index, {
+              addedArtists,
+              favoriteArtists,
+              addedAlbums,
+              favoriteAlbums,
+              history,
+              catalogRecent,
+            }),
+          )
+        },
+        {
+          timeout: 1000,
+        },
+      )
     }
-    function addItem(item: CatalogItem) {
-      if (item.kind === 'artist') {
-        artistIds.add(item.id)
-        knownArtistIds.add(item.id)
-        artistNames.add(artistNameKey(item.title))
-        knownArtistNames.add(artistNameKey(item.title))
-      } else if (item.kind === 'album' || item.kind === 'song') {
-        for (const artist of item.artists ?? []) {
-          artistIds.add(artist.id)
-          knownArtistIds.add(artist.id)
-          artistNames.add(artistNameKey(artist.title))
-          knownArtistNames.add(artistNameKey(artist.title))
-        }
-        if (!item.artists?.length) addCredits(item.subtitle)
-      }
-    }
-    function addArtist(id: string) {
-      const item = readArtistItem(id)
-      artistIds.add(id)
-      if (item) addItem(item)
-      return item
-    }
-    function addAlbum(id: string) {
-      const item = readAlbumItem(id)
-      if (item) addItem(item)
-      if (!item?.artists?.length) albumIds.add(id)
-    }
-
-    const priorityArtists = [
-      ...new Set([
-        ...Object.keys(addedArtists),
-        ...favoriteArtists,
-      ]),
-    ]
-      .sort()
-      .map((id) => ({
-        id,
-        title: addArtist(id)?.title,
-      }))
-    Object.keys(addedAlbums).forEach(addAlbum)
-    favoriteAlbums.forEach(addAlbum)
-    for (const entry of history) {
-      if (entry.kind === 'artist') addArtist(entry.id)
-      else addAlbum(entry.id)
-    }
-    for (const playlist of playlists) {
-      if (playlist.removedFromLibrary) continue
-      for (const track of getPlaylistTracks(playlist)) {
-        if (track.catalogItem) addItem(track.catalogItem)
-        else addCredits(track.artist)
-      }
-    }
-    for (const id of trackIds) {
-      const item = readTrackItem(id)
-      if (item) addItem(item)
-    }
-    for (const item of catalogRecent) {
-      if (item.kind === 'song' && trackIds.has(catalogTrackId(item))) addItem(item)
-    }
-
-    return {
-      priorityArtists,
-      artistIds: [
-        ...artistIds,
-      ].sort(),
-      artistNames: [
-        ...artistNames,
-      ]
-        .filter(Boolean)
-        .sort(),
-      albumIds: [
-        ...albumIds,
-      ]
-        .filter(Boolean)
-        .sort(),
-      unresolvedArtistIds: [
-        ...artistIds,
-      ]
-        .filter((id) => !knownArtistIds.has(id))
-        .sort(),
-      unresolvedArtistNames: [
-        ...artistNames,
-      ]
-        .filter((name) => !knownArtistNames.has(name))
-        .sort(),
+    const frame = requestAnimationFrame(() => {
+      if (ready.current) timer = setTimeout(schedule, 800)
+      else schedule()
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      if (timer !== undefined) clearTimeout(timer)
+      if (idle !== undefined) cancelIdleCallback(idle)
     }
   }, [
-    playlists,
+    index,
+    focused,
     favoriteArtists,
     addedArtists,
     addedAlbums,
     favoriteAlbums,
-    membership,
-    favoriteTracks,
     history,
     catalogRecent,
   ])
+  return audience
 }
 
 function releaseAlbumCollection(album: CatalogItem) {
@@ -392,47 +327,16 @@ function ReleaseCard({
   )
 }
 
-export function LastRelease() {
+export function LastRelease({ index }: { index: LibraryRecordingIndex }) {
   const t = useTranslation()
-
-  const audience = useReleaseAudience()
   const focused = useIsFocused()
-  const [loadDetails, setLoadDetails] = useState(false)
-  useEffect(() => {
-    if (!focused || loadDetails) return
-    // Cached cards are available for the first paint. Start optional catalog
-    // requests once the interface has had a chance to handle input.
-    let idle: number | undefined
-    const frame = requestAnimationFrame(() => {
-      idle = requestIdleCallback(() => setLoadDetails(true), {
-        timeout: 1000,
-      })
-    })
-    return () => {
-      cancelAnimationFrame(frame)
-      if (idle !== undefined) cancelIdleCallback(idle)
-    }
-  }, [
-    focused,
-    loadDetails,
-  ])
-  const [settledAudience, setSettledAudience] = useState(audience)
-  useEffect(() => {
-    if (!focused || audience === settledAudience) return
-    const timer = setTimeout(() => setSettledAudience(audience), 800)
-    return () => clearTimeout(timer)
-  }, [
-    audience,
-    settledAudience,
-    focused,
-  ])
+  const audience = useReleaseAudience(index, focused)
   const hasAudience = !!(
-    audience.artistIds.length ||
-    audience.artistNames.length ||
-    audience.albumIds.length
+    audience &&
+    (audience.artistIds.length || audience.artistNames.length || audience.albumIds.length)
   )
-  const mayFetch = focused && loadDetails
-  const releases = CatalogHooks.useNewReleases(settledAudience, mayFetch && hasAudience)
+  const mayFetch = focused && hasAudience
+  const releases = CatalogHooks.useNewReleases(audience ?? emptyAudience, mayFetch)
   const { railRef, refresh } = useHomeAlbumVisibility('releases')
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
@@ -441,7 +345,7 @@ export function LastRelease() {
   const railHeight =
     ARTIST_ARTWORK_SIZE + RELEASE_CARD_SPACING + RELEASE_CARD_MIN_HEIGHT + RAIL_PADDING_BOTTOM
 
-  if (!hasAudience || (releases.isSuccess && !releases.data.length))
+  if ((audience && !hasAudience) || (releases.isSuccess && !releases.data.length))
     return (
       <HomeSectionEmptyState
         title={t('Últimos lanzamientos')}

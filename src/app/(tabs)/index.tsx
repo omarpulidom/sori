@@ -76,7 +76,7 @@ function HomeContent() {
   const sections = {
     'recently-added': <RecentVinyls key='recently-added' albums={albums} />,
     'recently-played': <RecentlyPlayed key='recently-played' />,
-    'last-releases': <LastRelease key='last-releases' />,
+    'last-releases': <LastRelease index={index} key='last-releases' />,
     playlists: <RecentPlaylists index={index} key='playlists' />,
   }
   const { refresh } = useHomeAlbumVisibility()
