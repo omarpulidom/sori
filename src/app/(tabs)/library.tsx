@@ -24,6 +24,7 @@ import {
   PendingDownloadList,
   PreparingDownloads,
 } from '@/components/Elements/Downloads/DownloadControls'
+import { LocalBackGesture } from '@/components/Elements/LocalBackGesture'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
@@ -598,7 +599,7 @@ export default function LibraryScreen() {
       ? t('Sin canciones favoritas')
       : t('Sin canciones')
 
-  return (
+  const content = (
     <SafeAreaView
       edges={[
         'left',
@@ -1017,5 +1018,14 @@ export default function LibraryScreen() {
         />
       </OptionsMenu>
     </SafeAreaView>
+  )
+  return (
+    <LocalBackGesture
+      onBack={
+        menu ? undefined : searching ? toggleSearch : favoriteOnly ? toggleFavorites : undefined
+      }
+    >
+      {content}
+    </LocalBackGesture>
   )
 }

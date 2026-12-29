@@ -55,6 +55,7 @@ import {
 } from '@/components/Elements/CollectionHero/CollectionHero'
 import { CollectionCover } from '@/components/Elements/CollectionTransition/CollectionCover'
 import { useDownloadSummary } from '@/components/Elements/Downloads/DownloadControls'
+import { LocalBackGesture } from '@/components/Elements/LocalBackGesture'
 import { AlbumOptions } from '@/components/Elements/OptionsMenu/AlbumOptions'
 import { AddToPlaylistOptions } from '@/components/Elements/OptionsMenu/CollectionMenuActions'
 import { MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
@@ -1456,7 +1457,7 @@ function CollectionContent({
     </CollectionHero>
   ) : undefined
 
-  return (
+  const content = (
     <View
       className='flex-1 bg-background'
       style={{
@@ -1878,5 +1879,10 @@ function CollectionContent({
         ) : null}
       </OptionsMenu>
     </View>
+  )
+  return (
+    <LocalBackGesture stackScreen onBack={editingPlaylist ? goBack : undefined}>
+      {content}
+    </LocalBackGesture>
   )
 }

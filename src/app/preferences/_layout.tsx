@@ -6,6 +6,9 @@ export default function PreferencesLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
+        gestureEnabled: true,
+        gestureDirection: 'horizontal',
+        fullScreenGestureEnabled: false,
         contentStyle: {
           backgroundColor: Colors.background,
         },

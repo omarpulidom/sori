@@ -21,6 +21,7 @@ import type { ImportDraft } from '@/api/PlaylistImport/PlaylistImport.Schemas'
 import { PlaylistImportService } from '@/api/PlaylistImport/PlaylistImport.Service'
 import { Colors } from '@/components/colors'
 import { ArtworkBackdrop } from '@/components/Elements/Artwork/Artwork'
+import { LocalBackGesture } from '@/components/Elements/LocalBackGesture'
 import { MenuAction, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import {
   ActionButton,
@@ -523,7 +524,13 @@ export default function PlaylistImportScreen() {
     id,
     focused,
   ])
-  return (
+  function leaveStep() {
+    Keyboard.dismiss()
+    setId(undefined)
+    setPreview(undefined)
+  }
+  const inStep = !!current || (!!preview && !id)
+  const content = (
     <SafeAreaView
       className='flex-1 bg-background'
       edges={[
@@ -533,18 +540,11 @@ export default function PlaylistImportScreen() {
       ]}
     >
       {current ? (
-        <ImportReview
-          key={current.id}
-          draft={current}
-          onBack={() => {
-            setId(undefined)
-            setPreview(undefined)
-          }}
-        />
+        <ImportReview key={current.id} draft={current} onBack={leaveStep} />
       ) : preview && !id ? (
         <Preview
           draft={preview}
-          onBack={() => setPreview(undefined)}
+          onBack={leaveStep}
           onStart={(draft) => {
             start(draft)
             if (usePlaylistImports.getState().drafts.some((item) => item.id === draft.id))
@@ -555,5 +555,10 @@ export default function PlaylistImportScreen() {
         <LinkEntry onOpen={setId} onPreview={setPreview} />
       )}
     </SafeAreaView>
+  )
+  return (
+    <LocalBackGesture stackScreen onBack={inStep ? leaveStep : undefined}>
+      {content}
+    </LocalBackGesture>
   )
 }

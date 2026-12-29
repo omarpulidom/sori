@@ -310,6 +310,9 @@ export default function RootLayout() {
               <Stack
                 screenOptions={{
                   headerShown: false,
+                  gestureEnabled: true,
+                  gestureDirection: 'horizontal',
+                  fullScreenGestureEnabled: false,
                   contentStyle: {
                     backgroundColor: Colors.background,
                   },
@@ -327,10 +330,6 @@ export default function RootLayout() {
                       ? `artist-songs:${params.id}`
                       : undefined
                   }
-                  options={{
-                    animation: 'fade',
-                    animationDuration: 120,
-                  }}
                 />
               </Stack>
             </FloatingDockHost>
