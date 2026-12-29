@@ -263,6 +263,19 @@ function TrackOptions({
         dividerBefore={!inSourcePlaylist && !canRemoveFromLibrary}
         onClose={onClose}
       />
+      {inLibrary && !canRemoveFromLibrary && (
+        <Text className='px-3 py-2 text-muted font-inter-regular text-[12px]'>
+          {t('En Biblioteca por {sources}', {
+            sources: [
+              favorite && t('Favoritos'),
+              inSavedPlaylist && t('Playlists'),
+              downloaded && t('Descargas'),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          })}
+        </Text>
+      )}
       {canRemoveFromLibrary && (
         <MenuAction
           destructive
