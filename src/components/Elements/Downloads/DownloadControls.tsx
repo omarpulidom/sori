@@ -266,9 +266,7 @@ function TransferRow({ row: { record, item } }: { row: TransferRowData }) {
       ? t(knownMessage(record.error, 'Error de descarga'))
       : offline || record.status === 'waiting'
         ? t('Esperando conexión')
-        : record.status === 'queued'
-          ? t('En cola')
-          : undefined
+        : undefined
   return (
     <View className='py-[8px] border-b-hairline border-border gap-[4px]'>
       <View className='flex-row items-center gap-[8px]'>
