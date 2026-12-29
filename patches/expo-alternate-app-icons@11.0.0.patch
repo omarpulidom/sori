@@ -1,0 +1,33 @@
+diff --git a/plugin/src/index.ts b/plugin/src/index.ts
+--- a/plugin/src/index.ts
++++ b/plugin/src/index.ts
+@@ -24,8 +24,11 @@
+ 
+   config = withAlternateAppIconsGenerator(config, alternateIcons);
+   config = withXcodeProjectUpdate(config, iconNames);
+-  config = withAdaptiveIconsGenerator(config, alternateIcons);
+-  config = withAndroidManifestUpdate(config, iconNames);
++  const androidIcons = alternateIcons.filter((icon) => icon.android);
++  if (androidIcons.length) {
++    config = withAdaptiveIconsGenerator(config, androidIcons);
++    config = withAndroidManifestUpdate(config, androidIcons.map((icon) => icon.name));
++  }
+ 
+   return config;
+ }
+diff --git a/plugin/build/index.js b/plugin/build/index.js
+--- a/plugin/build/index.js
++++ b/plugin/build/index.js
+@@ -18,7 +18,10 @@
+     (0, utils_1.generateTypeIconsFile)(iconNames);
+     config = (0, withAlternateAppIconsGenerator_1.withAlternateAppIconsGenerator)(config, alternateIcons);
+     config = (0, withXcodeProjectUpdate_1.withXcodeProjectUpdate)(config, iconNames);
+-    config = (0, withAdaptiveIconsGenerator_1.withAdaptiveIconsGenerator)(config, alternateIcons);
+-    config = (0, withAndroidManifestUpdate_1.withAndroidManifestUpdate)(config, iconNames);
++    const androidIcons = alternateIcons.filter((icon) => icon.android);
++    if (androidIcons.length) {
++        config = (0, withAdaptiveIconsGenerator_1.withAdaptiveIconsGenerator)(config, androidIcons);
++        config = (0, withAndroidManifestUpdate_1.withAndroidManifestUpdate)(config, androidIcons.map((icon) => icon.name));
++    }
+     return config;
+ }

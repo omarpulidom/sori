@@ -19,7 +19,7 @@ import { GlossyStyles } from '@/components/glossyStyles'
 import { startupOnce } from '@/lib/diagnostics/startup'
 import { useTranslation } from '@/lib/i18n'
 import { recentLibraryAlbums } from '@/lib/musicData'
-import { useAppIcon } from '@/store/appIcon'
+import { baseAppIconName, useAppIcon } from '@/store/appIcon'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useLibraryAlbums } from '@/store/trackLibrary'
 import { useViewPreferences } from '@/store/viewPreferences'
@@ -59,7 +59,9 @@ export default function HomeScreen() {
 
 function HomeContent() {
   const t = useTranslation()
-  const homeIcon = useAppIcon(({ name }) => alternateHomeIcons.get(name ?? '') ?? defaultHomeIcon)
+  const homeIcon = useAppIcon(
+    ({ name }) => alternateHomeIcons.get(baseAppIconName(name)) ?? defaultHomeIcon,
+  )
 
   const { top } = useSafeAreaInsets()
   const [headerContentHeight, setHeaderContentHeight] = useState(88)

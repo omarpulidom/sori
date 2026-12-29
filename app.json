@@ -41,6 +41,22 @@
               "foregroundImage": "./src/assets/appIcons/adaptive-icon-pink.png",
               "backgroundColor": "#fefefe"
             }
+          },
+          {
+            "name": "GrayVariant",
+            "ios": "./src/assets/appIcons/icon-gray-variant.png"
+          },
+          {
+            "name": "BlueVariant",
+            "ios": "./src/assets/appIcons/icon-blue-variant.png"
+          },
+          {
+            "name": "LavenderVariant",
+            "ios": "./src/assets/appIcons/icon-lavender-variant.png"
+          },
+          {
+            "name": "PinkVariant",
+            "ios": "./src/assets/appIcons/icon-pink-variant.png"
           }
         ]
       ],

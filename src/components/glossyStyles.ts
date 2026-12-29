@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native'
-import { type AlternateAppIcon, useAppIcon } from '@/store/appIcon'
+import { baseAppIconName, type ColoredAppIcon, useAppIcon } from '@/store/appIcon'
 import { Colors } from './colors'
 
 export const GlossyStyles = StyleSheet.create({
@@ -113,16 +113,15 @@ function createAppAccent(
 }
 
 const grayAccent = createAppAccent('101, 115, 143', '184, 203, 230', '#3a4251', '#536077')
-const iconAccents: Record<AlternateAppIcon, ReturnType<typeof createAppAccent>> = {
+const iconAccents: Record<ColoredAppIcon, ReturnType<typeof createAppAccent>> = {
   Blue: createAppAccent('43, 115, 216', '94, 189, 255', '#2a476f', '#2465b7', '#6ba1e8'),
   Lavender: createAppAccent('134, 91, 215', '193, 158, 255', '#523975', '#764caf', '#ae8be6'),
   Pink: createAppAccent('196, 73, 143', '255, 154, 211', '#743653', '#af4479', '#dc81b3'),
 }
 
 export function appAccentForIcon(name: string | null) {
-  return name && Object.hasOwn(iconAccents, name)
-    ? iconAccents[name as AlternateAppIcon]
-    : grayAccent
+  const baseName = baseAppIconName(name)
+  return Object.hasOwn(iconAccents, baseName) ? iconAccents[baseName as ColoredAppIcon] : grayAccent
 }
 
 export function useAppAccent() {

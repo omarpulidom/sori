@@ -1,4 +1,4 @@
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { useNativeGesture } from 'react-native-gesture-handler'
 import {
   type AlternateIconOption,
@@ -37,6 +37,28 @@ export default function AppearancePreferences() {
       image: require('../../assets/appIcons/icon-pink.png'),
     },
   ]
+  const iosIcons: readonly AlternateIconOption[] = [
+    {
+      name: 'GrayVariant',
+      label: `${t('Gris')} 2`,
+      image: require('../../assets/appIcons/icon-gray-variant.png'),
+    },
+    {
+      name: 'BlueVariant',
+      label: `${t('Azul')} 2`,
+      image: require('../../assets/appIcons/icon-blue-variant.png'),
+    },
+    {
+      name: 'LavenderVariant',
+      label: `${t('Lavanda')} 2`,
+      image: require('../../assets/appIcons/icon-lavender-variant.png'),
+    },
+    {
+      name: 'PinkVariant',
+      label: `${t('Rosa')} 2`,
+      image: require('../../assets/appIcons/icon-pink-variant.png'),
+    },
+  ]
   const layout = useViewPreferences((state) => state.playerLayout)
   const setLayout = useViewPreferences((state) => state.setPlayerLayout)
 
@@ -64,7 +86,16 @@ export default function AppearancePreferences() {
         />
       </View>
       <View className='border-t border-border pt-5'>
-        <AppIconPreferences options={alternateIcons} />
+        <AppIconPreferences
+          options={
+            Platform.OS === 'ios'
+              ? [
+                  ...alternateIcons,
+                  ...iosIcons,
+                ]
+              : alternateIcons
+          }
+        />
       </View>
       <View className='border-t border-border pt-5'>
         <SongLayoutPreferences />

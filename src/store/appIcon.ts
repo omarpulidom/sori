@@ -2,7 +2,12 @@ import { requireOptionalNativeModule } from 'expo'
 import { AppState } from 'react-native'
 import { create } from 'zustand'
 
-export type AlternateAppIcon = 'Blue' | 'Lavender' | 'Pink'
+export type ColoredAppIcon = 'Blue' | 'Lavender' | 'Pink'
+export type AlternateAppIcon = ColoredAppIcon | `${'Gray' | ColoredAppIcon}Variant`
+
+export function baseAppIconName(name: string | null) {
+  return name?.replace(/Variant$/, '') ?? ''
+}
 
 type AlternateAppIconsModule = {
   supportsAlternateIcons: boolean
