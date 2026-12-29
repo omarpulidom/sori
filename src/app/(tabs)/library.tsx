@@ -236,19 +236,6 @@ export default function LibraryScreen() {
   const downloadRecords = useVisibleStore(focused, useTrackDownloads, (state) =>
     section === 'downloads' ? state.records : undefined,
   )
-  const transfers = useMemo(
-    () => (downloadRecords ? pendingTransferRows(getMusicRepository(), downloadRecords) : []),
-    [
-      downloadRecords,
-    ],
-  )
-  const pendingDownloads = useMemo(() => {
-    if (!query) return transfers
-    return transfers.filter(({ item }) => matchesLibrarySearch(query, item.title, item.subtitle))
-  }, [
-    transfers,
-    query,
-  ])
   const allPlaylists = useMemo(
     () =>
       sortMusic(
@@ -278,6 +265,24 @@ export default function LibraryScreen() {
     ],
   )
   const { libraryAlbums, index: recordingIndex } = useLibraryAlbums(downloadedTrackIds, focused)
+  const favoriteTransferIndex = favoriteOnly ? recordingIndex : undefined
+  const transfers = useMemo(
+    () =>
+      downloadRecords
+        ? pendingTransferRows(getMusicRepository(), downloadRecords, favoriteTransferIndex)
+        : [],
+    [
+      downloadRecords,
+      favoriteTransferIndex,
+    ],
+  )
+  const pendingDownloads = useMemo(() => {
+    if (!query) return transfers
+    return transfers.filter(({ item }) => matchesLibrarySearch(query, item.title, item.subtitle))
+  }, [
+    transfers,
+    query,
+  ])
   const allAlbums = useMemo(() => {
     const dates = new Map(
       libraryAlbums.map((album) => [

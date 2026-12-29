@@ -97,6 +97,59 @@ function connect(filename = ':memory:') {
   }
 }
 
+test('favorite downloads include pending equivalents and exclude unrelated transfers', async () => {
+  const { repository } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { getLibraryRecordingIndex } = await import('../src/lib/musicData')
+  const { pendingTransferRows } = await import('../src/lib/transferRows')
+  const equivalent = {
+    ...remoteTrack,
+    id: 'equivalent',
+    equivalentSongIds: [
+      remoteTrack.id,
+    ],
+  }
+  const unrelated = {
+    ...remoteTrack,
+    id: 'unrelated',
+    title: 'Other recording',
+  }
+  repository.rememberCatalogItems([
+    remoteTrack,
+    equivalent,
+    unrelated,
+  ])
+  const index = getLibraryRecordingIndex(
+    {},
+    {
+      favoriteIds: [
+        remoteTrackId,
+      ],
+      membershipById: {},
+      addedAtById: {},
+    },
+  )
+  const records = [
+    {
+      trackId: 'youtube-music:equivalent',
+      status: 'queued',
+    },
+    {
+      trackId: 'youtube-music:unrelated',
+      status: 'downloading',
+    },
+  ]
+  expect(pendingTransferRows(repository, records).map((row) => row.key)).toEqual([
+    'youtube-music:equivalent',
+    'youtube-music:unrelated',
+  ])
+  expect(pendingTransferRows(repository, records, index).map((row) => row.key)).toEqual([
+    'youtube-music:equivalent',
+  ])
+})
+
 afterEach(() => {
   for (const db of connections.splice(0)) db.close()
   for (const dir of temporaryDirs.splice(0))
