@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Keyboard,
@@ -39,6 +39,7 @@ import { getMusicRepository } from '@/lib/musicDb/database'
 import { type SortSection, sortMusic, sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
 import { pendingTransferRows } from '@/lib/transferRows'
+import { useVisibleStore } from '@/lib/useVisibleStore'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
@@ -138,6 +139,7 @@ const LAYOUTS = [
 ] as const
 
 export default function LibraryScreen() {
+  const focused = useIsFocused()
   const t = useTranslation()
   const accent = useAppAccent()
 
@@ -194,16 +196,16 @@ export default function LibraryScreen() {
   function closeOptions() {
     setMenu(null)
   }
-  const playlists = usePlaylistStore((state) => state.playlists)
+  const playlists = useVisibleStore(focused, usePlaylistStore, (state) => state.playlists)
   const openPlaylistCreation = usePlaylistCreation()
-  const favoriteAlbums = useAlbumLibrary((state) => state.favoriteIds)
-  const artistMembership = useArtistLibrary((state) => state.addedAtById)
-  const artistFavorites = useArtistLibrary((state) => state.favoriteIds)
-  const downloadedTrackIds = useTrackDownloads((state) => state.trackIds)
-  const downloadRecords = useTrackDownloads((state) =>
+  const favoriteAlbums = useVisibleStore(focused, useAlbumLibrary, (state) => state.favoriteIds)
+  const artistMembership = useVisibleStore(focused, useArtistLibrary, (state) => state.addedAtById)
+  const artistFavorites = useVisibleStore(focused, useArtistLibrary, (state) => state.favoriteIds)
+  const downloadedTrackIds = useVisibleStore(focused, useTrackDownloads, (state) => state.trackIds)
+  const downloadRecords = useVisibleStore(focused, useTrackDownloads, (state) =>
     section === 'downloads' ? state.records : undefined,
   )
-  const requestDownloads = useTrackDownloads((state) => state.request)
+  const requestDownloads = useVisibleStore(focused, useTrackDownloads, (state) => state.request)
   const transfers = useMemo(
     () => (downloadRecords ? pendingTransferRows(getMusicRepository(), downloadRecords) : []),
     [
@@ -245,7 +247,7 @@ export default function LibraryScreen() {
       favoriteOnly,
     ],
   )
-  const { libraryAlbums, index: recordingIndex } = useLibraryAlbums(downloadedTrackIds)
+  const { libraryAlbums, index: recordingIndex } = useLibraryAlbums(downloadedTrackIds, focused)
   const allAlbums = useMemo(() => {
     const dates = new Map(
       libraryAlbums.map((album) => [
@@ -423,6 +425,7 @@ export default function LibraryScreen() {
   )
   const downloadShuffleActive = usePlayerStore(
     (state) =>
+      focused &&
       section === 'downloads' &&
       state.shuffleOrder !== null &&
       state.queue.length === readyDownloads.length &&
@@ -435,6 +438,7 @@ export default function LibraryScreen() {
   }
   const shuffleActive = usePlayerStore(
     (state) =>
+      focused &&
       section === 'songs' &&
       showSongList &&
       state.shuffleOrder !== null &&

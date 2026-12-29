@@ -8,13 +8,16 @@ import { readSongArtworkUris } from '@/store/songArtwork'
 import { ARTWORK_MAX_PIXELS, fullArtworkUri } from './artworkUrl'
 import type { PlayerTrack } from './musicData'
 import { getMusicRepository } from './musicDb/database'
+import { SessionCache } from './sessionCache'
 
 const sessionDirectory = new Directory(Paths.cache, 'sori-artwork-session')
 const libraryDirectory = new Directory(Paths.document, 'sori-library-artwork')
 const libraryIndex = createMMKV({
   id: 'sori-library-artwork',
 })
-const files = new Map<string, File>()
+const files = new SessionCache<File>(512, 45 * 60_000)
+// The initial inventory may still be inspecting a previously indexed image.
+const openedDuringInventory = new Set<string>()
 const legacySources = new Map<
   string,
   {
@@ -68,6 +71,7 @@ function cachedFile(key: string) {
   if (cached?.exists && cached.size > 0) return cached
   const persisted = persistentFile(key)
   if (persisted?.exists && persisted.size > 0) {
+    if (purgePending) openedDuringInventory.add(key)
     files.set(key, persisted)
     return persisted
   }
@@ -452,6 +456,8 @@ async function maintainLibrary(options: Maintenance, valid: () => boolean) {
     } catch (error) {
       purgePending = false
       diagnosticFailure('artwork', 'purge_failed', error, {}, 'warn')
+    } finally {
+      if (!purgePending) openedDuringInventory.clear()
     }
   }
   let count = 0
@@ -509,7 +515,8 @@ async function purgeOldFiles(queued: Set<string>, valid: () => boolean) {
       queued.has(current) ||
       releaseArtistKeys.has(current) ||
       pending.has(current) ||
-      files.has(current) ||
+      openedDuringInventory.has(current) ||
+      files.get(current) !== undefined ||
       legacySources.has(current)
     )
   }

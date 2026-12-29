@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useExclusiveGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler'
 import {
   cancelAnimation,
@@ -41,6 +41,16 @@ export function useWheelMotion({
 }: WheelMotionOptions) {
   const { compact } = useTabDock()
   const count = keys.length
+  const interactive = useSharedValue(enabled)
+  useLayoutEffect(() => {
+    interactive.value = enabled
+    return () => {
+      interactive.value = false
+    }
+  }, [
+    enabled,
+    interactive,
+  ])
   const generation = useSharedValue(0)
   const animating = useSharedValue(false)
   const interruptedAtTouch = useSharedValue(false)
@@ -125,6 +135,7 @@ export function useWheelMotion({
     ],
     maxPointers: 1,
     onBegin: () => {
+      if (!interactive.value) return
       interruptedAtTouch.value = animating.value
       dragGeneration.value = stop()
       startPosition.value = position.value
@@ -133,7 +144,12 @@ export function useWheelMotion({
       panTravel.value = 0
     },
     onUpdate: (event) => {
-      if (dragGeneration.value !== generation.value || !Number.isFinite(event.translationY)) return
+      if (
+        !interactive.value ||
+        dragGeneration.value !== generation.value ||
+        !Number.isFinite(event.translationY)
+      )
+        return
       const nextPosition = clampWheelPosition(
         startPosition.value - event.translationY / metrics.rowHeight,
         count,
@@ -147,7 +163,7 @@ export function useWheelMotion({
       }
     },
     onDeactivate: (event) => {
-      if (dragGeneration.value !== generation.value) return
+      if (!interactive.value || dragGeneration.value !== generation.value) return
       dragGeneration.value = -1
       const velocity = -event.velocityY / metrics.rowHeight
       const speed = Math.abs(velocity)
@@ -178,7 +194,7 @@ export function useWheelMotion({
       moveTo(target, true, coastDuration)
     },
     onFinalize: () => {
-      if (dragGeneration.value !== generation.value) return
+      if (!interactive.value || dragGeneration.value !== generation.value) return
       dragGeneration.value = -1
       moveTo(position.value, !reducedMotion, 100)
     },
@@ -188,7 +204,7 @@ export function useWheelMotion({
     enabled,
     maxDistance: 8,
     onDeactivate: (event) => {
-      if (event.canceled || count === 0) return
+      if (!interactive.value || event.canceled || count === 0) return
       const active = wheelIndex(position.value, count)
       if (wheelOptionsHit(event.x, event.y, metrics)) {
         moveTo(active, !reducedMotion)

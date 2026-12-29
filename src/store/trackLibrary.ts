@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useMemo } from 'react'
 import { create } from 'zustand'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { trackReleaseQuery } from '@/api/Catalog/Catalog.TrackReleases'
@@ -18,6 +18,7 @@ import { getMusicRepository } from '@/lib/musicDb/database'
 import type { TrackLibraryData } from '@/lib/musicDb/models'
 import { withMusicPersistence } from '@/lib/musicDb/persistence'
 import { queryClient } from '@/lib/qc'
+import { useVisibleSnapshot, useVisibleStore } from '@/lib/useVisibleStore'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
 
@@ -184,18 +185,18 @@ export function rememberTrackReleases(id: string, appearances: readonly CatalogI
   if (repository.getCatalogVersion() !== version) refreshLibraryArtwork()
 }
 
-export function useCatalogVersion() {
+export function useCatalogVersion(visible = true) {
   const repository = getMusicRepository()
-  return useSyncExternalStore(repository.subscribeCatalog, repository.getCatalogVersion)
+  return useVisibleSnapshot(visible, repository.subscribeCatalog, repository.getCatalogVersion)
 }
 
-function useRecordingIndex(downloadedIds: ReadonlySet<string>) {
-  useCatalogVersion()
-  const membershipById = useTrackLibrary((state) => state.membershipById)
-  const addedAtById = useTrackLibrary((state) => state.addedAtById)
-  const favoriteIds = useTrackLibrary((state) => state.favoriteIds)
-  const albums = useAlbumLibrary((state) => state.addedAtById)
-  const playlists = usePlaylistStore(selectLibraryPlaylists)
+function useRecordingIndex(downloadedIds: ReadonlySet<string>, visible = true) {
+  useCatalogVersion(visible)
+  const membershipById = useVisibleStore(visible, useTrackLibrary, (state) => state.membershipById)
+  const addedAtById = useVisibleStore(visible, useTrackLibrary, (state) => state.addedAtById)
+  const favoriteIds = useVisibleStore(visible, useTrackLibrary, (state) => state.favoriteIds)
+  const albums = useVisibleStore(visible, useAlbumLibrary, (state) => state.addedAtById)
+  const playlists = useVisibleStore(visible, usePlaylistStore, selectLibraryPlaylists)
   return {
     index: getLibraryRecordingIndex(
       albums,
@@ -252,8 +253,8 @@ export function useTracksOutsideLibrary(
   )
 }
 
-export function useLibraryAlbums(downloadedIds: ReadonlySet<string>) {
-  const { index, albums, playlists } = useRecordingIndex(downloadedIds)
+export function useLibraryAlbums(downloadedIds: ReadonlySet<string>, visible = true) {
+  const { index, albums, playlists } = useRecordingIndex(downloadedIds, visible)
   return {
     index,
     libraryAlbums: libraryAlbumsFromIndex(albums, index, playlists, downloadedIds),
@@ -264,8 +265,9 @@ export function useLibraryAlbumTracks(
   albumId: string | undefined,
   catalogTracks: readonly PlayerTrack[] | undefined,
   downloadedIds: ReadonlySet<string>,
+  visible = true,
 ) {
-  const { index, albums } = useRecordingIndex(downloadedIds)
+  const { index, albums } = useRecordingIndex(downloadedIds, visible)
   return useMemo(
     () =>
       albumId ? libraryAlbumTracksFromIndex(albumId, albums, index, catalogTracks) : undefined,

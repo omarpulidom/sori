@@ -7,6 +7,7 @@ import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary } from '@/store/trackLibrary'
+import { SessionCache } from './sessionCache'
 
 export type HomeAlbum = {
   id: string
@@ -26,16 +27,16 @@ export function initialHomeAlbum() {
   )
   return albums[getInitialVinylIndex(albums.length)]
 }
-const attemptedArtwork = new Set<string>()
+const attemptedArtwork = new SessionCache<boolean>(64, 45 * 60_000)
 let artworkInFlight: Promise<boolean> | undefined
 
 export function hasRequestedHomeArtwork(id: string) {
-  return attemptedArtwork.has(id)
+  return attemptedArtwork.get(id) === true
 }
 
 export function preloadHomeArtwork(album: HomeAlbum) {
   if (artworkInFlight) return artworkInFlight
-  attemptedArtwork.add(album.id)
+  attemptedArtwork.set(album.id, true)
   const request = preloadArtworkSource(album.artwork).finally(() => {
     artworkInFlight = undefined
   })

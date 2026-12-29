@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Image } from 'expo-image'
-import { router } from 'expo-router'
+import { router, useIsFocused } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -19,6 +19,7 @@ import { GlossyStyles } from '@/components/glossyStyles'
 import { startupOnce } from '@/lib/diagnostics/startup'
 import { useTranslation } from '@/lib/i18n'
 import { recentLibraryAlbums } from '@/lib/musicData'
+import { useVisibleStore } from '@/lib/useVisibleStore'
 import { baseAppIconName, useAppIcon } from '@/store/appIcon'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useLibraryAlbums } from '@/store/trackLibrary'
@@ -58,6 +59,7 @@ export default function HomeScreen() {
 }
 
 function HomeContent() {
+  const focused = useIsFocused()
   const t = useTranslation()
   const homeIcon = useAppIcon(
     ({ name }) => alternateHomeIcons.get(baseAppIconName(name)) ?? defaultHomeIcon,
@@ -66,8 +68,8 @@ function HomeContent() {
   const { top } = useSafeAreaInsets()
   const [headerContentHeight, setHeaderContentHeight] = useState(88)
   const headerHeight = top + headerContentHeight
-  const downloadedIds = useTrackDownloads((state) => state.trackIds)
-  const { libraryAlbums, index } = useLibraryAlbums(downloadedIds)
+  const downloadedIds = useVisibleStore(focused, useTrackDownloads, (state) => state.trackIds)
+  const { libraryAlbums, index } = useLibraryAlbums(downloadedIds, focused)
   const albums = useMemo(
     () => recentLibraryAlbums(libraryAlbums),
     [

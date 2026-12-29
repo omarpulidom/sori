@@ -108,6 +108,7 @@ import {
   removePlaylistArtwork,
   savePlaylistArtwork,
 } from '@/lib/playlistArtwork'
+import { useVisibleStore } from '@/lib/useVisibleStore'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
@@ -228,7 +229,9 @@ function RemoteCollectionContent({
   )
   const freshDetail = isPersistedData ? undefined : resolvedDetail
   const remoteItems = resolvedDetail?.items
-  const catalogVersion = useCatalogVersion()
+  const focused = useIsFocused()
+  const navigation = useNavigation()
+  const catalogVersion = useCatalogVersion(focused)
   // biome-ignore lint/correctness/useExhaustiveDependencies: A newly cached album recording can replace a video in an open detail.
   const albumTrackList = useMemo(
     () => (item.kind === 'album' ? reconcileAlbumTracks(item.id, remoteItems) : undefined),
@@ -282,11 +285,12 @@ function RemoteCollectionContent({
   const error = detail.isError || (viewingSongs && songs.isError && !songs.isFetchNextPageError)
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = songs
   const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetching && !isFetchNextPageError)
+    if (navigation.isFocused() && hasNextPage && !isFetching && !isFetchNextPageError)
       void fetchNextPage({
         cancelRefetch: false,
       })
   }, [
+    navigation,
     hasNextPage,
     isFetching,
     isFetchNextPageError,
@@ -319,7 +323,9 @@ function RemoteCollectionContent({
       remoteError={error}
       remoteRetry={retry}
       remoteLoadMore={
-        viewingSongs && songs.hasNextPage && !songs.isFetchNextPageError ? loadMore : undefined
+        focused && viewingSongs && songs.hasNextPage && !songs.isFetchNextPageError
+          ? loadMore
+          : undefined
       }
       remotePageStatus={pageStatus}
     />
@@ -498,12 +504,18 @@ function CollectionContent({
   const addAlbum = useAlbumLibrary((state) => state.addAlbum)
   const playlistInLibrary = !!localPlaylist && !localPlaylist.removedFromLibrary
   const requestDownloads = useTrackDownloads((state) => state.request)
-  const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const collectionFocused = useIsFocused()
+  const downloadedIds = useVisibleStore(
+    collectionFocused,
+    useTrackDownloads,
+    (state) => state.trackIds,
+  )
   const libraryAlbumView = !!album && view === 'library'
   const libraryTracks = useLibraryAlbumTracks(
     libraryAlbumView ? album.id : undefined,
     remoteTracks,
     downloadedIds,
+    collectionFocused,
   )
   const albumFavorite = useAlbumLibrary((state) => !!album && state.favoriteIds.includes(album.id))
   const toggleAlbumFavorite = useAlbumLibrary((state) => state.toggleFavorite)
@@ -723,7 +735,6 @@ function CollectionContent({
   })
   const [wheelHeaderExpanded, setWheelHeaderExpanded] = useState(false)
   const hasTracks = tracks.length > 0
-  const collectionFocused = useIsFocused()
   const navigation = useNavigation()
   const returnAfterDismiss = useRef(false)
   function onCollectionRemoved() {
@@ -806,9 +817,9 @@ function CollectionContent({
     opacity: expandedLayout.value.expansion,
   }))
   useAnimatedReaction(
-    () => expandedLayout.value.expansion > 0,
+    () => (collectionFocused ? expandedLayout.value.expansion > 0 : null),
     (visible, previous) => {
-      if (visible !== previous) scheduleOnRN(setWheelHeaderExpanded, visible)
+      if (visible !== null && visible !== previous) scheduleOnRN(setWheelHeaderExpanded, visible)
     },
   )
 
@@ -826,9 +837,9 @@ function CollectionContent({
   })
 
   useAnimatedReaction(
-    () => expandedLayout.value.actionsExpansion > 0.2,
+    () => (collectionFocused ? expandedLayout.value.actionsExpansion > 0.2 : null),
     (visible, previous) => {
-      if (visible !== previous) scheduleOnRN(setActionsVisible, visible)
+      if (visible !== null && visible !== previous) scheduleOnRN(setActionsVisible, visible)
     },
   )
 

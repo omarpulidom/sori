@@ -26,6 +26,7 @@ import { recordRuntimeTiming, startupMark, startupOnce } from '@/lib/diagnostics
 import { startDiagnosticsSync } from '@/lib/diagnostics/sync'
 import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
 import { queryClient } from '@/lib/qc'
+import { cacheCounts } from '@/lib/queryRetention'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { startAppIconSync } from '@/store/appIcon'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -104,24 +105,7 @@ export default function RootLayout() {
     const timer = setInterval(() => {
       if (AppState.currentState !== 'active') return
       measureWork('cache_sample', (fields) => {
-        const queries = queryClient.getQueryCache().getAll()
-        fields.count = queries.length
-        let inactive = 0,
-          search = 0,
-          catalog = 0,
-          lyrics = 0
-        for (const q of queries) {
-          if (!q.getObserversCount()) inactive++
-          if (q.queryKey[2] === 'search') search++
-          if (q.queryKey[0] === 'catalog') catalog++
-          if (q.queryKey[0] === 'lyrics') lyrics++
-        }
-        Object.assign(fields, {
-          inactive,
-          search,
-          catalog,
-          lyrics,
-        })
+        Object.assign(fields, cacheCounts(queryClient))
       })
       performanceRecorder.flush()
     }, 60000)

@@ -2,6 +2,7 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { diagnosticCrash } from '@/lib/diagnostics/events'
 import { clientStorage } from './mmkv'
+import { configureRetention } from './queryRetention'
 
 // Remove the previous global query snapshot. Features can persist their own bounded cache.
 clientStorage.removeItem('REACT_QUERY_OFFLINE_CACHE')
@@ -35,10 +36,12 @@ const queryClient = new QueryClient({
     queries: {
       retry: 1,
       staleTime: Infinity,
-      gcTime: Infinity,
+      gcTime: 45 * 60_000,
     },
   },
 })
+
+configureRetention(queryClient)
 
 function LogErrors(e: Error) {
   console.log('ERROR ---------------___>', e.message)

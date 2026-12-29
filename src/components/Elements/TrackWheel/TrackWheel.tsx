@@ -199,6 +199,7 @@ const WheelRows = memo(function WheelRows({
   transitioning,
   onInitialReady,
   prepared,
+  focused,
 }: {
   tracks: PlayerTrack[]
   keys: string[]
@@ -210,13 +211,14 @@ const WheelRows = memo(function WheelRows({
   transitioning: boolean
   onInitialReady: () => void
   prepared: boolean
+  focused: boolean
 }) {
   const count = tracks.length
   const [center, setCenter] = useState(preparationIndex)
   useAnimatedReaction(
-    () => wheelWindowCenter(position.value, count),
+    () => (focused ? wheelWindowCenter(position.value, count) : null),
     (next, previous) => {
-      if (next !== previous) scheduleOnRN(setCenter, next)
+      if (next !== null && next !== previous) scheduleOnRN(setCenter, next)
     },
   )
   const indices = wheelWindowIndices(prepared ? center : preparationIndex, count, prepared)
@@ -604,6 +606,7 @@ export function TrackWheel({
                   transitioning={transitioning}
                   onInitialReady={onInitialReady}
                   prepared={initialReady}
+                  focused={isFocused}
                 />
               </ScrollEdgeMask>
               <View

@@ -59,6 +59,7 @@ import {
   isSearchVideoCandidate,
   videoSongQuery,
 } from './Catalog.VideoFallback'
+import { verificationQueue } from './verificationQueue'
 
 let session: Promise<Innertube> | undefined
 let playbackMetadataSession: Promise<Innertube> | undefined
@@ -69,13 +70,7 @@ const selectedAudioIds = new Map<string, string>()
 const selectedAudioAlbums = new Map<string, CatalogItem>()
 const confirmedAudioIds = new Map<string, string[]>()
 const RELEASE_CATALOG_STALE_TIME = 15 * 60_000
-const videoVerificationSlots = Array.from(
-  {
-    length: 3,
-  },
-  () => Promise.resolve(),
-)
-let nextVideoVerificationSlot = 0
+const verify = verificationQueue(3)
 
 export function catalogDetailKey(item: CatalogItem | null) {
   return [
@@ -1415,13 +1410,13 @@ export class CatalogService {
   }
 
   static verifyVideoOnly(video: CatalogItem, signal?: AbortSignal): Promise<CatalogItem | null> {
-    const slot = nextVideoVerificationSlot++ % videoVerificationSlots.length
-    const operation = videoVerificationSlots[slot].then(async () => {
+    return verify(signal, async () => {
       signal?.throwIfAborted()
       if (!isSearchVideoCandidate(video)) return null
       // Start with a targeted song search; it avoids retrieving player metadata
       // for the many videos whose audio edition is already in the catalogue.
       const songs = await CatalogService.search(videoSongQuery(video), 'song', signal)
+      signal?.throwIfAborted()
       if (hasAudioVersion(video, songs)) return null
       const catalog = await getSession(true)
       signal?.throwIfAborted()
@@ -1490,13 +1485,6 @@ export class CatalogService {
         ? item
         : null
     })
-    // Bound concurrent provider lookups across search terms. Canceled checks are
-    // skipped as soon as they reach a slot.
-    videoVerificationSlots[slot] = operation.then(
-      () => undefined,
-      () => undefined,
-    )
-    return operation
   }
 
   static async detail(item: CatalogItem, signal?: AbortSignal): Promise<CatalogDetail> {

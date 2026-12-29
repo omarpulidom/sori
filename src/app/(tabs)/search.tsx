@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router'
 import {
   memo,
   type ReactElement,
@@ -305,7 +305,9 @@ const SearchResults = memo(function SearchResults({
   const rememberCatalog = useSearchHistory((state) => state.rememberCatalog)
   const removeRecent = useSearchHistory((state) => state.removeCatalog)
   const waiting = term !== debounced
-  const searchTerm = waiting ? '' : debounced
+  const focused = useIsFocused()
+  const navigation = useNavigation()
+  const searchTerm = !focused || waiting ? '' : debounced
   const {
     results,
     videoResults,
@@ -335,7 +337,7 @@ const SearchResults = memo(function SearchResults({
       rows: items.map(catalogMusicItem),
     }
   })
-  if (ordered.key !== searchKey || ordered.incoming !== incoming) {
+  if (focused && (ordered.key !== searchKey || ordered.incoming !== incoming)) {
     const previous = ordered.key === searchKey ? ordered : undefined
     const items = appendSearchResults(previous?.items ?? [], incoming)
     const previousRows = new Map(
@@ -409,7 +411,13 @@ const SearchResults = memo(function SearchResults({
               : t('Sin resultados')
           : t('Sin búsquedas recientes')
       }
-      onEndReached={term && !waiting && (canLoadMore || canLoadMoreVideos) ? loadMore : undefined}
+      onEndReached={
+        focused && term && !waiting && (canLoadMore || canLoadMoreVideos)
+          ? () => {
+              if (navigation.isFocused()) loadMore()
+            }
+          : undefined
+      }
       onItemSelect={term ? rememberItem : undefined}
       onRemoveRecentSearch={term ? undefined : removeRecent}
       footer={

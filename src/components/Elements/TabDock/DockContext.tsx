@@ -1,6 +1,6 @@
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { AnimatedLegendList, type AnimatedLegendListProps } from '@legendapp/list/reanimated'
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect, useIsFocused, useNavigation } from 'expo-router'
 import {
   createContext,
   type ReactNode,
@@ -108,6 +108,14 @@ type ScrollContext = {
 function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void) {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()
+  const navigation = useNavigation()
+  const visible = useIsFocused()
+  const notifyScroll = useCallback(() => {
+    if (navigation.isFocused()) onScrollActivity?.()
+  }, [
+    navigation,
+    onScrollActivity,
+  ])
   const focused = useSharedValue(false)
   const panTracking = useSharedValue(false)
   const panLastY = useSharedValue(0)
@@ -135,6 +143,7 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
 
   const nativeScroll = useNativeGesture({})
   const verticalPan = usePanGesture({
+    enabled: visible,
     activeOffsetY: [
       -10,
       10,
@@ -173,7 +182,7 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
         const now = performance.now()
         if (now - (context.lastActivityAt ?? -Infinity) >= 64) {
           context.lastActivityAt = now
-          scheduleOnRN(onScrollActivity)
+          scheduleOnRN(notifyScroll)
         }
       }
       const maximum = Math.max(0, event.contentSize.height - event.layoutMeasurement.height)
@@ -387,6 +396,7 @@ export function TabLegendList<Item>({
   // works when the recycled list does not forward an animated onScroll event.
   useAnimatedReaction(
     () => {
+      if (!focused.value) return null
       const maximum =
         contentHeight.value > 0 && viewportHeight.value > 0
           ? Math.max(0, contentHeight.value - viewportHeight.value)
@@ -394,16 +404,10 @@ export function TabLegendList<Item>({
       return {
         y: Math.max(0, Math.min(offset.value, maximum)),
         maximum,
-        focused: focused.value,
       }
     },
     (current, previous) => {
-      if (
-        !current.focused ||
-        !previous?.focused ||
-        current.maximum < 24 ||
-        current.maximum !== previous.maximum
-      ) {
+      if (!current || !previous || current.maximum < 24 || current.maximum !== previous.maximum) {
         travel.value = 0
         return
       }

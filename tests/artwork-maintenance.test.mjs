@@ -346,3 +346,21 @@ test('P07 ten offline openings keep the persisted cover immediately available', 
   expect(calls).toHaveLength(0)
   expect(deleted).toEqual([])
 })
+
+test('P09 offline library covers still resolve after eviction and the initial purge', async () => {
+  const cache = await import('../src/lib/artworkCache.ts?retention')
+  offline = true
+  for (let i = 0; i < 1000; i++) {
+    const path = seed(cache, i)
+    expect(cache.getCachedArtwork(uri(i))).toBe(path)
+  }
+  const orphan = seed(cache, 1000)
+  start(cache)
+  await wait(() => deleted.includes(orphan))
+  expect(deleted).toEqual([
+    orphan,
+  ])
+  for (let i = 0; i < 1000; i++)
+    expect(cache.getCachedArtwork(uri(i))).toBe(`${library}old-${i}.img`)
+  expect(calls).toEqual([])
+})
