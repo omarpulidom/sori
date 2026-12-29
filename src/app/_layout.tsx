@@ -330,6 +330,10 @@ export default function RootLayout() {
                       ? `artist-songs:${params.id}`
                       : undefined
                   }
+                  options={{
+                    animation: 'fade',
+                    animationDuration: 120,
+                  }}
                 />
               </Stack>
             </FloatingDockHost>

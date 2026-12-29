@@ -1,11 +1,19 @@
 import { Ionicons } from '@expo/vector-icons'
-import { type Href, router, useRootNavigationState, useRoute } from 'expo-router'
+import {
+  type Href,
+  type NativeStackNavigationProp,
+  router,
+  useNavigation,
+  useRootNavigationState,
+  useRoute,
+} from 'expo-router'
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import {
   createContext,
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,6 +23,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   Easing,
   interpolate,
+  type SharedValue,
   useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
@@ -33,19 +42,23 @@ import { useViewPreferences } from '@/store/viewPreferences'
 import {
   DOCK_GAP,
   DOCK_HEIGHT,
+  DockProgressContext,
   getDockBottomOffset,
   PLAYER_HEIGHT,
   TAB_HEIGHT,
+  useDockProgress,
   useTabDock,
 } from './DockContext'
 import { MiniPlayer } from './MiniPlayer'
 
 const CIRCLE_SIZE = 58
+const DOCK_TRANSITION_DURATION = 280
 
 type DockRegistration = {
   activeName?: string
   onSelectTab: (name: DockTab) => boolean | undefined
-  motion: ReturnType<typeof useTabDock>
+  compact: SharedValue<number>
+  backTransition?: SharedValue<boolean>
 }
 
 const DockRegistrationContext = createContext<
@@ -77,14 +90,26 @@ export function FloatingDockHost({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  // Native swipe-back updates the stack when the dismissal completes. The dock
-  // stays on the current route while both native scenes move underneath it.
-  const route = stack?.routes[stack.index ?? stack.routes.length - 1]
-  const dock = route?.key ? registrations[route.key] : undefined
+  const routeIndex = stack?.index ?? (stack?.routes.length ?? 0) - 1
+  const routeKey = stack?.routes[routeIndex]?.key
+  const dock = routeKey ? registrations[routeKey] : undefined
+  const compact = dock?.compact
+  const previousRouteKey = stack?.routes[routeIndex - 1]?.key
+  const backTransition =
+    previousRouteKey && registrations[previousRouteKey] ? dock?.backTransition : undefined
+  // Native swipe-back keeps the outgoing route focused until the dismissal completes.
+  const progress = useDerivedValue(() =>
+    withTiming(backTransition?.value ? 0 : (compact?.value ?? 0), {
+      duration: DOCK_TRANSITION_DURATION,
+      easing: Easing.out(Easing.cubic),
+    }),
+  )
   return (
     <DockRegistrationContext.Provider value={register}>
-      {children}
-      {dock && <FloatingDock {...dock} insets={insets} />}
+      <DockProgressContext.Provider value={progress}>
+        {children}
+        {dock && <FloatingDock {...dock} insets={insets} />}
+      </DockProgressContext.Provider>
     </DockRegistrationContext.Provider>
   )
 }
@@ -93,9 +118,10 @@ function useRegisterDock(
   routeKey: string,
   activeName: string | undefined,
   selectTab: DockRegistration['onSelectTab'],
+  backTransition?: SharedValue<boolean>,
 ) {
   const register = useContext(DockRegistrationContext)
-  const motion = useTabDock()
+  const { compact } = useTabDock()
   const selectTabRef = useRef(selectTab)
   useLayoutEffect(() => {
     selectTabRef.current = selectTab
@@ -105,12 +131,14 @@ function useRegisterDock(
   const registration = useMemo<DockRegistration>(
     () => ({
       activeName,
-      motion,
+      compact,
+      backTransition,
       onSelectTab: (name) => selectTabRef.current(name),
     }),
     [
       activeName,
-      motion,
+      backTransition,
+      compact,
     ],
   )
   useLayoutEffect(() => {
@@ -158,13 +186,31 @@ export function FloatingTabBar({
 
 export function CollectionDock({ onNavigate }: { onNavigate?: (href: Href) => void }) {
   const { key } = useRoute()
+  const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>()
   const stack = useDockStack()
+  const backTransition = useSharedValue(false)
   const routeIndex = stack?.routes.findIndex((route) => route.key === key) ?? -1
   const tabs =
     routeIndex >= 0
       ? stack?.routes.slice(0, routeIndex).findLast((route) => route.name === '(tabs)')?.state
       : undefined
   const activeName = tabs?.routes[tabs.index ?? 0]?.name
+
+  useEffect(() => {
+    const stopTransitionStart = navigation.addListener('transitionStart', (event) => {
+      if (event.data.closing && navigation.isFocused()) backTransition.value = true
+    })
+    const stopGestureCancel = navigation.addListener('gestureCancel', () => {
+      backTransition.value = false
+    })
+    return () => {
+      stopTransitionStart()
+      stopGestureCancel()
+    }
+  }, [
+    backTransition,
+    navigation,
+  ])
 
   function selectTab(name: DockTab) {
     const tab = dockTabs[name]
@@ -173,14 +219,14 @@ export function CollectionDock({ onNavigate }: { onNavigate?: (href: Href) => vo
     return true
   }
 
-  useRegisterDock(key, activeName, selectTab)
+  useRegisterDock(key, activeName, selectTab, backTransition)
   return null
 }
 
 function FloatingDock({
   activeName,
   onSelectTab,
-  motion,
+  compact,
   insets,
 }: DockRegistration & {
   insets: EdgeInsets
@@ -192,7 +238,7 @@ function FloatingDock({
   const availableWidth = width - insets.left - insets.right
   const dockWidth = Math.min(availableWidth - 28, 530)
   const compactPlayerWidth = dockWidth - (CIRCLE_SIZE + DOCK_GAP) * 2
-  const { compact, progress } = motion
+  const progress = useDockProgress()
   const hasPlayer = usePlayerStore((state) => !!state.queue[state.trackIndex])
   const [isCompact, setIsCompact] = useState(false)
   const tabOrder = useViewPreferences((state) => state.dockTabOrder)

@@ -18,13 +18,10 @@ import {
   useSimultaneousGestures,
 } from 'react-native-gesture-handler'
 import Animated, {
-  Easing,
   type SharedValue,
   useAnimatedReaction,
   useAnimatedScrollHandler,
-  useDerivedValue,
   useSharedValue,
-  withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -46,28 +43,20 @@ export function getDockBottomOffset(bottomInset: number) {
 
 type DockContextValue = {
   compact: SharedValue<number>
-  progress: SharedValue<number>
 }
 
 const DockContext = createContext<DockContextValue | null>(null)
+export const DockProgressContext = createContext<SharedValue<number> | null>(null)
 
 export function DockProvider({ children }: { children: ReactNode }) {
   const compact = useSharedValue(0)
-  const progress = useDerivedValue(() =>
-    withTiming(compact.value, {
-      duration: 280,
-      easing: Easing.out(Easing.cubic),
-    }),
-  )
 
   const context = useMemo(
     () => ({
       compact,
-      progress,
     }),
     [
       compact,
-      progress,
     ],
   )
   return <DockContext.Provider value={context}>{children}</DockContext.Provider>
@@ -77,6 +66,12 @@ export function useTabDock() {
   const dock = useContext(DockContext)
   if (!dock) throw new Error('Tab dock must be used within DockProvider')
   return dock
+}
+
+export function useDockProgress() {
+  const progress = useContext(DockProgressContext)
+  if (!progress) throw new Error('Dock progress must be used within FloatingDockHost')
+  return progress
 }
 
 export function updateDockFromPan(

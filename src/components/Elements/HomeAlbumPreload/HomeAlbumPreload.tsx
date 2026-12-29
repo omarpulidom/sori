@@ -19,7 +19,7 @@ import {
   DOCK_GAP,
   PLAYER_HEIGHT,
   TAB_HEIGHT,
-  useTabDock,
+  useDockProgress,
 } from '@/components/Elements/TabDock/DockContext'
 import {
   type HomeAlbum,
@@ -73,7 +73,7 @@ export function HomeAlbumPreload({ children }: { children: ReactNode }) {
   const awaitingArtwork = useRef(false)
   const { height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const { progress: dockProgress } = useTabDock()
+  const dockProgress = useDockProgress()
 
   const queueArtwork = useCallback(function queueNextArtwork() {
     if (!focused.current || artworkIdle.current !== undefined || awaitingArtwork.current) return
