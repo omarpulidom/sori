@@ -496,7 +496,8 @@ function CollectionContent({
         }
       : undefined,
   )
-  const [editBusy, setEditBusy] = useState(false)
+  const [editAction, setEditAction] = useState<'cover' | 'save'>()
+  const editBusy = !!editAction
   const editingPlaylist = playlistEdit !== undefined
   const albumInLibrary = useAlbumLibrary(
     (state) => !!album && state.addedAtById[album.id] !== undefined,
@@ -942,7 +943,7 @@ function CollectionContent({
 
   async function changePlaylistCover() {
     if (!playlistEdit || editBusy) return
-    setEditBusy(true)
+    setEditAction('cover')
     try {
       const uri = await pickPlaylistArtwork()
       if (uri)
@@ -957,7 +958,7 @@ function CollectionContent({
     } catch {
       Alert.alert(t('No se pudo abrir la galería.'))
     } finally {
-      setEditBusy(false)
+      setEditAction(undefined)
     }
   }
 
@@ -998,7 +999,7 @@ function CollectionContent({
       return false
     }
     Keyboard.dismiss()
-    setEditBusy(true)
+    setEditAction('save')
     let newArtwork: string | undefined
     try {
       const current = usePlaylistStore
@@ -1027,10 +1028,13 @@ function CollectionContent({
           /* Preserve the original error. */
         }
       }
-      Alert.alert(t(knownMessage(cause, 'No se pudo guardar la playlist.')))
+      Alert.alert(
+        t(knownMessage(cause, 'No se pudo guardar la playlist.')),
+        t('Se conservan los cambios de canciones. Revisa el nombre y la portada.'),
+      )
       return false
     } finally {
-      setEditBusy(false)
+      setEditAction(undefined)
     }
   }
 
@@ -1439,7 +1443,7 @@ function CollectionContent({
             options={
               editingPlaylist
                 ? {
-                    label: t('Listo'),
+                    label: editAction === 'save' ? t('Guardando…') : t('Listo'),
                     icon: 'checkmark',
                     confirmation: true,
                     disabled: editBusy,
@@ -1569,7 +1573,19 @@ function CollectionContent({
             onRemove={removeEditedTrack}
             isCurrent={editTracksCurrent}
             emptyMessage={t('Sin canciones')}
-            header={listHeader}
+            header={
+              <>
+                {listHeader}
+                {editAction === 'save' && (
+                  <Text
+                    accessibilityLiveRegion='polite'
+                    className='text-center font-inter-medium text-muted py-2'
+                  >
+                    {t('Guardando…')}
+                  </Text>
+                )}
+              </>
+            }
             footer={
               <View className='px-[22px] pt-[18px] pb-[16px]'>
                 <CollectionSummary tracks={baseTracks} />

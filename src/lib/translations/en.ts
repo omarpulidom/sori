@@ -3,6 +3,8 @@ export const english = {
   'Actualizando resultados…': 'Updating results…',
   'Descargas pendientes': 'Downloads pending',
   Preparando: 'Preparing',
+  'Se conservan los cambios de canciones. Revisa el nombre y la portada.':
+    'Song changes are saved. Check the name and cover.',
   '{count} en Biblioteca · Ver álbum completo': '{count} in Library · View full album',
   'Resultados parciales. Reintentar': 'Partial results. Retry',
   'No se pudieron consultar más portadas. Reintentar': 'Could not check for more covers. Retry',
