@@ -9,7 +9,7 @@ import {
   useBottomSheetGestureHandlers,
 } from '@gorhom/bottom-sheet'
 import MaskedView from '@react-native-masked-view/masked-view'
-import { router } from 'expo-router'
+import { useNavigationContainerRef } from 'expo-router'
 import {
   type ComponentType,
   createContext,
@@ -58,6 +58,7 @@ import {
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
 import { GlossyStyles } from '@/components/glossyStyles'
+import { openPlayerCollection } from '@/lib/collectionNavigation'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import { type PlayerTrack, readArtistItem } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
@@ -153,6 +154,7 @@ function PanelBackground(props: BottomSheetBackgroundProps) {
 
 export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const sheet = useRef<BottomSheetModal>(null)
+  const navigation = useNavigationContainerRef()
   const presented = useRef(false)
   const openingArtist = useRef(false)
   const pendingCollection = useRef<TrackDestination | null>(null)
@@ -197,22 +199,22 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
     setMenuTrack(undefined)
     const collection = pendingCollection.current
     pendingCollection.current = null
-    if (collection)
-      router.push({
-        pathname: '/collection',
-        params: collection,
-      })
-  }, [])
+    if (collection) openPlayerCollection(navigation.getRootState(), collection)
+  }, [
+    navigation,
+  ])
 
-  const navigateToArtist = useCallback((artist: TrackDestination) => {
-    if (openingArtist.current || pendingCollection.current) return
-    openingArtist.current = true
-    sheet.current?.dismiss()
-    router.push({
-      pathname: '/collection',
-      params: artist,
-    })
-  }, [])
+  const navigateToArtist = useCallback(
+    (artist: TrackDestination) => {
+      if (openingArtist.current || pendingCollection.current) return
+      openingArtist.current = true
+      sheet.current?.dismiss()
+      openPlayerCollection(navigation.getRootState(), artist)
+    },
+    [
+      navigation,
+    ],
+  )
 
   const navigateToCollection = useCallback((collection: TrackDestination) => {
     if (openingArtist.current) return
