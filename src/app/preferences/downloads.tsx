@@ -20,6 +20,9 @@ export default function DownloadPreferences() {
   const autoDownload = useViewPreferences((state) => state.autoDownloadLibrary)
   const setAutoDownload = useViewPreferences((state) => state.setAutoDownloadLibrary)
   const autoDownloadLabel = t('Descargar automáticamente al agregar a Biblioteca')
+  const preparing = useTrackDownloads((s) =>
+    s.preparing.reduce((total, job) => total + job.tracks.length, 0),
+  )
   const records = useTrackDownloads((state) => state.records)
   const ready = useTrackDownloads((state) => state.readyRecords)
   const [capacity, setCapacity] = useState(0)
@@ -57,7 +60,13 @@ export default function DownloadPreferences() {
         </Text>
         <Text className='font-inter-bold text-[24px] text-primary'>
           {count === 0
-            ? t('Sin descargas')
+            ? preparing
+              ? t('Preparando descargas · {count} canciones', {
+                  count: preparing,
+                })
+              : active + pending
+                ? t('Descargas pendientes')
+                : t('Sin descargas')
             : partial
               ? bytes > 0
                 ? t('{size} · total parcial', {
@@ -112,6 +121,13 @@ export default function DownloadPreferences() {
         </View>
       </PreferenceGroup>
       <PreferenceGroup>
+        {preparing > 0 && (
+          <PreferenceRow
+            label={t('Preparando')}
+            value={preparing.toLocaleString(language)}
+            divider
+          />
+        )}
         {active > 0 && (
           <PreferenceRow label={t('En curso')} value={active.toLocaleString(language)} divider />
         )}

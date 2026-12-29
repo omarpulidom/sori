@@ -18,7 +18,11 @@ import {
   SONG_LIST_ACTION_BOTTOM_PADDING,
   SongListActions,
 } from '@/components/Elements/CollectionHero/CollectionActions'
-import { DownloadList, PendingDownloadList } from '@/components/Elements/Downloads/DownloadControls'
+import {
+  DownloadList,
+  PendingDownloadList,
+  PreparingDownloads,
+} from '@/components/Elements/Downloads/DownloadControls'
 import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { SortOptions } from '@/components/Elements/OptionsMenu/SortOptions'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
@@ -585,6 +589,7 @@ export default function LibraryScreen() {
               paddingTop: headerHeight,
             }}
           >
+            <PreparingDownloads />
             <PendingDownloadList records={pendingDownloads} />
             <TabTrackWheel tracks={readyDownloads} active topOverlap={headerHeight} />
           </View>

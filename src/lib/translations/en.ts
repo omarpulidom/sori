@@ -1,4 +1,6 @@
 export const english = {
+  'Descargas pendientes': 'Downloads pending',
+  Preparando: 'Preparing',
   'Resultados parciales. Reintentar': 'Partial results. Retry',
   'No se pudieron consultar más portadas. Reintentar': 'Could not check for more covers. Retry',
   'No encontramos otras portadas.': 'No other covers found.',
@@ -7,6 +9,8 @@ export const english = {
   'Se quitará del dispositivo para todas las listas y álbumes.':
     'This will remove the download from this device for all playlists and albums.',
   'Las descargas cambiaron. Revisa la selección.': 'Downloads changed. Check the selection.',
+  'Preparando descargas · {count} canciones': 'Preparing downloads · {count} songs',
+  'Cancelar primer lote': 'Cancel first batch',
   'Cancelar pendientes': 'Cancel pending downloads',
   'La lista cambió. Vuelve a seleccionar la canción.':
     'The playlist changed. Select the song again.',

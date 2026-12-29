@@ -123,8 +123,20 @@ export function DownloadProgress({
 }
 
 export function useDownloadSummary(tracks: readonly PlayerTrack[]) {
-  const preparing = useTrackDownloads((state) =>
-    state.preparing.some((job) => job.tracks === tracks),
+  const jobs = useTrackDownloads((state) => state.preparing)
+  const preparing = useMemo(
+    () =>
+      jobs.some(
+        (job) =>
+          job.tracks === tracks ||
+          (tracks.length > 0 &&
+            job.tracks.length === tracks.length &&
+            tracks.every((track, i) => track.id === job.tracks[i].id)),
+      ),
+    [
+      jobs,
+      tracks,
+    ],
   )
   const records = useTrackDownloads((state) => state.records)
   const progress = useTrackDownloads((state) => state.progress)
@@ -153,9 +165,7 @@ export function useDownloadSummary(tracks: readonly PlayerTrack[]) {
   return {
     complete: tracks.length > 0 && ready === tracks.length,
     pending: preparing || pending,
-    allRequested:
-      preparing ||
-      found.every((record) => record && record.status !== 'failed' && record.status !== 'waiting'),
+    allRequested: preparing || found.every((record) => record && record.status !== 'failed'),
     progress: preparing ? undefined : tracks.length ? fraction / tracks.length : 0,
   }
 }
@@ -292,6 +302,37 @@ function TransferRow({ row: { record, item } }: { row: TransferRowData }) {
   )
 }
 
+export function PreparingDownloads() {
+  const t = useTranslation()
+  const jobs = useTrackDownloads((s) => s.preparing)
+  const cancel = useTrackDownloads((s) => s.cancelPreparation)
+  if (!jobs.length) return null
+  const first = jobs[0]
+  const count = jobs.reduce((sum, job) => sum + job.tracks.length, 0)
+  return (
+    <View className='flex-row items-center gap-3 px-5'>
+      <ActivityIndicator color={Colors.muted} />
+      <Text
+        accessibilityLiveRegion='polite'
+        className='flex-1 text-muted font-inter-medium text-[13px]'
+      >
+        {t('Preparando descargas · {count} canciones', {
+          count,
+        })}
+      </Text>
+      <Pressable
+        accessibilityRole='button'
+        className='min-h-[44px] justify-center'
+        onPress={() => cancel(first.tracks)}
+      >
+        <Text className='text-primary font-inter-medium text-[13px]'>
+          {jobs.length === 1 ? t('Cancelar') : t('Cancelar primer lote')}
+        </Text>
+      </Pressable>
+    </View>
+  )
+}
+
 export function PendingDownloadList({ records: rows }: { records: TransferRowData[] }) {
   const { width } = useWindowDimensions()
   if (!rows.length) return null
@@ -331,6 +372,7 @@ export function DownloadList({
 }) {
   const t = useTranslation()
 
+  const preparing = useTrackDownloads((s) => s.preparing.length > 0)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
   const menuTiming = useMenuTiming(!!menuTrack)
   const tracks = [
@@ -351,15 +393,20 @@ export function DownloadList({
         contentContainerStyle={{
           paddingHorizontal: 22,
         }}
-        ListHeaderComponent={header}
+        ListHeaderComponent={
+          <>
+            <PreparingDownloads />
+            {header}
+          </>
+        }
         ListFooterComponent={
-          tracks.length ? (
+          ready.length ? (
             <View className='pt-[18px] pb-[8px]'>
               <CollectionSummary tracks={ready} />
             </View>
           ) : undefined
         }
-        ListEmptyComponent={<LibraryEmptyState icon='arrow-down' message={t('Sin descargas')} />}
+        ListEmptyComponent={preparing ? null : <LibraryEmptyState icon='arrow-down' message={t('Sin descargas')} />}
         renderItem={({ item }) =>
           'record' in item ? (
             <TransferRow row={item} />

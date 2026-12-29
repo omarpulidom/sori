@@ -468,6 +468,7 @@ export const useTrackDownloads = create<{
   setProgress: (id: string, progress?: number) => void
   request: (tracks: readonly PlayerTrack[], scope?: string) => Promise<void>
   retry: (id: string) => void
+  cancelPreparation: (tracks: readonly Input[]) => void
   remove: (
     kind: 'track' | 'album' | 'playlist' | 'songs',
     id: string,
@@ -507,6 +508,20 @@ export const useTrackDownloads = create<{
         id,
       ],
     })
+  },
+  cancelPreparation: (tracks) => {
+    const batch = Array.from(jobs.keys()).find((job) => job.tracks === tracks && !job.cancelled)
+    if (batch?.id === undefined) return
+    try {
+      getMusicRepository().cancelDownloadBatch(batch.id)
+      batch.cancelled = true
+      updatePreparing()
+    } catch {
+      Alert.alert(
+        translateNow('No se pudo eliminar la descarga'),
+        translateNow('Inténtalo de nuevo.'),
+      )
+    }
   },
   remove: (kind, id, mode) => {
     try {
