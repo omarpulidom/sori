@@ -2842,3 +2842,73 @@ test('Home and Library reuse one recording index, bounded SQL reads and release 
   all.mockRestore()
   first.mockRestore()
 })
+
+test('song details retain guests without assigning them to the release', async () => {
+  const { repository, adapter } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { songDetail } = await import('../src/lib/songDetail')
+  const guest = {
+    id: 'guest',
+    title: 'Guest',
+  }
+  const collaboration = {
+    ...remoteTrack,
+    subtitle: `${remoteTrack.subtitle}, Guest`,
+    artists: [
+      ...remoteTrack.artists,
+      guest,
+    ],
+  }
+  repository.rememberCatalogItem(collaboration)
+  const inferred = repository.getCatalogItem('album', remoteAlbum.id)
+  expect(inferred.subtitle).toBeUndefined()
+  expect(inferred.artists).toBeUndefined()
+  const reopened = new MusicRepository(adapter)
+  expect(reopened.getCatalogItem('album', remoteAlbum.id).artists).toBeUndefined()
+  const artistImage = 'https://example.com/artist.jpg'
+  const albumImage = 'https://example.com/album.jpg'
+  reopened.rememberCatalogItems([
+    {
+      ...remoteArtist,
+      artworkUri: artistImage,
+    },
+    {
+      ...remoteAlbum,
+      releaseType: 'album',
+      artworkUri: albumImage,
+    },
+  ])
+  reopened.rememberCatalogItem(collaboration)
+  const { song, references } = songDetail(
+    {
+      ...collaboration,
+      artists: undefined,
+      album: undefined,
+      artworkUri: undefined,
+    },
+    reopened,
+  )
+  expect(song.artworkUri).toBe(collaboration.artworkUri)
+  expect(song.artists).toEqual(collaboration.artists)
+  expect(references.map((entry) => entry.id)).toEqual([
+    remoteArtist.id,
+    guest.id,
+    remoteAlbum.id,
+  ])
+  expect(references[0].artworkUri).toBe(artistImage)
+  expect(references[1].artworkUri).toBeUndefined()
+  expect(references[2].artworkUri).toBe(albumImage)
+  expect(references[2].subtitle).toBe(remoteArtist.title)
+  expect(references[2].artists).toEqual(remoteAlbum.artists)
+  const joint = {
+    ...remoteAlbum,
+    releaseType: 'album',
+    artists: collaboration.artists,
+    subtitle: collaboration.subtitle,
+  }
+  reopened.rememberCatalogItem(joint)
+  reopened.rememberCatalogItem(remoteTrack)
+  expect(reopened.getCatalogItem('album', remoteAlbum.id).artists).toEqual(joint.artists)
+})

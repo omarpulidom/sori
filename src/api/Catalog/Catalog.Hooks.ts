@@ -338,6 +338,40 @@ export class CatalogHooks {
     return releases
   }
 
+  static useSongReference(item: CatalogItem, enabled: boolean) {
+    const artist = useQuery({
+      ...detailOptions(item.kind === 'artist' ? item : null, enabled && !item.artworkUri),
+      select: (detail) => detail.item,
+      retry: false,
+    })
+    // Old album rows can contain the first track's guest credits. Resolve the
+    // release header even when that track already supplied a usable cover.
+    const album = useQuery({
+      queryKey: [
+        'catalog',
+        'youtube-music',
+        'album-header',
+        item.id,
+      ],
+      queryFn: async ({ signal }) => {
+        const result = await CatalogService.albumMetadata(
+          {
+            provider: item.provider,
+            kind: 'album',
+            id: item.id,
+            title: item.title,
+          },
+          signal,
+        )
+        return result.item
+      },
+      enabled: enabled && item.kind === 'album',
+      staleTime: collectionCacheFreshMs,
+      retry: false,
+    })
+    return item.kind === 'artist' ? artist.data : album.data
+  }
+
   static useDetail(item: CatalogItem | null) {
     return useQuery(detailOptions(item))
   }

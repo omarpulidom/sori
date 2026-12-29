@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons'
-import { router } from 'expo-router'
-import { useMemo } from 'react'
+import { router, useIsFocused } from 'expo-router'
+import { useEffect, useMemo } from 'react'
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { useAnimatedReaction, useSharedValue } from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
+import { isMusicVideo } from '@/api/Catalog/Catalog.VideoFallback'
 import { Colors } from '@/components/colors'
 import {
   CollectionHero,
@@ -21,6 +22,8 @@ import {
 import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
+import { getMusicRepository } from '@/lib/musicDb/database'
+import { songDetail } from '@/lib/songDetail'
 import { usePlaylistStore } from '@/store/playlists'
 import { CatalogRow, catalogLabels, openCatalogItem } from './CatalogRow'
 
@@ -31,11 +34,44 @@ const kinds: CatalogKind[] = [
   'artist',
 ]
 
+function SongReferenceRow({ item, fallback }: { item: CatalogItem; fallback?: string }) {
+  const focused = useIsFocused()
+  const detail = CatalogHooks.useSongReference(item, focused)
+  useEffect(() => {
+    if (!detail || detail.id !== item.id || detail.kind !== item.kind) return
+    const repository = getMusicRepository()
+    if (detail.kind === 'album' && !detail.artists?.length) return
+    if (detail.kind === 'artist' && !detail.artworkUri) return
+    if (repository.getCatalogItem(detail.kind, detail.id)) repository.rememberCatalogItem(detail)
+  }, [
+    detail,
+    item.kind,
+    item.id,
+  ])
+  const resolved = {
+    ...item,
+    ...detail,
+    artworkUri: detail?.artworkUri ?? item.artworkUri ?? fallback,
+    subtitle:
+      detail?.subtitle ??
+      (item.kind === 'album' && !item.releaseType && (item.artists?.length ?? 0) > 1
+        ? undefined
+        : item.subtitle),
+  }
+  return <CatalogRow item={resolved} onPress={() => openCatalogItem(resolved)} />
+}
+
 export function CatalogCollection({ item }: { item: CatalogItem }) {
   const t = useTranslation()
 
   const detail = CatalogHooks.useDetail(item.kind === 'song' ? null : item)
-  const display = detail.data?.item ?? item
+  const song = useMemo(
+    () => (item.kind === 'song' ? songDetail(item) : undefined),
+    [
+      item,
+    ],
+  )
+  const display = song?.song ?? detail.data?.item ?? item
   const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const artwork = useMemo(
@@ -74,24 +110,12 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
     const result = detail.data?.items ?? []
     if (item.kind === 'artist')
       return kinds.flatMap((kind) => result.filter((entry) => entry.kind === kind))
-    if (item.kind === 'song') {
-      const refs: CatalogItem[] = (item.artists ?? []).map((artist) => ({
-        provider: item.provider,
-        kind: 'artist',
-        ...artist,
-      }))
-      if (item.album)
-        refs.push({
-          provider: item.provider,
-          kind: 'album',
-          ...item.album,
-        })
-      return refs
-    }
+    if (song) return song.references
     return result
   }, [
     detail.data,
     item,
+    song,
   ])
 
   function openLocalPlaylist() {
@@ -179,7 +203,18 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
                     {entry.kind === 'song' ? t('Canciones') : t(catalogLabels[entry.kind])}
                   </Text>
                 )}
-              <CatalogRow item={entry} onPress={() => openCatalogItem(entry)} />
+              {song ? (
+                <SongReferenceRow
+                  item={entry}
+                  fallback={
+                    entry.kind === 'album' && song.directAlbum && !isMusicVideo(song.song)
+                      ? song.song.artworkUri
+                      : undefined
+                  }
+                />
+              ) : (
+                <CatalogRow item={entry} onPress={() => openCatalogItem(entry)} />
+              )}
             </View>
           )}
           ListEmptyComponent={
