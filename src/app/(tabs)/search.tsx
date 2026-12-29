@@ -315,7 +315,8 @@ const SearchResults = memo(function SearchResults({
   const waiting = term !== debounced
   const focused = useIsFocused()
   const navigation = useNavigation()
-  const searchTerm = !focused || waiting ? '' : debounced
+  // Keep the current pages observed while the tab is hidden, without fetching.
+  const searchTerm = waiting ? '' : debounced
   const {
     results,
     videoResults,
@@ -328,7 +329,7 @@ const SearchResults = memo(function SearchResults({
     fetchingMore,
     retrySearch,
     loadMore,
-  } = CatalogHooks.useSearchWithVideos(searchTerm, kind, videoSearchEnabled)
+  } = CatalogHooks.useSearchWithVideos(searchTerm, kind, videoSearchEnabled, focused)
   const recentItems = useMemo(
     () => catalogRecent.map(catalogMusicItem),
     [

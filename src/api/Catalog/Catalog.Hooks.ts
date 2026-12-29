@@ -82,7 +82,7 @@ export class CatalogHooks {
     })
   }
 
-  static useSearchPages(query: string, kind: CatalogSearchKind) {
+  static useSearchPages(query: string, kind: CatalogSearchKind, active = true) {
     const term = query.trim()
     return useInfiniteQuery({
       queryKey: [
@@ -95,11 +95,11 @@ export class CatalogHooks {
       queryFn: ({ pageParam, signal }) => CatalogService.searchPage(term, kind, pageParam, signal),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
-      enabled: !!term,
+      enabled: active && !!term,
     })
   }
 
-  static useMusicVideoPages(query: string) {
+  static useMusicVideoPages(query: string, active = true) {
     const term = query.trim()
     return useInfiniteQuery({
       queryKey: [
@@ -112,7 +112,7 @@ export class CatalogHooks {
         CatalogService.searchPage(term, 'video', pageParam, signal),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
-      enabled: !!term,
+      enabled: active && !!term,
     })
   }
 
@@ -120,6 +120,7 @@ export class CatalogHooks {
     candidates: readonly CatalogItem[],
     audioItems: readonly CatalogItem[],
     enabled: boolean,
+    active = true,
   ) {
     const queries = useMemo(() => {
       if (!enabled) return []
@@ -138,12 +139,14 @@ export class CatalogHooks {
           ],
           queryFn: ({ signal }) => CatalogService.verifyVideoOnly(video, signal),
           retry: false,
+          enabled: active,
         }),
       )
     }, [
       candidates,
       audioItems,
       enabled,
+      active,
     ])
     const combine = useCallback(
       (checks: UseQueryResult<CatalogItem | null>[]) => ({
@@ -177,11 +180,16 @@ export class CatalogHooks {
     }
   }
 
-  static useSearchWithVideos(query: string, kind: CatalogSearchKind, videoSearchEnabled: boolean) {
+  static useSearchWithVideos(
+    query: string,
+    kind: CatalogSearchKind,
+    videoSearchEnabled: boolean,
+    active = true,
+  ) {
     const includeVideos =
       !!query.trim() && videoSearchEnabled && (kind === 'all' || kind === 'song')
-    const results = CatalogHooks.useSearchPages(query, kind)
-    const videoResults = CatalogHooks.useMusicVideoPages(includeVideos ? query : '')
+    const results = CatalogHooks.useSearchPages(query, kind, active)
+    const videoResults = CatalogHooks.useMusicVideoPages(includeVideos ? query : '', active)
     const mainItems = useMemo(
       () => mergeCatalogItems(results.data?.pages.flatMap((page) => page.items) ?? []),
       [
@@ -212,6 +220,7 @@ export class CatalogHooks {
       videoCandidates,
       audioItems,
       includeVideos && !results.isPending,
+      active,
     )
     const videosPending = includeVideos && (videoResults.isPending || verifiedVideos.isPending)
     const searchFailed =
@@ -223,12 +232,14 @@ export class CatalogHooks {
       results.isFetchingNextPage || (includeVideos && videoResults.isFetchingNextPage)
 
     function retrySearch() {
+      if (!active) return
       if (results.isError) void results.refetch()
       if (includeVideos && videoResults.isError) void videoResults.refetch()
       verifiedVideos.retry()
     }
 
     function loadMore() {
+      if (!active) return
       if (canLoadMore && !results.isFetching)
         void results.fetchNextPage({
           cancelRefetch: false,

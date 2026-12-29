@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test'
-import { QueryObserver, timeoutManager } from '@tanstack/react-query'
+import { InfiniteQueryObserver, QueryObserver, timeoutManager } from '@tanstack/react-query'
 import { verificationQueue } from '../src/api/Catalog/verificationQueue'
 import { cacheCounts } from '../src/lib/queryRetention'
 import { SessionCache } from '../src/lib/sessionCache'
@@ -129,6 +129,62 @@ test('three long sessions return to the observed search and current lyrics', () 
   advance(60)
   expect(cache.getAll()).toHaveLength(0)
   expect(timers.size).toBe(0)
+})
+
+test('a blurred search keeps loaded pages and their cursor without starting another request', async () => {
+  const queryKey = key('search-pages-v4', 'current')
+  const queryFn = mock(async ({ pageParam }) => pageParam ?? 'first')
+  const options = {
+    queryKey,
+    queryFn,
+    initialPageParam: undefined,
+    getNextPageParam: (last) => (last === 'second' ? 'third' : 'second'),
+  }
+  client.setQueryData(queryKey, {
+    pages: [
+      'first',
+      'second',
+    ],
+    pageParams: [
+      undefined,
+      'second',
+    ],
+  })
+  const observer = new InfiniteQueryObserver(client, options)
+  const unsubscribe = observer.subscribe(() => {})
+  try {
+    observer.setOptions({
+      ...options,
+      enabled: false,
+    })
+    expect(
+      cache
+        .find({
+          queryKey,
+        })
+        .getObserversCount(),
+    ).toBe(1)
+    await client.refetchQueries({
+      queryKey,
+    })
+    expect(queryFn).not.toHaveBeenCalled()
+    observer.setOptions(options)
+    expect(observer.getCurrentResult().data.pages).toEqual([
+      'first',
+      'second',
+    ])
+    await observer.fetchNextPage({
+      cancelRefetch: false,
+    })
+    expect(observer.getCurrentResult().data.pages).toEqual([
+      'first',
+      'second',
+      'third',
+    ])
+  } finally {
+    unsubscribe()
+    client.clear()
+  }
 })
 
 test('recent search stays fresh, subscriber changes abort only obsolete requests', async () => {
