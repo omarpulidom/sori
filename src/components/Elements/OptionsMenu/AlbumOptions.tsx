@@ -3,6 +3,7 @@ import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { useAlbumLibrary } from '@/store/albumLibrary'
+import { useTrackDownloads } from '@/store/trackDownloads'
 import {
   CollectionDownloadAction,
   CollectionQueueActions,
@@ -94,6 +95,7 @@ export function AlbumOptions({
               label={t('Eliminar de la biblioteca')}
               onPress={() => {
                 removeAlbum(albumId)
+                useTrackDownloads.getState().remove('album', albumId)
                 onClose()
                 onRemoved?.()
               }}

@@ -4,6 +4,7 @@ import type { PlayerTrack } from '@/lib/musicData'
 import type { MusicPlaylist as RecentPlaylist } from '@/lib/musicDb/models'
 import type { SortCriterion, SortPreference } from '@/lib/musicSorting'
 import { usePlaylistStore } from '@/store/playlists'
+import { useTrackDownloads } from '@/store/trackDownloads'
 import {
   CollectionDownloadAction,
   CollectionQueueActions,
@@ -90,6 +91,7 @@ export function PlaylistOptions({
                   onPress: () => {
                     try {
                       removeFromLibrary(playlist.id)
+                      useTrackDownloads.getState().remove('playlist', playlist.id)
                     } catch {
                       Alert.alert(t('No se pudo guardar la playlist.'))
                       return

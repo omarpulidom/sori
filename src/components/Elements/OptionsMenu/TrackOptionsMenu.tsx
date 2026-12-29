@@ -91,7 +91,7 @@ function TrackOptions({
     downloaded,
   } = useTrackLibraryStatus(track, downloadedIds)
   const canAddToLibrary = showAddToLibrary && !inLibrary
-  const canRemoveFromLibrary = inLibrary && !favorite && !inSavedPlaylist && !downloaded
+  const canRemoveFromLibrary = inLibrary && !favorite && !inSavedPlaylist
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   const setMembership = useTrackLibrary((state) => state.setMembership)
   const playlistId = source?.kind === 'playlist' ? source.id : undefined
@@ -276,6 +276,7 @@ function TrackOptions({
           onPress={() => {
             onClose()
             setMembership(track.id, false, track.catalogItem)
+            useTrackDownloads.getState().remove('track', track.id)
           }}
         />
       )}
