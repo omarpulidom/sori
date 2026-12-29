@@ -25,7 +25,6 @@ import { Colors } from '@/components/colors'
 import {
   ArtworkBackdrop,
   FocusedCover,
-  focusedCoverSize,
   useTrackArtwork,
 } from '@/components/Elements/Artwork/Artwork'
 import {
@@ -160,8 +159,12 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
     ],
   )
   const availableWidth = width - insets.left - insets.right
-  const coverTop = insets.top + 60
-  const size = focusedCoverSize(availableWidth - 56, height * 0.45)
+  const backButtonBottom = insets.top + 8 + 44
+  const coverTop = backButtonBottom + 27
+  const size = Math.max(
+    0,
+    Math.min(availableWidth - 2 * 21, height - coverTop - insets.bottom, 390),
+  )
   const motion = useCollectionHeroMotion({
     active: focused,
     coverHeight: song ? coverTop + size + 22 : undefined,
