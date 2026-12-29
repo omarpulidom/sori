@@ -3,6 +3,7 @@ import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import { performanceRecorder } from '@/lib/diagnostics/performance'
 import { measureLibraryWork } from '@/lib/diagnostics/startup'
+import { downloadDatesBySet } from '@/lib/downloadIndex'
 import { preferKnownAlbumAudio } from '@/lib/knownAlbumAudio'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import {
@@ -157,13 +158,6 @@ function buildRecordingIndex(
   downloadedIds: ReadonlySet<string>,
 ) {
   const entries = new Map<string, RecordingEntry>()
-  const summaries = new WeakMap<
-    string[],
-    {
-      count: number
-      artworks: PlayerTrack['artwork'][]
-    }
-  >()
   const favorites = new Set(library.favoriteIds)
   const playlistIds = new Set(
     playlists
@@ -210,10 +204,124 @@ function buildRecordingIndex(
   const songs = getMusicRepository().readCatalogByIds('song', pending)
   for (const id of pending) entry(id, songs.get(id))
 
-  const groups: RecordingGroup[] = []
-  const byId = new Map<string, RecordingGroup>()
-  const byTitle = new Map<string, Set<RecordingGroup>>()
-  const byAlias = new Map<string, RecordingGroup>()
+  return groupRecordings(entries)
+}
+
+type Grouping = {
+  groups: RecordingGroup[]
+  entries: Map<string, RecordingEntry>
+  byId: Map<string, RecordingGroup>
+  byTitle: Map<string, Set<RecordingGroup>>
+  byAlias: Map<string, RecordingGroup>
+}
+
+// Include all peers of both the old and new keys. A changed credit can split
+// a group and a provider link can join two previously unrelated titles.
+function updateRecordings(
+  previous: Grouping,
+  downloaded: ReadonlySet<string>,
+  before: ReadonlySet<string>,
+  catalog: ReadonlySet<string>,
+) {
+  const changed = new Set<string>()
+  for (const id of before) if (!downloaded.has(id)) changed.add(id)
+  for (const id of downloaded) if (!before.has(id)) changed.add(id)
+  for (const id of catalog) if (previous.entries.has(id) || downloaded.has(id)) changed.add(id)
+  const items = getMusicRepository().readCatalogByIds(
+    'song',
+    [
+      ...changed,
+    ].filter((id) => catalog.has(id) || !previous.entries.has(id)),
+  )
+  const entries = new Map(previous.entries)
+  const affected = new Set<RecordingGroup>()
+  function include(group?: RecordingGroup) {
+    if (group) affected.add(group)
+  }
+  function expand(id: string, item?: CatalogItem) {
+    include(previous.byId.get(id))
+    include(previous.byAlias.get(id))
+    if (!item) return
+    for (const group of previous.byTitle.get(recordingTitle(item)) ?? []) include(group)
+    for (const alias of item.equivalentSongIds ?? []) {
+      include(previous.byId.get(musicTrackId(alias)))
+      include(previous.byAlias.get(musicTrackId(alias)))
+    }
+  }
+  for (const id of changed) {
+    const old = entries.get(id)
+    expand(id, old?.item)
+    if (
+      !downloaded.has(id) &&
+      old?.membership === undefined &&
+      !old?.favorite &&
+      !old?.inPlaylist &&
+      old?.albumDate === undefined
+    ) {
+      entries.delete(id)
+      continue
+    }
+    const item = catalog.has(id) || !old ? items.get(id) : old.item
+    expand(id, item)
+    entries.set(id, {
+      id,
+      favorite: false,
+      inPlaylist: false,
+      ...old,
+      item,
+      downloaded: downloaded.has(id),
+    })
+  }
+  // Set iteration includes groups discovered transitively while expanding.
+  for (const group of affected) for (const entry of group) expand(entry.id, entry.item)
+  // Download-only entries follow request order, even for out-of-order completions.
+  for (const id of downloaded) {
+    const entry = entries.get(id)
+    if (
+      entry &&
+      !entry.inPlaylist &&
+      !entry.favorite &&
+      entry.membership === undefined &&
+      entry.albumDate === undefined
+    ) {
+      entries.delete(id)
+      entries.set(id, entry)
+    }
+  }
+  return groupRecordings(entries, {
+    previous,
+    affected,
+  })
+}
+
+function groupRecordings(
+  entries: Map<string, RecordingEntry>,
+  patch?: {
+    previous: Grouping
+    affected: Set<RecordingGroup>
+  },
+) {
+  const summaries = new WeakMap<
+    string[],
+    {
+      count: number
+      artworks: PlayerTrack['artwork'][]
+    }
+  >()
+  const groups: RecordingGroup[] = patch
+    ? patch.previous.groups.filter((g) => !patch.affected.has(g))
+    : []
+  const retained = groups.length
+  const byId = new Map<string, RecordingGroup>(patch?.previous.byId)
+  const byTitle = new Map<string, Set<RecordingGroup>>(patch?.previous.byTitle)
+  const byAlias = new Map<string, RecordingGroup>(patch?.previous.byAlias)
+  if (patch)
+    for (const group of patch.affected)
+      for (const entry of group) {
+        byId.delete(entry.id)
+        if (entry.item) byTitle.delete(recordingTitle(entry.item))
+        for (const alias of entry.item?.equivalentSongIds ?? []) byAlias.delete(musicTrackId(alias))
+      }
   function confirmedGroups(id: string, item?: CatalogItem) {
     const matches = new Set<RecordingGroup>()
     for (const key of [
@@ -269,10 +377,11 @@ function buildRecordingIndex(
       position,
     ]),
   )
-  orderedEntries.sort(
+  const pending = patch ? orderedEntries.filter((entry) => !byId.has(entry.id)) : orderedEntries
+  pending.sort(
     (first, second) => Number(!!second.item?.durationMs) - Number(!!first.item?.durationMs),
   )
-  for (const value of orderedEntries) {
+  for (const value of pending) {
     const confirmed = confirmedGroups(value.id, value.item)
     let group = confirmed[0] ?? metadataMatch(value.item)
     if (!group) {
@@ -292,7 +401,7 @@ function buildRecordingIndex(
     register(value, group)
   }
 
-  for (const group of groups)
+  for (const group of groups.slice(retained))
     group.sort(
       (first, second) => (entryOrder.get(first.id) ?? 0) - (entryOrder.get(second.id) ?? 0),
     )
@@ -314,6 +423,9 @@ function buildRecordingIndex(
     groups,
     entries,
     summaries,
+    byTitle,
+    byAlias,
+    byId,
     find,
   }
 }
@@ -338,21 +450,24 @@ export function getLibraryRecordingIndex(
 ) {
   const repository = getMusicRepository()
   const version = repository.getCatalogVersion()
-  const cached = recordingIndexes.find(
+  const compatible = recordingIndexes.filter(
     (entry) =>
       entry.repository === repository &&
-      entry.version === version &&
       entry.albumDates === albumDates &&
       entry.membership === library.membershipById &&
       entry.dates === library.addedAtById &&
       entry.favorites === library.favoriteIds &&
-      entry.playlists === playlists &&
-      entry.downloadedIds === downloadedIds,
+      entry.playlists === playlists,
+  )
+  const cached = compatible.find(
+    (entry) => entry.version === version && entry.downloadedIds === downloadedIds,
   )
   if (cached) {
     performanceRecorder.hit('library_index')
     return cached.index
   }
+  const prior = compatible[0]
+  const changed = prior && repository.catalogChangesSince(prior.version)
   const last = recordingIndexes[0]
   const reason =
     !last || last.repository !== repository
@@ -367,12 +482,61 @@ export function getLibraryRecordingIndex(
   const index = measureLibraryWork(
     'library_index',
     (fields) => {
-      const built = buildRecordingIndex(albumDates, library, playlists, downloadedIds)
+      const built =
+        prior && changed
+          ? updateRecordings(prior.index, downloadedIds, prior.downloadedIds, changed)
+          : buildRecordingIndex(albumDates, library, playlists, downloadedIds)
+      fields.incremental = !!changed
+      const completions = prior && repository.completedAlbumsSince(prior.version)
+      if (prior && completions) {
+        const cached = trackCaches.get(prior.index)
+        if (cached) {
+          if (!completions.size) trackCaches.set(built, cached)
+          else {
+            const next = new WeakMap<RecordingGroup, PlayerTrack>()
+            for (const group of built.groups) {
+              const track = cached.get(group)
+              if (
+                track &&
+                !group.some((entry) => entry.savedReleaseIds?.some((id) => completions.has(id)))
+              )
+                next.set(group, track)
+            }
+            trackCaches.set(built, next)
+          }
+        }
+        if (!completions.size) {
+          const known = releaseSongsByIndex.get(prior.index)
+          if (known) releaseSongsByIndex.set(built, known)
+          const groups = albumGroupsByIndex.get(prior.index)
+          // A track already contributing its release through a playlist, favorite
+          // or explicit save only changes the latest date when downloaded.
+          if (
+            groups &&
+            built.entries.size === prior.index.entries.size &&
+            built.groups.every((group) =>
+              group.every(
+                (entry) =>
+                  prior.index.entries.get(entry.id) === entry ||
+                  (prior.index.entries.has(entry.id) &&
+                    (entry.membership || entry.favorite || entry.inPlaylist)),
+              ),
+            )
+          )
+            albumGroupsByIndex.set(built, groups)
+        }
+        const releases = releaseCaches.get(prior.index)
+        if (releases) {
+          const next = completions.size ? new Map(releases) : releases
+          for (const id of completions) next.delete(id)
+          releaseCaches.set(built, next)
+        }
+      }
       fields.count = built.entries.size
       fields.cacheHit = false
       return built
     },
-    reason,
+    changed ? 'delta' : reason,
   )
   recordingIndexes = [
     {
@@ -393,6 +557,7 @@ export function getLibraryRecordingIndex(
   return index
 }
 
+const trackCaches = new WeakMap<LibraryRecordingIndex, WeakMap<RecordingGroup, PlayerTrack>>()
 export function getLibraryTracks(
   albumDates: Record<string, number>,
   library: TrackLibraryData,
@@ -400,81 +565,106 @@ export function getLibraryTracks(
   playlists: readonly MusicPlaylist[] = emptyPlaylists,
   downloadedIds: ReadonlySet<string> = emptyDownloadedIds,
 ) {
-  const dates = getMusicRepository().readLibraryDates()
-  const albums = getMusicRepository().readCatalogByIds('album', Object.keys(albumDates))
-  const readRelease = (id: string) => albums.get(id)
-  return getLibraryRecordingIndex(albumDates, library, playlists, downloadedIds).groups.flatMap(
-    (group) => {
-      const status = recordingStatus(group)
-      if (!status.inLibrary || (favoriteOnly && !status.favorite)) return []
-      const representative =
-        group.find((entry) => entry.item && entry.downloaded) ??
-        group.find(
-          (entry) => entry.item && entry.albumDate !== undefined && entry.membership !== false,
-        ) ??
-        group.find((entry) => entry.item && entry.membership === true) ??
-        group.find((entry) => entry.item)
-      if (!representative?.item) return []
-      const groupedAudio = preferAlbumTrackAudio(
-        representative.item,
-        group.flatMap((entry) =>
-          entry.item
-            ? [
-                entry.item,
-              ]
-            : [],
-        ),
-      )
-      const displayed =
-        groupedAudio === representative.item ? preferKnownAlbumAudio(groupedAudio) : groupedAudio
-      const albumEntry =
-        group.find((entry) => entry.savedAlbumId && entry.savedAlbumId === displayed.album?.id) ??
-        group.find((entry) => entry.savedAlbumId)
-      const savedAlbumId = albumEntry?.savedAlbumId
-      const album = savedAlbumId ? readRelease(savedAlbumId) : undefined
-      const albumCover =
-        album?.releaseType === 'album' && album.artworkUri
-          ? album
-          : group
-              .flatMap((entry) => entry.savedReleaseIds ?? [])
-              .map(readRelease)
-              .find((release) => release?.releaseType === 'album' && release.artworkUri)
-      const track = catalogAlbumTrack(displayed, album)
-      let first: ReturnType<typeof dates.get>
-      for (const entry of group) {
-        const date = dates.get(entry.id)
-        if (
-          date &&
-          (!first ||
-            date.added_at < first.added_at ||
-            (date.added_at === first.added_at && date.batch_position < first.batch_position))
-        )
-          first = date
-      }
-      const addedAt =
-        first?.added_at ??
-        oldest(
-          group.flatMap((entry) => [
-            entry.addedAt,
-            status.excluded ? undefined : entry.albumDate,
-          ]),
-        )
-      return [
-        {
-          ...track,
-          artwork: albumCover?.artworkUri
-            ? {
-                uri: albumCover.artworkUri,
-              }
-            : track.artwork,
-          id: representative.id,
-          catalogItem: representative.item,
-          addedAt,
-          batchPosition: first?.batch_position,
-        },
-      ]
-    },
+  const index = getLibraryRecordingIndex(albumDates, library, playlists, downloadedIds)
+  const cache = trackCaches.get(index) ?? new WeakMap<RecordingGroup, PlayerTrack>()
+  trackCaches.set(index, cache)
+  const missing = index.groups.filter(
+    (group) =>
+      !cache.has(group) &&
+      recordingStatus(group).inLibrary &&
+      (!favoriteOnly || group.some((e) => e.favorite)),
   )
+  const dates = missing.length
+    ? getMusicRepository().readLibraryDates(missing.flatMap((group) => group.map((e) => e.id)))
+    : new Map<
+        string,
+        {
+          added_at: number
+          batch_position: number
+        }
+      >()
+  const albums = getMusicRepository().readCatalogByIds(
+    'album',
+    new Set(missing.flatMap((group) => group.flatMap((e) => e.savedReleaseIds ?? []))),
+  )
+  const readRelease = (id: string) => albums.get(id)
+  return index.groups.flatMap((group) => {
+    const status = recordingStatus(group)
+    if (!status.inLibrary || (favoriteOnly && !status.favorite)) return []
+    const cached = cache.get(group)
+    if (cached)
+      return [
+        cached,
+      ]
+    const representative =
+      group.find((entry) => entry.item && entry.downloaded) ??
+      group.find(
+        (entry) => entry.item && entry.albumDate !== undefined && entry.membership !== false,
+      ) ??
+      group.find((entry) => entry.item && entry.membership === true) ??
+      group.find((entry) => entry.item)
+    if (!representative?.item) return []
+    const groupedAudio = preferAlbumTrackAudio(
+      representative.item,
+      group.flatMap((entry) =>
+        entry.item
+          ? [
+              entry.item,
+            ]
+          : [],
+      ),
+    )
+    const displayed =
+      groupedAudio === representative.item ? preferKnownAlbumAudio(groupedAudio) : groupedAudio
+    const albumEntry =
+      group.find((entry) => entry.savedAlbumId && entry.savedAlbumId === displayed.album?.id) ??
+      group.find((entry) => entry.savedAlbumId)
+    const savedAlbumId = albumEntry?.savedAlbumId
+    const album = savedAlbumId ? readRelease(savedAlbumId) : undefined
+    const albumCover =
+      album?.releaseType === 'album' && album.artworkUri
+        ? album
+        : group
+            .flatMap((entry) => entry.savedReleaseIds ?? [])
+            .map(readRelease)
+            .find((release) => release?.releaseType === 'album' && release.artworkUri)
+    const track = catalogAlbumTrack(displayed, album)
+    let first: ReturnType<typeof dates.get>
+    for (const entry of group) {
+      const date = dates.get(entry.id)
+      if (
+        date &&
+        (!first ||
+          date.added_at < first.added_at ||
+          (date.added_at === first.added_at && date.batch_position < first.batch_position))
+      )
+        first = date
+    }
+    const addedAt =
+      first?.added_at ??
+      oldest(
+        group.flatMap((entry) => [
+          entry.addedAt,
+          status.excluded ? undefined : entry.albumDate,
+        ]),
+      )
+    const result = {
+      ...track,
+      artwork: albumCover?.artworkUri
+        ? {
+            uri: albumCover.artworkUri,
+          }
+        : track.artwork,
+      id: representative.id,
+      catalogItem: representative.item,
+      addedAt,
+      batchPosition: first?.batch_position,
+    }
+    cache.set(group, result)
+    return [
+      result,
+    ]
+  })
 }
 
 export function getPlaylistTracks(playlist?: Pick<MusicPlaylist, 'trackIds'>): PlayerTrack[] {
@@ -555,10 +745,29 @@ function albumArtistKey(item: CatalogItem) {
     .join('|')
 }
 
-function librarySongReleases(song?: CatalogItem) {
+const releaseSongsByIndex = new WeakMap<LibraryRecordingIndex, Map<string, CatalogItem[]>>()
+const releaseCaches = new WeakMap<LibraryRecordingIndex, Map<string, CatalogItem | undefined>>()
+function releasesFor(index: LibraryRecordingIndex, ids: Iterable<string>) {
+  let cache = releaseCaches.get(index)
+  if (!cache) {
+    cache = new Map()
+    releaseCaches.set(index, cache)
+  }
+  const missing = new Set<string>()
+  for (const id of ids) if (!cache.has(id)) missing.add(id)
+  if (!missing.size) return cache
+  const items = getMusicRepository().readCatalogByIds('album', missing)
+  for (const id of missing) cache.set(id, items.get(id))
+  return cache
+}
+function librarySongReleases(index: LibraryRecordingIndex, song?: CatalogItem) {
   const original = albumFromSong(song)
   const verified = (song?.albumAppearances ?? [])
-    .map((album) => readAlbumItem(album.id))
+    .map((album) =>
+      releasesFor(index, [
+        album.id,
+      ]).get(album.id),
+    )
     .filter((album): album is CatalogItem => album !== undefined)
   const albums = verified.filter(
     (album) => album.releaseType === 'album' || album.releaseType === 'ep',
@@ -584,39 +793,28 @@ function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRe
     if (!recordingStatus(group).inLibrary) continue
     for (const entry of group) {
       if (!entry.membership && !entry.favorite && !entry.inPlaylist && !entry.downloaded) continue
-      for (const album of librarySongReleases(entry.item)) add(album.id, album)
+      for (const album of librarySongReleases(index, entry.item)) add(album.id, album)
     }
   }
 
-  const stored = getMusicRepository().readCatalogByIds('album', releases.keys())
+  const stored = releasesFor(index, releases.keys())
   const candidates = new Map<string, CatalogItem>()
   for (const [id, fallback] of releases) {
     const item = stored.get(id) ?? fallback
     if (item) candidates.set(id, item)
   }
-  let knownSongs: Map<string, CatalogItem[]> | undefined
-  const orderedAlbumIds = new Set<string>()
+  const knownSongs = releaseSongsByIndex.get(index) ?? new Map<string, CatalogItem[]>()
+  releaseSongsByIndex.set(index, knownSongs)
   function albumSongs(id: string) {
-    if (!knownSongs) {
-      knownSongs = new Map()
-      for (const song of getMusicRepository().readCatalogItems('song')) {
-        if (!song.album) continue
-        const tracks = knownSongs.get(song.album.id) ?? []
-        tracks.push(song)
-        knownSongs.set(song.album.id, tracks)
-      }
-    }
-    // Only consult ordered tracks for albums being compared.
-    if (!orderedAlbumIds.has(id)) {
-      orderedAlbumIds.add(id)
-      const tracks = knownSongs.get(id) ?? []
-      const ids = new Set(tracks.map((track) => track.id))
-      for (const track of getMusicRepository().readAlbumCatalogTracks(id)) {
-        if (!ids.has(track.id)) tracks.push(track)
-      }
-      knownSongs.set(id, tracks)
-    }
-    return knownSongs.get(id) ?? []
+    const cached = knownSongs.get(id)
+    if (cached) return cached
+    const repository = getMusicRepository()
+    const tracks = repository.readReleaseSongs(id)
+    const ids = new Set(tracks.map((track) => track.id))
+    for (const track of repository.readAlbumCatalogTracks(id))
+      if (!ids.has(track.id)) tracks.push(track)
+    knownSongs.set(id, tracks)
+    return tracks
   }
 
   function equivalent(first: CatalogItem, second: CatalogItem) {
@@ -715,20 +913,24 @@ export function libraryAlbumsFromIndex(
           playlistDates.set(id, Math.max(playlistDates.get(id) ?? 0, playlist.addedAt))
         }
       }
-      const downloadDates = new Map(
-        downloadedIds.size
-          ? getMusicRepository()
-              .readDownloads()
-              .filter((record) => record.status === 'ready')
-              .map(
-                (record) =>
-                  [
-                    record.trackId,
-                    record.requestedAt,
-                  ] as const,
-              )
-          : [],
-      )
+      const downloadDates =
+        downloadDatesBySet.get(downloadedIds) ??
+        new Map(
+          downloadedIds.size
+            ? getMusicRepository()
+                .readDownloads([
+                  ...downloadedIds,
+                ])
+                .filter((record) => record.status === 'ready')
+                .map(
+                  (record) =>
+                    [
+                      record.trackId,
+                      record.requestedAt,
+                    ] as const,
+                )
+            : [],
+        )
       function addDate(id: string, date?: number) {
         if (date !== undefined) datesByAlbum.set(id, Math.max(datesByAlbum.get(id) ?? date, date))
       }
@@ -746,7 +948,7 @@ export function libraryAlbumsFromIndex(
             entry.downloaded ? downloadDates.get(entry.id) : undefined,
           ].filter((date): date is number => date !== undefined)
           const date = dates.length ? Math.max(...dates) : undefined
-          for (const album of librarySongReleases(entry.item)) addDate(album.id, date)
+          for (const album of librarySongReleases(index, entry.item)) addDate(album.id, date)
         }
       }
       const albums: LibraryAlbum[] = libraryAlbumGroups(albumDates, index).map(

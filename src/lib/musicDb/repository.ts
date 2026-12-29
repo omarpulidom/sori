@@ -94,12 +94,50 @@ type EntryRow = {
   track_id: string
 }
 
+// Consumers may skip notifications while a tab is hidden. An expired cursor
+// explicitly requests a fresh snapshot instead of applying an incomplete delta.
+class ChangeLog {
+  revision = 0
+  private batches: (readonly string[] | undefined)[] = []
+  append(ids?: readonly string[]) {
+    this.revision++
+    this.batches.push(ids)
+    if (this.batches.length > 128) this.batches.shift()
+  }
+  since(cursor: number) {
+    const start = this.batches.length - (this.revision - cursor)
+    if (start < 0 || cursor > this.revision) return
+    const changes = new Set<string>()
+    for (let i = start; i < this.batches.length; i++) {
+      const batch = this.batches[i]
+      if (!batch) return
+      for (const id of batch) changes.add(id)
+    }
+    return changes
+  }
+}
+
 export class MusicRepository {
   private readonly catalog: CatalogRepository
-  private catalogVersion = 0
+  readonly initialDataVersion: number | undefined
+  invalidateCatalog = () => this.catalogChanged()
+  private readonly completionAlbums = new ChangeLog()
+  completedAlbumsSince = (cursor: number) => this.completionAlbums.since(cursor)
+  private readonly catalogLog = new ChangeLog()
+  private readonly downloadLog = new ChangeLog()
+  getDownloadRevision = () => this.downloadLog.revision
+  downloadChangesSince = (cursor: number) => this.downloadLog.since(cursor)
+  private albumRevision = 0
+  songChangesSince = (cursor: number) => this.catalogLog.since(cursor)
+  catalogChangesSince = (cursor: number) =>
+    cursor < this.albumRevision ? undefined : this.songChangesSince(cursor)
+  dataVersion = () =>
+    this.db.getFirstSync<{
+      data_version: number
+    }>('PRAGMA data_version')?.data_version
   private readonly catalogListeners = new Set<() => void>()
 
-  getCatalogVersion = () => this.catalogVersion
+  getCatalogVersion = () => this.catalogLog.revision
 
   subscribeCatalog = (listener: () => void) => {
     this.catalogListeners.add(listener)
@@ -108,24 +146,38 @@ export class MusicRepository {
     }
   }
 
-  private catalogChanged() {
-    this.catalogVersion++
+  private catalogChanged(ids?: readonly string[], completedAlbum?: string) {
+    this.completionAlbums.append(
+      completedAlbum
+        ? [
+            completedAlbum,
+          ]
+        : undefined,
+    )
+    this.catalogLog.append(ids)
     for (const listener of this.catalogListeners) listener()
   }
 
   constructor(private readonly db: MusicDatabase) {
     initializeMusicSchema(db)
+    this.initialDataVersion = this.dataVersion()
     this.catalog = new CatalogRepository(db)
     db.withTransactionSync(() => this.catalog.repairAlbumMetadata())
   }
 
-  readLibraryDates() {
+  readLibraryDates(ids?: readonly string[]) {
     const rows = this.db.getAllSync<{
       track_id: string
       added_at: number
       batch_position: number
     }>(
-      'SELECT track_id, added_at, batch_position FROM library_track_dates WHERE added_at IS NOT NULL',
+      'SELECT track_id, added_at, batch_position FROM library_track_dates WHERE added_at IS NOT NULL' +
+        (ids ? ' AND track_id IN (SELECT value FROM json_each(?))' : ''),
+      ...(ids
+        ? [
+            JSON.stringify(ids),
+          ]
+        : []),
     )
     return new Map(
       rows.map(
@@ -184,7 +236,14 @@ export class MusicRepository {
     this.db.withTransactionSync(() => {
       changed = this.catalog.put(item)
     })
-    if (changed) this.catalogChanged()
+    if (changed)
+      this.catalogChanged(
+        item.kind === 'song'
+          ? [
+              musicTrackId(item.id),
+            ]
+          : [],
+      )
   }
 
   readCatalogByIds(kind: CatalogKind, ids: Iterable<string>) {
@@ -193,6 +252,10 @@ export class MusicRepository {
 
   readTracksByAlbum(ids: Iterable<string>) {
     return this.catalog.readTracksByAlbum(ids)
+  }
+
+  readReleaseSongs(id: string) {
+    return this.catalog.readReleaseSongs(id)
   }
 
   readCatalogItems(kind: CatalogKind) {
@@ -241,13 +304,14 @@ export class MusicRepository {
   }
 
   rememberAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
+    const modified: string[] = []
     let changed = false
     this.db.withTransactionSync(() => {
       const saved = this.db.getFirstSync<{
         added_at: number
       }>('SELECT added_at FROM saved_albums WHERE album_id = ? AND added_at IS NOT NULL', item.id)
       const before = saved ? this.albumTrackIds(item.id) : []
-      changed = this.catalog.putAlbum(item, tracks)
+      changed = this.catalog.putAlbum(item, tracks, modified)
       if (saved && changed)
         syncLibraryDates(
           this.db,
@@ -258,7 +322,11 @@ export class MusicRepository {
           saved.added_at,
         )
     })
-    if (changed) this.catalogChanged()
+    if (changed) {
+      // Album ordering can change Library without invalidating every offline song.
+      this.albumRevision = this.getCatalogVersion() + 1
+      this.catalogChanged(modified)
+    }
     return changed
   }
 
@@ -268,14 +336,24 @@ export class MusicRepository {
     this.db.withTransactionSync(() => {
       for (const item of items) if (this.catalog.put(item)) changed = true
     })
-    if (changed) this.catalogChanged()
+    if (changed)
+      this.catalogChanged(
+        items.filter((item) => item.kind === 'song').map((item) => musicTrackId(item.id)),
+      )
   }
 
-  readDownloads(): DownloadRecord[] {
+  readDownloads(ids?: readonly string[]): DownloadRecord[] {
+    if (ids && !ids.length) return []
+    const where = ids ? ' WHERE track_id IN (SELECT value FROM json_each(?))' : ''
+    const args = ids
+      ? [
+          JSON.stringify(ids),
+        ]
+      : []
     const scopes = this.db.getAllSync<{
       track_id: string
       scope: string
-    }>('SELECT track_id, scope FROM download_requests ORDER BY scope')
+    }>(`SELECT track_id, scope FROM download_requests${where} ORDER BY scope`, ...args)
     const scopesByTrack = new Map<string, string[]>()
     for (const row of scopes) {
       const entries = scopesByTrack.get(row.track_id) ?? []
@@ -294,7 +372,7 @@ export class MusicRepository {
         checksum: string | null
         recent_album_json: string | null
         error: string | null
-      }>('SELECT * FROM audio_downloads ORDER BY requested_at, rowid')
+      }>(`SELECT * FROM audio_downloads${where} ORDER BY requested_at, rowid`, ...args)
       .map((row) => ({
         trackId: row.track_id,
         status: row.status,
@@ -405,7 +483,7 @@ export class MusicRepository {
     this.db.withTransactionSync(() => {
       changed = write()
     })
-    if (changed) this.catalogChanged()
+    if (changed) this.catalogChanged(items.map((item) => musicTrackId(item.id)))
   }
 
   requestDownloads(items: readonly CatalogItem[], scope?: string, preparedBatch?: number) {
@@ -413,12 +491,14 @@ export class MusicRepository {
     if (!songs.length) return
     const write = preparedBatch === undefined ? this.catalog.prepareDownloadSongs(songs) : undefined
     let changed = false
+    let committed = false
     const now = Date.now()
     this.db.withTransactionSync(() => {
       if (preparedBatch !== undefined) {
         const deleted = this.db.runSync('DELETE FROM download_batches WHERE id=?', preparedBatch)
         if (!deleted.changes) return
       } else if (write) changed = write()
+      committed = true
       // SQLite's JSON table keeps the statement and bind count independent of
       // collection size. Both inserts and the durable job removal commit together.
       for (let i = 0; i < songs.length; i += 500) {
@@ -439,7 +519,8 @@ export class MusicRepository {
         )
       }
     })
-    if (changed) this.catalogChanged()
+    if (committed) this.downloadLog.append(songs.map((item) => musicTrackId(item.id)))
+    if (changed) this.catalogChanged(songs.map((item) => musicTrackId(item.id)))
   }
 
   updateDownloadStatus(trackId: string, status: Exclude<DownloadStatus, 'ready'>, error?: string) {
@@ -464,6 +545,9 @@ export class MusicRepository {
           Date.now(),
         )
     })
+    this.downloadLog.append([
+      trackId,
+    ])
   }
 
   completeDownload(trackId: string, asset: DownloadAsset) {
@@ -501,16 +585,33 @@ export class MusicRepository {
         Date.now(),
       )
     })
-    if (changed) this.catalogChanged()
+    this.downloadLog.append([
+      trackId,
+    ])
+    if (changed)
+      this.catalogChanged(
+        [
+          trackId,
+        ],
+        asset.recentAlbum?.id,
+      )
   }
 
   removeDownloads(scope?: string, trackId?: string): DownloadRecord[] {
     const removed: DownloadRecord[] = []
+    const affected: string[] = []
     this.db.withTransactionSync(() => {
-      if (trackId) this.db.runSync('DELETE FROM download_requests WHERE track_id = ?', trackId)
-      else if (scope) this.db.runSync('DELETE FROM download_requests WHERE scope = ?', scope)
-      else return
-      for (const record of this.readDownloads()) {
+      if (!trackId && !scope) return
+      const rows = this.db.getAllSync<{
+        track_id: string
+      }>(
+        trackId
+          ? 'DELETE FROM download_requests WHERE track_id = ? RETURNING track_id'
+          : 'DELETE FROM download_requests WHERE scope = ? RETURNING track_id',
+        trackId ?? scope ?? '',
+      )
+      for (const id of new Set(rows.map((row) => row.track_id))) affected.push(id)
+      for (const record of this.readDownloads(affected)) {
         if (record.scopes.length) continue
         removed.push(record)
         this.db.runSync('DELETE FROM audio_downloads WHERE track_id = ?', record.trackId)
@@ -521,6 +622,7 @@ export class MusicRepository {
         Date.now(),
       )
     })
+    if (affected.length) this.downloadLog.append(affected)
     return removed
   }
 
@@ -603,7 +705,7 @@ export class MusicRepository {
         id,
       )
     })
-    this.catalogChanged()
+    this.catalogChanged(songs.map((song) => musicTrackId(song.id)))
     return playlistId
   }
 

@@ -260,6 +260,15 @@ export class CatalogRepository {
       .map((row) => CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
   }
 
+  // Include songs learned outside an ordered album response.
+  readReleaseSongs(id: string): CatalogItem[] {
+    return this.db
+      .getAllSync<{
+        catalog_json: string
+      }>('SELECT catalog_json FROM tracks WHERE album_id=? AND catalog_json IS NOT NULL', id)
+      .map((row) => CatalogItemSchema.parse(JSON.parse(row.catalog_json)))
+  }
+
   readAlbumTracks(id: string): CatalogItem[] {
     return this.db
       .getAllSync<{
@@ -310,7 +319,7 @@ export class CatalogRepository {
     })
   }
 
-  putAlbum(item: CatalogItem, tracks: readonly CatalogItem[]) {
+  putAlbum(item: CatalogItem, tracks: readonly CatalogItem[], modified?: string[]) {
     if (item.kind !== 'album') throw new Error('Selecciona un álbum')
     let changed = this.put(item)
     const previous = this.readAlbumTracks(item.id)
@@ -354,8 +363,10 @@ export class CatalogRepository {
           ...track,
           album: item.releaseType === 'single' ? album : (single ?? album),
         })
-      )
+      ) {
+        modified?.push(musicTrackId(track.id))
         changed = true
+      }
     }
     if (
       previous.length === preferred.length &&

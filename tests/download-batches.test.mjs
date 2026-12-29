@@ -5,7 +5,7 @@ import { DownloadRecordings, downloadIdentity } from '../src/lib/downloadRecordi
 import { MusicRepository } from '../src/lib/musicDb/repository'
 import { sameRecording } from '../src/lib/recordingIdentity'
 
-let db, repo, adapter, reads, alerts
+let db, repo, adapter, reads, alerts, rows
 const events = []
 connectPerformance((component, event, fields) =>
   events.push({
@@ -98,11 +98,15 @@ beforeEach(() => {
     },
     getAllSync: (s, ...args) => {
       reads++
-      return db.query(s).all(...args)
+      const result = db.query(s).all(...args)
+      rows += result.length
+      return result
     },
     getFirstSync: (s, ...args) => {
       reads++
-      return db.query(s).get(...args)
+      const result = db.query(s).get(...args)
+      if (result) rows++
+      return result
     },
     withTransactionSync: (task) => db.transaction(task)(),
   }
@@ -113,7 +117,7 @@ beforeEach(() => {
     readyRecords: [],
     trackIds: new Set(),
   })
-  reads = alerts = 0
+  rows = reads = alerts = 0
   events.length = 0
 })
 afterEach(() => db.close())
@@ -399,4 +403,288 @@ test('removing one pending track retains the rest of a durable multi-song reques
   expect(state().records.map((r) => r.trackId)).toEqual(
     tracks.filter((_, i) => i !== 20).map((t) => t.id),
   )
+})
+
+const { getLibraryRecordingIndex, getLibraryTracks, getLibraryAlbums } = await import(
+  '../src/lib/musicData'
+)
+function asset(i) {
+  return {
+    fileName: `sori-${i}.m4a`,
+    providerId: String(i),
+    durationMs: 101999,
+    byteSize: 256,
+    checksum: 'hash',
+  }
+}
+for (const visible of [
+  true,
+  false,
+]) {
+  test(`P03 1000 downloads and 20 cycles with Home ${visible ? 'visible' : 'hidden'}`, () => {
+    const tracks = many(1000)
+    for (const [i, t] of tracks.entries()) {
+      t.catalogItem.artworkUri = 'https://example.com/album.jpg'
+      const id = String(Math.floor(i / 10))
+      t.catalogItem.album = {
+        id,
+        title: `Album ${id}`,
+      }
+    }
+    repo.requestDownloads(
+      tracks.map((t) => t.catalogItem),
+      'playlist:initial',
+    )
+    for (const [i, t] of tracks.entries()) repo.completeDownload(t.id, asset(i))
+    state().refresh()
+    const dates = {}
+    const playlists = [
+      {
+        trackIds: tracks.slice(0, 980).map((t) => t.id),
+        addedAt: 12,
+      },
+    ]
+    const library = {
+      favoriteIds: [
+        tracks[999].id,
+      ],
+      membershipById: {},
+      addedAtById: {},
+    }
+    function snapshot(key, ids) {
+      const index = getLibraryRecordingIndex(key, library, playlists, ids)
+      const songs = getLibraryTracks(key, library, false, playlists, ids)
+      const albums = getLibraryAlbums(key, library, playlists, ids)
+      return {
+        index,
+        songs,
+        albums,
+      }
+    }
+    let current = snapshot(dates, state().trackIds)
+    const stable = current.index.find(tracks[0].id)
+    for (const records of [
+      state().records,
+      state().readyRecords,
+    ]) {
+      reads = rows = 0
+      findDownload(records, tracks[0].id)
+      expect(reads).toBeLessThanOrEqual(2)
+      expect(rows).toBe(1000)
+      reads = rows = 0
+      findDownload(records, tracks[0].id)
+      expect(reads).toBe(0)
+    }
+    const first = state().records[0]
+    let maxRows = 0
+    function check(id) {
+      const active = state()
+      expect(active.records[0]).toBe(first)
+      const lookup = findDownload(
+        active.readyRecords,
+        id,
+        tracks[Number(id.split(':')[1])].catalogItem,
+      )
+      if (visible) {
+        current = snapshot(dates, active.trackIds)
+        expect(current.index.find(tracks[0].id)).toBe(stable)
+      }
+      maxRows = Math.max(maxRows, rows)
+      expect(rows).toBeLessThan(25)
+      const clean = repo.readDownloads()
+      const ready = clean.filter((r) => r.status === 'ready')
+      expect(active.records).toEqual(clean)
+      expect(active.readyRecords).toEqual(ready)
+      expect(lookup).toEqual(ready.find((r) => r.trackId === id))
+      expect([
+        ...active.trackIds,
+      ]).toEqual(ready.map((r) => r.trackId))
+      expect(active.progress[id]).toBeUndefined()
+      if (visible) compare()
+      rows = reads = 0
+    }
+    const compare = () => {
+      const clean = snapshot({}, new Set(state().trackIds))
+      expect(current.index.groups).toEqual(clean.index.groups)
+      expect(current.songs).toEqual(clean.songs)
+      expect(current.albums).toEqual(clean.albums)
+    }
+    rows = reads = 0
+    state().refresh()
+    expect(rows).toBeLessThanOrEqual(1)
+    for (let i = 999; i >= 980; i--) {
+      const id = tracks[i].id
+      const original = state()
+      repo.updateDownloadStatus(id, 'downloading')
+      state().refresh('delta')
+      const pending = state()
+      for (let j = 0; j < 20; j++) state().setProgress(id, j / 20)
+      expect(state().records).toBe(pending.records)
+      expect(state().trackIds).toBe(pending.trackIds)
+      expect(state().readyRecords).toBe(pending.readyRecords)
+      expect(state().trackIds).not.toBe(original.trackIds)
+      repo.updateDownloadStatus(id, 'failed', 'storage')
+      state().refresh('delta')
+      expect(state().trackIds).toBe(pending.trackIds)
+      check(id)
+      state().retry(id)
+      expect(state().trackIds).toBe(pending.trackIds)
+      check(id)
+      repo.completeDownload(id, {
+        ...asset(i),
+        recentAlbum: {
+          ...tracks[i].catalogItem.album,
+          kind: 'album',
+          provider: 'youtube-music',
+          year: 2026,
+          artworkUri: 'https://example.com/album.jpg',
+        },
+      })
+      state().refresh('delta')
+      check(id)
+      state().remove('track', id)
+      check(id)
+    }
+    current = snapshot(dates, state().trackIds)
+    expect(current.index.find(tracks[0].id)).toBe(stable)
+    expect(current.songs.some((t) => t.id === tracks[999].id)).toBe(true)
+    compare()
+    console.info('P03', {
+      visible,
+      maxRows,
+    })
+  }, 30000)
+}
+
+test('P03 credits and aliases replace old keys, retaining the unmodified recording', () => {
+  const tracks = many(3)
+  repo.requestDownloads(
+    tracks.map((t) => t.catalogItem),
+    'playlist:a',
+  )
+  state().refresh()
+  const records = state().records
+  const probe = song('probe', {
+    title: 'Title 0',
+  })
+  expect(findDownload(records, track(probe).id, probe)).toBe(records[0])
+  const library = repo.readTrackLibrary()
+  const dates = {}
+  const playlists = [
+    {
+      trackIds: tracks.map((t) => t.id),
+    },
+  ]
+  const old = getLibraryRecordingIndex(dates, library, playlists)
+  repo.rememberCatalogItem({
+    ...tracks[0].catalogItem,
+    artists: [
+      {
+        id: 'new',
+        title: 'New',
+      },
+    ],
+    equivalentSongIds: [
+      '1',
+      'alias',
+    ],
+  })
+  rows = 0
+  expect(findDownload(records, track(probe).id, probe)).toBeUndefined()
+  expect(findDownload(records, 'youtube-music:alias')).toBe(records[0])
+  expect(rows).toBe(1)
+  const next = getLibraryRecordingIndex(dates, library, playlists)
+  expect(next.find(tracks[2].id)).toBe(old.find(tracks[2].id))
+  expect(next.groups).toEqual(getLibraryRecordingIndex({}, library, playlists).groups)
+  expect(next.groups).toHaveLength(2)
+  state().remove('track', tracks[0].id)
+  expect(findDownload(state().records, 'youtube-music:alias', probe)).toBeUndefined()
+  expect(findDownload(records, 'youtube-music:alias')).toBe(records[0])
+})
+
+test('P03 coalesced changes preserve shared references and reconcile an expired revision', () => {
+  const tracks = many(3)
+  const id = tracks[0].id
+  repo.requestDownloads(
+    tracks.map((t) => t.catalogItem),
+    'playlist:a',
+  )
+  repo.requestDownloads(
+    [
+      tracks[0].catalogItem,
+    ],
+    'playlist:b',
+  )
+  repo.completeDownload(id, asset(0))
+  state().refresh()
+  const ready = state().trackIds
+  state().remove('playlist', 'a')
+  expect(state().trackIds).toBe(ready)
+  expect(state().records[0].scopes).toEqual([
+    'playlist:b',
+  ])
+  const cursor = repo.getDownloadRevision()
+  for (let i = 0; i < 130; i++) repo.updateDownloadStatus(id, 'waiting')
+  repo.updateDownloadStatus(id, 'failed', 'storage')
+  expect(repo.downloadChangesSince(cursor)).toBeUndefined()
+  state().refresh()
+  expect(state().records).toEqual(repo.readDownloads())
+  expect(state().trackIds.size).toBe(0)
+  if (process.env.EXPO_PUBLIC_PERFORMANCE_MODE === 'qa')
+    expect(events.some((e) => e.fields.reason === 'revision_gap')).toBe(true)
+})
+
+test('P03 album metadata only reloads changed offline songs and one terminal update clears progress', () => {
+  const tracks = many(100)
+  repo.requestDownloads(tracks.map((t) => t.catalogItem))
+  const id = tracks[0].id
+  repo.updateDownloadStatus(id, 'downloading')
+  state().refresh()
+  findDownload(state().records, id)
+  repo.rememberAlbum(
+    {
+      kind: 'album',
+      provider: 'youtube-music',
+      id: 'release',
+      title: 'Release',
+    },
+    [
+      {
+        ...tracks[0].catalogItem,
+        equivalentSongIds: [
+          'new-alias',
+        ],
+      },
+    ],
+  )
+  rows = 0
+  expect(findDownload(state().records, 'youtube-music:new-alias')?.trackId).toBe(id)
+  expect(rows).toBe(1)
+  const updates = []
+  const stop = store.subscribe((s) =>
+    updates.push([
+      s.records[0].status,
+      s.progress[id],
+    ]),
+  )
+  try {
+    state().setProgress(id, 0.5)
+    state().setProgress(id, 0.5)
+    repo.updateDownloadStatus(id, 'waiting')
+    repo.completeDownload(id, asset(0))
+    state().refresh('delta')
+    state().refresh('delta')
+    expect(updates).toEqual([
+      [
+        'downloading',
+        0.5,
+      ],
+      [
+        'ready',
+        undefined,
+      ],
+    ])
+  } finally {
+    stop()
+  }
 })

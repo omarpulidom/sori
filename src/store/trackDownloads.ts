@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { create } from 'zustand'
 import { type CatalogItem, CatalogItemSchema } from '@/api/Catalog/Catalog.Schemas'
 import { beginWork, measureWork } from '@/lib/diagnostics/performance'
+import { downloadDatesBySet, downloadIndex, transferIndex, warmIndex } from '@/lib/downloadIndex'
 import { DownloadRecordings, downloadIdentity } from '@/lib/downloadRecordings'
 import { knownMessage, translateNow } from '@/lib/i18n'
 import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
@@ -35,87 +36,168 @@ export function deleteDownloadFile(name?: string) {
   }
 }
 
-type IndexedDownload = {
-  record: DownloadRecord
-  song: CatalogItem
-}
-const indexes = new WeakMap<
-  readonly DownloadRecord[],
-  {
-    version: number
-    byId: Map<string, DownloadRecord>
-    recordings: DownloadRecordings<IndexedDownload>
-  }
->()
-
-function downloadIndex(records: readonly DownloadRecord[]) {
-  const repository = getMusicRepository()
-  const version = repository.getCatalogVersion()
-  const cached = indexes.get(records)
-  if (cached?.version === version) return cached
-  const byId = new Map<string, DownloadRecord>()
-  const recordings = new DownloadRecordings<IndexedDownload>()
-  const items = repository.readCatalogByIds(
-    'song',
-    records.map((record) => record.trackId),
-  )
-  for (const record of records) {
-    byId.set(record.trackId, record)
-    const song = items.get(record.trackId)
-    if (song)
-      recordings.add(downloadIdentity(song), {
-        record,
-        song,
-      })
-  }
-  const index = {
-    version,
-    byId,
-    recordings,
-  }
-  indexes.set(records, index)
-  return index
-}
-
 export function findDownload(
   records: readonly DownloadRecord[],
   trackId: string,
   item?: CatalogItem,
 ) {
   if (!records.length) return
-  const { byId, recordings } = downloadIndex(records)
-  const direct = byId.get(trackId)
+  const index = downloadIndex(records)
+  const direct = index.byId.get(trackId)
   if (direct) return direct
-  if (trackId.startsWith(MUSIC_TRACK_PREFIX)) {
-    const alias = recordings.byId(trackId.slice(MUSIC_TRACK_PREFIX.length))
-    if (alias) return alias.record
-  }
-  const song = item ?? readTrackItem(trackId)
-  return song ? recordings.match(downloadIdentity(song))?.record : undefined
+  const alias = trackId.startsWith(MUSIC_TRACK_PREFIX)
+    ? index.linked(trackId.slice(MUSIC_TRACK_PREFIX.length))
+    : undefined
+  const song = alias ?? item ?? readTrackItem(trackId)
+  const match = alias ?? (song && index.match(downloadIdentity(song)))
+  return match ? index.byId.get(MUSIC_TRACK_PREFIX + match.id) : undefined
 }
 
-function refreshState(previous?: ReadonlySet<string>) {
+type Refresh = 'refresh' | 'delta' | 'missing_file' | 'hydrate'
+type Snapshot = {
+  records: DownloadRecord[]
+  readyRecords: DownloadRecord[]
+  trackIds: ReadonlySet<string>
+  progress: Record<string, number | undefined>
+}
+let cursor:
+  | {
+      repository: ReturnType<typeof getMusicRepository>
+      records: DownloadRecord[]
+      revision: number
+      external?: number
+    }
+  | undefined
+
+function refreshState(previous: Snapshot, mode: Refresh = 'delta', initial?: DownloadRecord[]) {
+  const repository = getMusicRepository()
+  const last =
+    cursor?.repository === repository && cursor.records === previous.records ? cursor : undefined
+  const external =
+    mode === 'delta' && last
+      ? last.external
+      : mode === 'delta'
+        ? repository.initialDataVersion
+        : repository.dataVersion()
+  const changes = last && repository.downloadChangesSince(last.revision)
+  const reason =
+    mode === 'hydrate' || mode === 'missing_file'
+      ? mode
+      : !last
+        ? 'hydrate'
+        : last.external !== undefined && last.external !== external
+          ? 'external'
+          : !changes
+            ? 'revision_gap'
+            : 'delta'
   return measureWork(
     'download_refresh',
     (fields) => {
-      const records = getMusicRepository().readDownloads()
-      const ready = records
-        .filter((record) => record.status === 'ready')
-        .map((record) => record.trackId)
-      const trackIds =
-        previous && previous.size === ready.length && ready.every((id) => previous.has(id))
-          ? previous
-          : new Set(ready)
-      fields.count = records.length
-      fields.ready = ready.length
-      fields.cacheHit = trackIds === previous
+      const ids = reason === 'delta' ? changes : undefined
+      const rows =
+        initial ??
+        repository.readDownloads(
+          ids && [
+            ...ids,
+          ],
+        )
+      let records = rows
+      if (ids) {
+        const replacements = new Map(
+          rows.map((r) => [
+            r.trackId,
+            r,
+          ]),
+        )
+        records = previous.records
+        if (ids.size) {
+          const merged: DownloadRecord[] = []
+          for (const old of records) {
+            if (!ids.has(old.trackId)) {
+              merged.push(old)
+              continue
+            }
+            const next = replacements.get(old.trackId)
+            replacements.delete(old.trackId)
+            if (next) merged.push(JSON.stringify(next) === JSON.stringify(old) ? old : next)
+          }
+          merged.push(...replacements.values())
+          if (replacements.size) merged.sort((a, b) => a.requestedAt - b.requestedAt)
+          if (merged.length !== records.length || merged.some((r, i) => r !== records[i]))
+            records = merged
+        }
+      }
+      let readyRecords = previous.readyRecords
+      let trackIds = previous.trackIds
+      let progress = previous.progress
+      if (records !== previous.records) {
+        const ready = records.filter((r) => r.status === 'ready')
+        if (
+          !ids ||
+          ready.length !== readyRecords.length ||
+          ready.some((r, i) => r !== readyRecords[i])
+        ) {
+          if (
+            !ids ||
+            ready.length !== readyRecords.length ||
+            ready.some(
+              (r, i) =>
+                r.trackId !== readyRecords[i].trackId ||
+                r.requestedAt !== readyRecords[i].requestedAt,
+            )
+          ) {
+            trackIds = new Set(ready.map((r) => r.trackId))
+            downloadDatesBySet.set(
+              trackIds,
+              new Map(
+                ready.map((r) => [
+                  r.trackId,
+                  r.requestedAt,
+                ]),
+              ),
+            )
+          }
+          readyRecords = ready
+        }
+        if (ids) {
+          const updated = records.filter((record) => ids.has(record.trackId))
+          transferIndex(previous.records, records, ids, updated)
+          transferIndex(
+            previous.readyRecords,
+            readyRecords,
+            ids,
+            updated.filter((record) => record.status === 'ready'),
+          )
+        }
+      }
+      for (const id of Object.keys(progress)) {
+        if (ids && !ids.has(id)) continue
+        if (rows.some((r) => r.trackId === id && r.status === 'downloading')) continue
+        if (progress === previous.progress)
+          progress = {
+            ...progress,
+          }
+        delete progress[id]
+      }
+      cursor = {
+        repository,
+        records,
+        revision: repository.getDownloadRevision(),
+        external,
+      }
+      if (reason === 'external' || reason === 'revision_gap') repository.invalidateCatalog()
+      fields.count = rows.length
+      fields.ready = readyRecords.length
+      fields.cacheHit = records === previous.records
+      fields.incremental = !!ids
       return {
         records,
-        readyRecords: records.filter((record) => record.status === 'ready'),
+        readyRecords,
         trackIds,
+        progress,
       }
     },
-    'refresh',
+    reason,
   )
 }
 
@@ -139,13 +221,12 @@ function* prepare(batch: Batch) {
   const fields = work.fields
   const repository = getMusicRepository()
   const records = useTrackDownloads.getState().records
-  const warmed = tracks.length === 1 ? indexes.get(records) : undefined
-  const single = warmed?.version === repository.getCatalogVersion() ? warmed : undefined
+  const single = tracks.length === 1 ? warmIndex(records) : undefined
   const index = new DownloadRecordings<CatalogItem>()
   const existing = new Set<string>()
   const identities: ReturnType<typeof downloadIdentity>[] = []
   const resolved = new Map<string, CatalogItem>()
-  const baselineComparisons = single?.recordings.comparisons ?? 0
+  const baselineComparisons = single?.comparisons ?? 0
   let normalizeMs = 0,
     compareMs = 0
   for (let i = 0; !single && i < records.length; i += sliceSize) {
@@ -191,9 +272,9 @@ function* prepare(batch: Batch) {
       for (const identity of identities.slice(i, i + sliceSize)) {
         const { song } = identity
         if (Boolean(song.durationMs) !== known || resolved.has(song.id)) continue
-        const cached = single?.recordings.match(identity)
-        if (cached) existing.add(cached.song.id)
-        const match = cached?.song ?? index.match(identity)
+        const cached = single?.match(identity)
+        if (cached) existing.add(cached.id)
+        const match = cached ?? index.match(identity)
         if (!match) index.add(identity, song)
         else index.link(song, match)
         resolved.set(song.id, match ?? song)
@@ -208,8 +289,7 @@ function* prepare(batch: Batch) {
     if (target) selected.set(target.id, target)
   }
   if (!selected.size) throw new Error('No hay canciones disponibles para descargar.')
-  fields.comparisons =
-    index.comparisons + ((single?.recordings.comparisons ?? 0) - baselineComparisons)
+  fields.comparisons = index.comparisons + ((single?.comparisons ?? 0) - baselineComparisons)
   fields.normalizeMs = normalizeMs
   fields.compareMs = compareMs
   fields.uniqueCount = selected.size
@@ -230,7 +310,7 @@ function* prepare(batch: Batch) {
   fields.writeMs = writeMs + performance.now() - commit
   const publish = performance.now()
   const store = useTrackDownloads
-  const state = refreshState(store.getState().trackIds)
+  const state = refreshState(store.getState())
   const requestedIds = state.records
     .filter(
       (record) =>
@@ -298,11 +378,7 @@ function submit(tracks: readonly Input[], scope?: string, restoredId?: number): 
     !!previous ||
     batch.restored ||
     tracks.length > 32 ||
-    (records.length > sliceSize &&
-      !(
-        tracks.length === 1 &&
-        indexes.get(records)?.version === getMusicRepository().getCatalogVersion()
-      ))
+    (records.length > sliceSize && !(tracks.length === 1 && warmIndex(records)))
   async function execute() {
     let outcome: 'ok' | 'error' | 'cancelled' = 'ok'
     try {
@@ -390,7 +466,7 @@ export const useTrackDownloads = create<{
   readyRecords: DownloadRecord[]
   trackIds: ReadonlySet<string>
   progress: Record<string, number | undefined>
-  refresh: () => void
+  refresh: (mode?: Refresh) => void
   setProgress: (id: string, progress?: number) => void
   request: (tracks: readonly PlayerTrack[], scope?: string) => Promise<void>
   retry: (id: string) => void
@@ -403,20 +479,27 @@ export const useTrackDownloads = create<{
   readyRecords: [],
   trackIds: new Set(),
   progress: {},
-  refresh: () => set(refreshState(get().trackIds)),
+  refresh: (mode = 'refresh') => {
+    const previous = get()
+    const next = refreshState(previous, mode)
+    if (next.records !== previous.records || next.progress !== previous.progress) set(next)
+  },
   setProgress: (id, progress) =>
-    set((state) => ({
-      progress: {
-        ...state.progress,
-        [id]: progress,
-      },
-    })),
+    set((state) =>
+      state.progress[id] === progress
+        ? state
+        : {
+            progress: {
+              ...state.progress,
+              [id]: progress,
+            },
+          },
+    ),
   request: (tracks, scope) => submit(tracks, scope),
   retry: (id) => {
     getMusicRepository().updateDownloadStatus(id, 'queued')
-    get().setProgress(id)
     set({
-      ...refreshState(get().trackIds),
+      ...refreshState(get()),
       requestStarted: performance.now(),
       requestedIds: [
         id,
@@ -449,9 +532,8 @@ export const useTrackDownloads = create<{
           : getMusicRepository().removeDownloads(`${kind}:${id}`)
       for (const item of removed) {
         deleteDownloadFile(item.fileName)
-        get().setProgress(item.trackId)
       }
-      get().refresh()
+      get().refresh('delta')
     } catch {
       Alert.alert(
         translateNow('No se pudo eliminar la descarga'),
@@ -478,7 +560,7 @@ export function acquireDownloadedAudio(track: PlayerTrack) {
   ) {
     getMusicRepository().updateDownloadStatus(record.trackId, 'queued')
     deleteDownloadFile(record.fileName)
-    useTrackDownloads.getState().refresh()
+    useTrackDownloads.getState().refresh('missing_file')
     return undefined
   }
   const name = record.fileName
@@ -505,19 +587,30 @@ export function acquireDownloadedAudio(track: PlayerTrack) {
 
 export function initializeDownloads() {
   const repository = getMusicRepository()
-  for (const record of repository.readDownloads()) {
+  const initial = repository.readDownloads()
+  let invalid = false
+  let interrupted = false
+  for (const record of initial) {
     if (record.status === 'ready') {
       const file = downloadFile(record.fileName)
       if (!file?.exists || file.size !== record.byteSize) {
+        invalid = true
         repository.updateDownloadStatus(record.trackId, 'queued')
         deleteDownloadFile(record.fileName)
       }
     } else if (record.status === 'downloading' || record.status === 'waiting') {
+      interrupted = true
       repository.updateDownloadStatus(record.trackId, 'queued')
     }
   }
+  const snapshot = refreshState(
+    useTrackDownloads.getState(),
+    invalid ? 'missing_file' : 'hydrate',
+    invalid || interrupted ? undefined : initial,
+  )
+  useTrackDownloads.setState(snapshot)
   if (downloadDirectory.exists) {
-    const names = new Set(repository.readDownloads().map((record) => record.fileName))
+    const names = new Set(snapshot.records.map((record) => record.fileName))
     // Only clean files created by this manager; older directory-based assets are untouched.
     for (const file of downloadDirectory.list()) {
       if (
@@ -528,7 +621,6 @@ export function initializeDownloads() {
         deleteDownloadFile(file.name)
     }
   }
-  useTrackDownloads.getState().refresh()
   void resumeDownloadBatches()
 }
 
@@ -552,7 +644,7 @@ export function verifyDownloadedFiles() {
       if (!valid) {
         getMusicRepository().updateDownloadStatus(record.trackId, 'queued')
         deleteDownloadFile(record.fileName)
-        useTrackDownloads.getState().refresh()
+        useTrackDownloads.getState().refresh('missing_file')
       }
     }
     handle = setTimeout(verifyNext, 25)

@@ -2838,7 +2838,7 @@ test('Home and Library reuse one recording index, bounded SQL reads and release 
     ]),
   )
   expect(changed).not.toBe(initial)
-  expect(reads()).toBe(5)
+  expect(reads()).toBeLessThanOrEqual(2)
   all.mockRestore()
   first.mockRestore()
 })

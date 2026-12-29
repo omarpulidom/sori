@@ -203,9 +203,12 @@ export default function LibraryScreen() {
   const trackAddedAt = useTrackLibrary((state) => state.addedAtById)
   const trackFavorites = useTrackLibrary((state) => state.favoriteIds)
   const downloadedTrackIds = useTrackDownloads((state) => state.trackIds)
-  const downloadRecords = useTrackDownloads((state) => state.records)
+  const downloadRecords = useTrackDownloads((state) =>
+    section === 'downloads' ? state.records : undefined,
+  )
   const requestDownloads = useTrackDownloads((state) => state.request)
   const pendingDownloads = useMemo(() => {
+    if (!downloadRecords) return []
     const pending = downloadRecords.filter((record) => record.status !== 'ready')
     if (!query) return pending
     const items = getMusicRepository().readCatalogByIds(

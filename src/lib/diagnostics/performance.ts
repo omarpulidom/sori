@@ -117,6 +117,11 @@ export function createPerformanceRecorder(
       | 'playlists'
       | 'membership'
       | 'refresh'
+      | 'hydrate'
+      | 'delta'
+      | 'external'
+      | 'revision_gap'
+      | 'missing_file'
       | 'init'
       | 'selection'
       | 'layout'
@@ -183,6 +188,9 @@ export function createPerformanceRecorder(
       if (startup?.(data, end)) return
       if (
         outcome !== 'ok' ||
+        reason === 'revision_gap' ||
+        reason === 'external' ||
+        reason === 'missing_file' ||
         durationMs >= 50 ||
         maxBlockMs >= 50 ||
         (!stream && sampled) ||

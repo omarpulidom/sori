@@ -376,8 +376,7 @@ export function startDownloads(mintToken: MintToken) {
         if (owned?.release) owned.release()
         else if (owned?.file.exists && !owned.registrySourceId) owned.file.delete()
       } catch {}
-      store.getState().setProgress(record.trackId)
-      store.getState().refresh()
+      store.getState().refresh('delta')
     }
   }
 
@@ -429,7 +428,7 @@ export function startDownloads(mintToken: MintToken) {
       controller,
     }
     repository.updateDownloadStatus(record.trackId, 'downloading')
-    store.getState().refresh()
+    store.getState().refresh('delta')
     void transfer(record, controller)
       .catch((error) => {
         if (__DEV__) console.warn('[Downloads]', error instanceof Error ? error.name : 'Error')
@@ -477,6 +476,7 @@ export function startDownloads(mintToken: MintToken) {
   })
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') {
+      store.getState().refresh()
       task.foreground()
       const connected = nativeAudioRegistry?.downloadNetworkConnected?.()
       if (connected != null) setConnectivity(connected)

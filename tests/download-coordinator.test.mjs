@@ -422,3 +422,61 @@ test('a new playback selection preempts an active transfer and allows it to resu
   expect(player.getState().isPlaying).toBe(true)
   expect(files.size).toBe(1)
 })
+
+test('P03 offline restart retains favorites, verifies files and reconciles external writes', () => {
+  const items = tracks(3)
+  const id = items[0].id
+  repo.requestDownloads(
+    items.map((t) => t.catalogItem),
+    'playlist:test',
+  )
+  repo.writeTrackLibrary({
+    favoriteIds: [
+      id,
+    ],
+    membershipById: {},
+    addedAtById: {},
+  })
+  for (const [i, t] of items.entries()) {
+    const asset = {
+      fileName: `sori-local-${i}.m4a`,
+      durationMs: 180000,
+      byteSize: 256,
+      checksum: '1',
+      providerId: String(i),
+    }
+    repo.completeDownload(t.id, asset)
+    if (i !== 2) files.set(asset.fileName, asset)
+  }
+  db.close()
+  open()
+  online = false
+  start()
+  expect(state().offline).toBe(true)
+  expect([
+    ...state().trackIds,
+  ]).toEqual([
+    id,
+    items[1].id,
+  ])
+  expect(state().records[2].status).toBe('queued')
+  const local = acquireDownloadedAudio(items[0])
+  expect(local?.file.exists).toBe(true)
+  local.release()
+  files.delete('sori-local-0.m4a')
+  expect(acquireDownloadedAudio(items[0])).toBeUndefined()
+  expect(state().trackIds.has(id)).toBe(false)
+  expect(repo.readTrackLibrary().favoriteIds).toEqual([
+    id,
+  ])
+  const external = new Database(join(root, 'music.db'))
+  try {
+    external.query("UPDATE audio_downloads SET status='failed' WHERE track_id=?").run(items[1].id)
+  } finally {
+    external.close()
+  }
+  lifecycle('active')
+  expect(state().records).toEqual(repo.readDownloads())
+  expect(state().readyRecords).toHaveLength(0)
+  expect(attempts).toEqual([])
+})
