@@ -59,7 +59,7 @@ import {
 import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
-import type { PlayerTrack } from '@/lib/musicData'
+import { type PlayerTrack, readArtistItem } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
 import { useViewPreferences } from '@/store/viewPreferences'
@@ -154,6 +154,7 @@ function PanelBackground(props: BottomSheetBackgroundProps) {
 export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const sheet = useRef<BottomSheetModal>(null)
   const presented = useRef(false)
+  const openingArtist = useRef(false)
   const pendingCollection = useRef<TrackDestination | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [panel, setPanel] = useState<'queue' | 'lyrics' | null>(null)
@@ -190,6 +191,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
 
   const handleDismiss = useCallback(() => {
     presented.current = false
+    openingArtist.current = false
     setIsOpen(false)
     setPanel(null)
     setMenuTrack(undefined)
@@ -202,7 +204,18 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
       })
   }, [])
 
+  const navigateToArtist = useCallback((artist: TrackDestination) => {
+    if (openingArtist.current || pendingCollection.current) return
+    openingArtist.current = true
+    sheet.current?.dismiss()
+    router.push({
+      pathname: '/collection',
+      params: artist,
+    })
+  }, [])
+
   const navigateToCollection = useCallback((collection: TrackDestination) => {
+    if (openingArtist.current) return
     pendingCollection.current = collection
     sheet.current?.dismiss()
   }, [])
@@ -263,6 +276,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
         onDismiss={handleDismiss}
       >
         <PlayerSheetContent
+          onNavigate={navigateToArtist}
           panel={panel}
           onToggleQueue={() => setPanel((current) => (current === 'queue' ? null : 'queue'))}
           onToggleLyrics={() => setPanel((current) => (current === 'lyrics' ? null : 'lyrics'))}
@@ -289,12 +303,102 @@ export function usePlayerSheet() {
   return open
 }
 
+function PlayerArtistCredit({
+  track,
+  compact,
+  onNavigate,
+}: {
+  track: PlayerTrack
+  compact: boolean
+  onNavigate: (collection: TrackDestination) => void
+}) {
+  const t = useTranslation()
+  const [pressedId, setPressedId] = useState<string>()
+  const credit = catalogCredit(t, track)
+  const artists = track.catalogItem?.artists ?? []
+  const style = compact ? styles.queueArtist : styles.trackArtist
+
+  function link(artist: (typeof artists)[number]) {
+    return {
+      accessibilityRole: 'link' as const,
+      onPressIn: () => setPressedId(artist.id),
+      onPressOut: () => setPressedId(undefined),
+      accessibilityLabel: t('Ir al artista {artist}', {
+        artist: artist.title,
+      }),
+      onPress: () => {
+        const item = readArtistItem(artist.id) ?? {
+          provider: 'youtube-music',
+          kind: 'artist',
+          id: artist.id,
+          title: artist.title,
+        }
+        onNavigate({
+          kind: 'artist',
+          id: artist.id,
+          catalogItem: JSON.stringify(item),
+        })
+      },
+    }
+  }
+
+  if (artists.length === 1 && artists[0].title === credit) {
+    return (
+      <Pressable {...link(artists[0])} hitSlop={10}>
+        <Text
+          className='font-inter-regular'
+          style={[
+            style,
+            pressedId === artists[0].id && styles.pressedArtist,
+          ]}
+          numberOfLines={1}
+        >
+          {credit}
+        </Text>
+      </Pressable>
+    )
+  }
+
+  // Keep separators and credits that have no provider ID as plain text.
+  const parts: ReactNode[] = []
+  let offset = 0
+  for (const artist of artists) {
+    const start = credit.indexOf(artist.title, offset)
+    if (start < 0) continue
+    parts.push(credit.slice(offset, start))
+    parts.push(
+      <Text
+        key={start}
+        suppressHighlighting
+        style={pressedId === artist.id && styles.pressedArtist}
+        {...link(artist)}
+      >
+        {artist.title}
+      </Text>,
+    )
+    offset = start + artist.title.length
+  }
+  return (
+    <Text
+      className='font-inter-regular'
+      style={style}
+      numberOfLines={1}
+      pointerEvents={offset ? 'auto' : 'none'}
+    >
+      {parts}
+      {credit.slice(offset)}
+    </Text>
+  )
+}
+
 function PlayerSheetContent({
+  onNavigate,
   panel,
   onToggleQueue,
   onToggleLyrics,
   onOpenMenu,
 }: {
+  onNavigate: (collection: TrackDestination) => void
   panel: 'queue' | 'lyrics' | null
   onToggleQueue: () => void
   onToggleLyrics: () => void
@@ -382,12 +486,16 @@ function PlayerSheetContent({
   if (!track) return null
 
   const trackMetadata = (
-    <View style={panelVisible ? styles.queueMetadata : styles.trackMetadata} pointerEvents='none'>
+    <View
+      style={panelVisible ? styles.queueMetadata : styles.trackMetadata}
+      pointerEvents='box-none'
+    >
       {panelVisible && (
         <Artwork source={trackArtwork} size={56} className='w-[56px] h-[56px] rounded-[7px]' />
       )}
-      <View style={panelVisible ? styles.queueText : styles.trackText}>
+      <View style={panelVisible ? styles.queueText : styles.trackText} pointerEvents='box-none'>
         <Text
+          pointerEvents='none'
           className='font-inter-semibold'
           style={[
             styles.trackTitle,
@@ -397,13 +505,7 @@ function PlayerSheetContent({
         >
           {track.title}
         </Text>
-        <Text
-          className='font-inter-regular'
-          style={panelVisible ? styles.queueArtist : styles.trackArtist}
-          numberOfLines={1}
-        >
-          {catalogCredit(t, track)}
-        </Text>
+        <PlayerArtistCredit track={track} compact={panelVisible} onNavigate={onNavigate} />
       </View>
       {queueVisible && (
         <View
@@ -754,6 +856,9 @@ const styles = StyleSheet.create({
     fontSize: 22,
     color: playerForeground,
     textAlign: 'center',
+  },
+  pressedArtist: {
+    color: playerForeground,
   },
   trackArtist: {
     fontSize: 17,
