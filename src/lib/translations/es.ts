@@ -2,6 +2,7 @@ import type { english } from './en'
 
 // The remaining keys already contain the Spanish copy.
 export const spanish: Partial<Record<keyof typeof english, string>> = {
+  'Revisar playlist': 'Revisar lista de reproducción',
   Single: 'Sencillo',
   'Top canciones': 'Canciones populares',
   'Reproducir Top canciones': 'Reproducir canciones populares',
