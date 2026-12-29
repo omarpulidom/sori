@@ -4,6 +4,7 @@ import { Pressable, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import {
   DownloadProgress,
+  hasDownloadProgress,
   useDownloadSummary,
 } from '@/components/Elements/Downloads/DownloadControls'
 import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
@@ -24,6 +25,7 @@ type CollectionAction = {
   translucent?: boolean
   downloading?: boolean
   progress?: number
+  onCancelDownload?: () => void
 }
 
 function HeroActionButton({
@@ -33,7 +35,10 @@ function HeroActionButton({
   action: CollectionAction
   grouped?: boolean
 }) {
+  const t = useTranslation()
   const { icon, selectedIcon, label, onPress, disabled, selected, translucent } = action
+  const showingSpinner = action.downloading && !hasDownloadProgress(action.progress)
+  const unavailable = disabled || showingSpinner
   const displayedIcon = selected && selectedIcon ? selectedIcon : icon
   const accent = useAppAccent()
   const highlighted = icon === 'play' || (translucent && selected)
@@ -51,18 +56,29 @@ function HeroActionButton({
       className={
         grouped
           ? 'flex-1 items-center justify-center'
-          : 'w-[44px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
+          : showingSpinner
+            ? 'w-[44px] h-[44px] items-center justify-center rounded-full'
+            : 'w-[44px] h-[44px] items-center justify-center rounded-full disabled:opacity-40'
       }
       style={style}
       accessibilityRole='button'
-      accessibilityLabel={label}
+      accessibilityLabel={showingSpinner ? t('Descargando') : label}
+      accessibilityValue={
+        action.downloading && hasDownloadProgress(action.progress)
+          ? {
+              min: 0,
+              max: 100,
+              now: Math.round(action.progress * 100),
+            }
+          : undefined
+      }
       accessibilityState={{
         selected,
-        disabled,
+        disabled: unavailable,
         busy: action.downloading,
       }}
-      disabled={disabled}
-      onPress={onPress}
+      disabled={unavailable}
+      onPress={action.downloading ? action.onCancelDownload : onPress}
     >
       {action.downloading ? (
         <DownloadProgress progress={action.progress} color={color} />
@@ -146,7 +162,7 @@ type SongActionsProps = {
   disabled: boolean
   shuffleActive: boolean
   onShuffle: () => void
-  onDownload?: () => void
+  downloadId?: string
   onPlay: () => void
 }
 
@@ -155,7 +171,7 @@ export function SongActions({
   disabled,
   shuffleActive,
   onShuffle,
-  onDownload,
+  downloadId,
   onPlay,
 }: SongActionsProps) {
   const t = useTranslation()
@@ -164,7 +180,9 @@ export function SongActions({
   const missingTracks = useTracksOutsideLibrary(tracks, downloadedIds)
   const saveTracks = useTrackLibrary((state) => state.saveTracks)
   const inLibrary = missingTracks.length === 0
-  const summary = useDownloadSummary(tracks)
+  const requestDownload = useTrackDownloads((state) => state.request)
+  const removeDownload = useTrackDownloads((state) => state.remove)
+  const summary = useDownloadSummary(tracks, downloadId ? `songs:${downloadId}` : undefined)
   const allDownloaded = summary.complete
   return (
     <CollectionActions
@@ -177,14 +195,21 @@ export function SongActions({
           disabled,
           translucent: true,
         },
-        ...(onDownload && !allDownloaded
+        ...(downloadId && !allDownloaded
           ? [
               {
                 icon: inLibrary ? ('arrow-down' as const) : ('add' as const),
-                label: inLibrary ? t('Descargar canciones') : t('Agregar canciones a biblioteca'),
-                onPress: inLibrary ? onDownload : () => saveTracks(missingTracks),
-                disabled: !tracks.length || (summary.pending && summary.allRequested),
-                downloading: summary.pending && summary.allRequested,
+                label: summary.pending
+                  ? t('Cancelar pendientes')
+                  : inLibrary
+                    ? t('Descargar canciones')
+                    : t('Agregar canciones a biblioteca'),
+                onPress: inLibrary
+                  ? () => void requestDownload(tracks, `songs:${downloadId}`)
+                  : () => saveTracks(missingTracks),
+                onCancelDownload: () => removeDownload('songs', downloadId, 'pending'),
+                disabled: !tracks.length,
+                downloading: summary.pending,
                 progress: summary.progress,
                 translucent: true,
               },

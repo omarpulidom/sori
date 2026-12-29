@@ -505,6 +505,7 @@ function CollectionContent({
   const addAlbum = useAlbumLibrary((state) => state.addAlbum)
   const playlistInLibrary = !!localPlaylist && !localPlaylist.removedFromLibrary
   const requestDownloads = useTrackDownloads((state) => state.request)
+  const removeDownload = useTrackDownloads((state) => state.remove)
   const collectionFocused = useIsFocused()
   const downloadedIds = useVisibleStore(
     collectionFocused,
@@ -1142,7 +1143,7 @@ function CollectionContent({
     disabled: !hasPlayableTracks,
     shuffleActive,
     onShuffle: toggleShuffle,
-    onDownload: () => requestDownloads(tracks, `songs:${artist?.id ?? id}`),
+    downloadId: artist?.id ?? id,
     onPlay: playAll,
   }
 
@@ -1153,7 +1154,10 @@ function CollectionContent({
     onPress: addPlaylistMusic,
   }
   const collectionInLibrary = album ? albumInLibrary || libraryAlbumView : playlistInLibrary
-  const downloadSummary = useDownloadSummary(baseTracks)
+  const downloadKind = album ? 'album' : 'playlist'
+  const downloadId = album?.id ?? playlist?.id
+  const downloadScope = downloadId ? `${downloadKind}:${downloadId}` : undefined
+  const downloadSummary = useDownloadSummary(baseTracks, downloadScope)
   const collectionDownloaded = downloadSummary.complete
   const canSaveCollection = album ? hasTracks : !!localPlaylist || !!remoteReady
   function saveCollection() {
@@ -1221,24 +1225,25 @@ function CollectionContent({
           ? [
               {
                 icon: collectionInLibrary ? ('arrow-down' as const) : ('add' as const),
-                label: collectionInLibrary
-                  ? album
-                    ? t('Descargar álbum')
-                    : t('Descargar playlist')
-                  : album
-                    ? t('Agregar álbum a biblioteca')
-                    : t('Agregar playlist a biblioteca'),
-                disabled: collectionInLibrary
-                  ? !hasTracks || (downloadSummary.pending && downloadSummary.allRequested)
-                  : !canSaveCollection,
-                downloading: downloadSummary.pending && downloadSummary.allRequested,
+                label: downloadSummary.pending
+                  ? t('Cancelar pendientes')
+                  : collectionInLibrary
+                    ? album
+                      ? t('Descargar álbum')
+                      : t('Descargar playlist')
+                    : album
+                      ? t('Agregar álbum a biblioteca')
+                      : t('Agregar playlist a biblioteca'),
+                disabled:
+                  !downloadSummary.pending &&
+                  (collectionInLibrary ? !hasTracks : !canSaveCollection),
+                downloading: downloadSummary.pending,
                 progress: downloadSummary.progress,
+                onCancelDownload: () => {
+                  if (downloadId) removeDownload(downloadKind, downloadId, 'pending')
+                },
                 onPress: collectionInLibrary
-                  ? () =>
-                      requestDownloads(
-                        baseTracks,
-                        album ? `album:${album.id}` : `playlist:${playlist?.id}`,
-                      )
+                  ? () => requestDownloads(baseTracks, downloadScope)
                   : saveCollection,
               },
             ]

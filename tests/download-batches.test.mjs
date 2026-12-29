@@ -731,13 +731,15 @@ test('a completion that wins the race against cancellation stays offline', async
 test('cancel preparation removes only the selected durable batch', async () => {
   const items = many(200)
   const first = state().request(items, 'playlist:first')
-  const second = state().request(many(201), 'playlist:second')
-  state().cancelPreparation(state().preparing[0].tracks)
+  const second = state().request(items, 'playlist:second')
+  const laterBatch = state().preparing.find((batch) => batch.scope === 'playlist:second')
+  expect(laterBatch).toBeDefined()
+  state().remove('playlist', 'second', 'pending')
   await Promise.all([
     first,
     second,
   ])
   expect(repo.pendingDownloadBatches()).toHaveLength(0)
-  expect(state().records).toHaveLength(201)
-  expect(state().records.every((r) => r.scopes.join() === 'playlist:second')).toBe(true)
+  expect(state().records).toHaveLength(200)
+  expect(state().records.every((r) => r.scopes.join() === 'playlist:first')).toBe(true)
 })

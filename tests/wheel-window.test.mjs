@@ -159,9 +159,15 @@ test('P08 pending transfers share a batch and create rows only on demand in the 
         ]),
       ),
     )
-  const { PendingDownloadList } = await import(
+  const { DownloadProgress, PendingDownloadList } = await import(
     '../src/components/Elements/Downloads/DownloadControls'
   )
+  const spinner = DownloadProgress({})
+  expect(spinner.props.children.type).toBe('ActivityIndicator')
+  const circle = DownloadProgress({
+    progress: 0,
+  })
+  expect(circle.props.children.props.children.at(-1).props.children.props.name).toBe('stop')
   const list = PendingDownloadList({
     records: rows,
   })

@@ -236,7 +236,6 @@ export default function LibraryScreen() {
   const downloadRecords = useVisibleStore(focused, useTrackDownloads, (state) =>
     section === 'downloads' ? state.records : undefined,
   )
-  const requestDownloads = useVisibleStore(focused, useTrackDownloads, (state) => state.request)
   const transfers = useMemo(
     () => (downloadRecords ? pendingTransferRows(getMusicRepository(), downloadRecords) : []),
     [
@@ -621,7 +620,7 @@ export default function LibraryScreen() {
                   disabled={!sortedSongs.length}
                   shuffleActive={shuffleActive}
                   onShuffle={toggleSongShuffle}
-                  onDownload={() => requestDownloads(sortedSongs, 'songs:library')}
+                  downloadId='library'
                   onPlay={() => usePlayerStore.getState().playQueue(sortedSongs)}
                 />
               }
@@ -777,7 +776,7 @@ export default function LibraryScreen() {
                   topOffset={LIBRARY_SONG_ACTION_HEIGHT}
                 />
               }
-              onDownload={() => requestDownloads(sortedSongs, 'songs:library')}
+              downloadId='library'
             />
           </View>
         )}

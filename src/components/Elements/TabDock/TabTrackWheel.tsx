@@ -23,13 +23,13 @@ export function TabTrackWheel({
   tracks,
   active,
   topOverlap,
-  onDownload,
+  downloadId,
   emptyContent,
 }: {
   tracks: PlayerTrack[]
   active: boolean
   topOverlap: number
-  onDownload?: () => void
+  downloadId?: string
   emptyContent?: ReactElement
 }) {
   const { compact } = useTabDock()
@@ -150,7 +150,7 @@ export function TabTrackWheel({
             disabled={false}
             shuffleActive={shuffleActive}
             onShuffle={toggleShuffle}
-            onDownload={onDownload}
+            downloadId={downloadId}
             onPlay={playAll}
           />
         </Animated.View>

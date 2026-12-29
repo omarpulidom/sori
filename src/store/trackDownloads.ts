@@ -337,12 +337,17 @@ function showRequestError(error: unknown) {
 
 function updatePreparing() {
   useTrackDownloads.setState({
-    preparing: Array.from(jobs.keys())
-      .filter((job) => !job.cancelled)
-      .map(({ scope, tracks }) => ({
-        scope,
-        tracks,
-      })),
+    preparing: Array.from(jobs.keys()).flatMap(({ id, scope, tracks, cancelled }) =>
+      id === undefined || cancelled
+        ? []
+        : [
+            {
+              id,
+              scope,
+              tracks,
+            },
+          ],
+    ),
   })
 }
 
@@ -459,7 +464,9 @@ export const useTrackDownloads = create<{
   offline: boolean
   requestedIds: string[]
   requestStarted?: number
-  preparing: readonly Pick<Batch, 'scope' | 'tracks'>[]
+  preparing: readonly (Pick<Batch, 'scope' | 'tracks'> & {
+    id: number
+  })[]
   records: DownloadRecord[]
   readyRecords: DownloadRecord[]
   trackIds: ReadonlySet<string>
@@ -468,7 +475,6 @@ export const useTrackDownloads = create<{
   setProgress: (id: string, progress?: number) => void
   request: (tracks: readonly PlayerTrack[], scope?: string) => Promise<void>
   retry: (id: string) => void
-  cancelPreparation: (tracks: readonly Input[]) => void
   remove: (
     kind: 'track' | 'album' | 'playlist' | 'songs',
     id: string,
@@ -508,20 +514,6 @@ export const useTrackDownloads = create<{
         id,
       ],
     })
-  },
-  cancelPreparation: (tracks) => {
-    const batch = Array.from(jobs.keys()).find((job) => job.tracks === tracks && !job.cancelled)
-    if (batch?.id === undefined) return
-    try {
-      getMusicRepository().cancelDownloadBatch(batch.id)
-      batch.cancelled = true
-      updatePreparing()
-    } catch {
-      Alert.alert(
-        translateNow('No se pudo eliminar la descarga'),
-        translateNow('Inténtalo de nuevo.'),
-      )
-    }
   },
   remove: (kind, id, mode) => {
     try {
