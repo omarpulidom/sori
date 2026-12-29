@@ -119,3 +119,23 @@ export function wheelTrackHit(
   }
   return -1
 }
+
+// Shift the window in small steps so overlapping rows retain their occurrence
+// keys. Keep extra rows on either side while React commits the next window.
+export const WHEEL_WINDOW_RADIUS = 15
+export function wheelWindowCenter(position: number, count: number) {
+  'worklet'
+  return wheelIndex(Math.round(position / 6) * 6, count)
+}
+
+export function wheelWindowIndices(center: number, count: number, prepared: boolean) {
+  const radius = prepared ? WHEEL_WINDOW_RADIUS : Math.ceil(FADE_DISTANCE)
+  const start = Math.max(0, center - radius)
+  const end = Math.min(count, center + radius + 1)
+  return Array.from(
+    {
+      length: Math.max(0, end - start),
+    },
+    (_, offset) => start + offset,
+  )
+}

@@ -184,20 +184,10 @@ export default function LibraryScreen() {
   const [wheelRequested, setWheelRequested] = useState(false)
   const showSongList = songLayout === 'list' || searching
   const wheelVisible = section === 'songs' && !showSongList
-  // Prepare the wheel during idle time even when another library section is open.
+  // Keep the selected position after the first visit, without warming a hidden wheel.
   useEffect(() => {
-    if (songLayout !== 'wheel' || wheelRequested) return
-    if (wheelVisible) {
-      setWheelRequested(true)
-      return
-    }
-    const idle = requestIdleCallback(() => setWheelRequested(true), {
-      timeout: 250,
-    })
-    return () => cancelIdleCallback(idle)
+    if (wheelVisible) setWheelRequested(true)
   }, [
-    songLayout,
-    wheelRequested,
     wheelVisible,
   ])
   const [menu, setMenu] = useState<'options' | 'create' | null>(null)

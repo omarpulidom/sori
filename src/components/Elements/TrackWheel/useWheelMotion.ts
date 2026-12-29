@@ -11,6 +11,7 @@ import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
 import { updateDockFromPan, useTabDock } from '@/components/Elements/TabDock/DockContext'
 import {
   clampWheelPosition,
+  WHEEL_WINDOW_RADIUS,
   type WheelMetrics,
   wheelIndex,
   wheelOptionsHit,
@@ -22,7 +23,6 @@ type WheelMotionOptions = {
   keys: readonly string[]
   metrics: WheelMetrics
   enabled: boolean
-  panEnabled: boolean
   reducedMotion: boolean
   onSettled: (index: number, key: string) => void
   onPlay: (index: number, key: string) => void
@@ -34,7 +34,6 @@ export function useWheelMotion({
   keys,
   metrics,
   enabled,
-  panEnabled,
   reducedMotion,
   onSettled,
   onPlay,
@@ -75,7 +74,14 @@ export function useWheelMotion({
         return
       }
       const distance = Math.abs(target - position.value)
-      if (!animated || reducedMotion || distance < 0.001) {
+      // Jump directly on distant programmatic selections (shuffle, play all).
+      // Gesture-driven coasting always keeps its original deceleration.
+      if (
+        !animated ||
+        reducedMotion ||
+        distance < 0.001 ||
+        (coastDuration === undefined && distance > WHEEL_WINDOW_RADIUS)
+      ) {
         position.value = target
         scheduleOnRN(onSettled, target, key)
         return
@@ -108,9 +114,7 @@ export function useWheelMotion({
   )
 
   const pan = usePanGesture({
-    // A fling can reach any row, so keep it available once all rows are mounted.
-    // Taps on the initial neighborhood can be handled while preparation continues.
-    enabled: enabled && panEnabled,
+    enabled,
     activeOffsetY: [
       -8,
       8,

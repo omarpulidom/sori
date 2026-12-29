@@ -17,14 +17,16 @@ import Animated, {
   Extrapolation,
   interpolate,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
   useSharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
-import { Artwork, preloadArtwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
+import { Artwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import { useCollectionTransition } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import {
   type TrackMenuSource,
@@ -46,6 +48,8 @@ import {
   wheelDistance,
   wheelGeometry,
   wheelIndex,
+  wheelWindowCenter,
+  wheelWindowIndices,
 } from './wheelGeometry'
 
 export { TRACK_ACTION_HEIGHT, TRACK_ACTION_WIDTH } from './wheelGeometry'
@@ -183,24 +187,6 @@ const WheelRow = memo(function WheelRow({
   )
 })
 
-const INITIAL_ROWS = 9
-const ROW_BATCH_SIZE = 16
-
-function prioritizedRows(count: number, center: number) {
-  return Array.from(
-    {
-      length: count,
-    },
-    (_, index) => index,
-  ).sort((a, b) => Math.abs(a - center) - Math.abs(b - center))
-}
-
-type RowBatch = {
-  indices: number[]
-  marker: number
-  revision: number
-}
-
 const WheelRows = memo(function WheelRows({
   tracks,
   keys,
@@ -211,7 +197,7 @@ const WheelRows = memo(function WheelRows({
   targetArtwork,
   transitioning,
   onInitialReady,
-  onPrepared,
+  prepared,
 }: {
   tracks: PlayerTrack[]
   keys: string[]
@@ -222,104 +208,17 @@ const WheelRows = memo(function WheelRows({
   targetArtwork: RefObject<ComponentRef<typeof View> | null>
   transitioning: boolean
   onInitialReady: () => void
-  onPrepared: () => void
+  prepared: boolean
 }) {
-  const order = useMemo(
-    () => prioritizedRows(tracks.length, preparationIndex),
-    [
-      tracks.length,
-      preparationIndex,
-    ],
+  const count = tracks.length
+  const [center, setCenter] = useState(preparationIndex)
+  useAnimatedReaction(
+    () => wheelWindowCenter(position.value, count),
+    (next, previous) => {
+      if (next !== previous) scheduleOnRN(setCenter, next)
+    },
   )
-  const [batch, setBatch] = useState<RowBatch>(() => {
-    const indices = order.slice(0, INITIAL_ROWS)
-    return {
-      indices,
-      marker: indices.at(-1) ?? -1,
-      revision: 0,
-    }
-  })
-  const [confirmedRevision, setConfirmedRevision] = useState(-1)
-
-  // A prefetched screen may receive a new initial song before it is opened.
-  // Keep its prepared rows and add the new focal neighborhood immediately.
-  useLayoutEffect(() => {
-    setBatch((previous) => {
-      const initial = order
-        .slice(0, INITIAL_ROWS)
-        .filter((index) => !previous.indices.includes(index))
-      if (!initial.length) return previous
-      return {
-        indices: [
-          ...previous.indices,
-          ...initial,
-        ],
-        marker: initial[initial.length - 1],
-        revision: previous.revision + 1,
-      }
-    })
-  }, [
-    order,
-  ])
-
-  const confirmBatch = useCallback(() => {
-    setConfirmedRevision((previous) => Math.max(previous, batch.revision))
-  }, [
-    batch.revision,
-  ])
-
-  useEffect(() => {
-    if (confirmedRevision !== batch.revision) return
-    onInitialReady()
-    if (batch.indices.length >= tracks.length) {
-      onPrepared()
-      return
-    }
-    // Prepare the remaining rows during idle time, including during entry.
-    // Use smaller batches while the artwork transition is running.
-    const idle = requestIdleCallback(
-      () => {
-        setBatch((previous) => {
-          if (previous.revision !== batch.revision) return previous
-          const existing = new Set(previous.indices)
-          const additions = order
-            .filter((index) => !existing.has(index))
-            .slice(0, transitioning ? ROW_BATCH_SIZE / 2 : ROW_BATCH_SIZE)
-          if (!additions.length) return previous
-          return {
-            indices: [
-              ...previous.indices,
-              ...additions,
-            ],
-            marker: additions[additions.length - 1],
-            revision: previous.revision + 1,
-          }
-        })
-      },
-      {
-        timeout: transitioning ? 250 : 120,
-      },
-    )
-    return () => cancelIdleCallback(idle)
-  }, [
-    batch,
-    confirmedRevision,
-    order,
-    tracks.length,
-    transitioning,
-    onInitialReady,
-    onPrepared,
-  ])
-
-  const indices = useMemo(
-    () =>
-      [
-        ...batch.indices,
-      ].sort((a, b) => a - b),
-    [
-      batch.indices,
-    ],
-  )
+  const indices = wheelWindowIndices(prepared ? center : preparationIndex, count, prepared)
 
   return indices.map((index) => (
     <WheelRow
@@ -330,7 +229,7 @@ const WheelRows = memo(function WheelRows({
       position={position}
       artworkRef={index === transitionIndex ? targetArtwork : undefined}
       hideArtwork={transitioning && index === transitionIndex}
-      onLayout={index === batch.marker ? confirmBatch : undefined}
+      onLayout={!prepared && index === preparationIndex ? onInitialReady : undefined}
     />
   ))
 })
@@ -376,18 +275,17 @@ export function TrackWheel({
     height: 0,
   })
   const [firstBatchKey, setFirstBatchKey] = useState<string | null>(null)
-  const [preparedKey, setPreparedKey] = useState<string | null>(null)
-  const [selection, setSelection] = useState(() => ({
-    index: startIndex,
-    key: trackKeys(tracks)[startIndex],
-  }))
-  const [menuKey, setMenuKey] = useState<string | null>(null)
   const keys = useMemo(
     () => trackKeys(tracks),
     [
       tracks,
     ],
   )
+  const [selection, setSelection] = useState(() => ({
+    index: startIndex,
+    key: keys[startIndex],
+  }))
+  const [menuKey, setMenuKey] = useState<string | null>(null)
   const sequenceKey = useMemo(
     () => JSON.stringify(keys),
     [
@@ -395,16 +293,9 @@ export function TrackWheel({
     ],
   )
   const initialReady = firstBatchKey === sequenceKey
-  const ready = preparedKey === sequenceKey && viewport.width > 0 && viewport.height > 0
   const visibleRowsReady = initialReady && viewport.width > 0 && viewport.height > 0
   const onInitialReady = useCallback(
     () => setFirstBatchKey(sequenceKey),
-    [
-      sequenceKey,
-    ],
-  )
-  const onPrepared = useCallback(
-    () => setPreparedKey(sequenceKey),
     [
       sequenceKey,
     ],
@@ -414,7 +305,6 @@ export function TrackWheel({
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reset readiness when the mounted track order changes.
   useLayoutEffect(() => {
     setFirstBatchKey(null)
-    setPreparedKey(null)
   }, [
     sequenceKey,
   ])
@@ -519,7 +409,6 @@ export function TrackWheel({
     keys,
     metrics,
     enabled: isFocused && visibleRowsReady && !transitioning && tracks.length > 0,
-    panEnabled: ready,
     reducedMotion,
     onSettled: settleSelection,
     onPlay: play,
@@ -593,14 +482,15 @@ export function TrackWheel({
       handledFocus.current = undefined
       return
     }
-    if (!isFocused || transitioning || !ready || handledFocus.current === focusRequest) return
+    if (!isFocused || transitioning || !visibleRowsReady || handledFocus.current === focusRequest)
+      return
     handledFocus.current = focusRequest
     focus(focusRequest.index)
   }, [
     focusRequest,
     isFocused,
     transitioning,
-    ready,
+    visibleRowsReady,
     focus,
   ])
 
@@ -635,33 +525,6 @@ export function TrackWheel({
     transitioning,
     collectionKey,
     cancel,
-  ])
-
-  useEffect(() => {
-    const sources = new Map<PlayerTrack['artwork'], number>()
-    tracks.forEach((track, index) => {
-      const distance = Math.abs(index - startIndex)
-      const previous = sources.get(track.artwork)
-      if (previous === undefined || distance < previous) sources.set(track.artwork, distance)
-    })
-    const ordered = [
-      ...sources.entries(),
-    ]
-      .sort((a, b) => a[1] - b[1])
-      .map(([source]) => source)
-    let canceled = false
-    async function prewarm() {
-      for (let i = 0; i < ordered.length && !canceled; i += 3) {
-        await Promise.all(ordered.slice(i, i + 3).map(preloadArtwork))
-      }
-    }
-    void prewarm()
-    return () => {
-      canceled = true
-    }
-  }, [
-    tracks,
-    startIndex,
   ])
 
   function onAccessibilityAction(event: AccessibilityActionEvent) {
@@ -727,11 +590,11 @@ export function TrackWheel({
                   metrics={metrics}
                   position={position}
                   transitionIndex={startIndex}
-                  preparationIndex={transitioning || ready ? startIndex : focalIndex}
+                  preparationIndex={transitioning ? startIndex : focalIndex}
                   targetArtwork={targetArtwork}
                   transitioning={transitioning}
                   onInitialReady={onInitialReady}
-                  onPrepared={onPrepared}
+                  prepared={initialReady}
                 />
               </ScrollEdgeMask>
               <View
