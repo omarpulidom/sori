@@ -6,6 +6,7 @@ import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { measureWork } from '@/lib/diagnostics/performance'
 import { readSongArtworkUris } from '@/store/songArtwork'
 import { ARTWORK_MAX_PIXELS, fullArtworkUri } from './artworkUrl'
+import type { PlayerTrack } from './musicData'
 import { getMusicRepository } from './musicDb/database'
 
 const sessionDirectory = new Directory(Paths.cache, 'sori-artwork-session')
@@ -30,9 +31,8 @@ const pending = new Map<
 >()
 let libraryUris = new Map<string, string>()
 let releaseArtistKeys = new Set<string>()
-let initialization: Promise<void> | undefined
+const sessionPrefix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-`
 let libraryRevision = 0
-let libraryWorker: Promise<void> | undefined
 let fileSequence = 0
 let nextArtworkAttemptId = 0
 
@@ -45,7 +45,17 @@ export function isRemoteArtwork(uri?: string): uri is string {
 }
 
 function fileName() {
-  return `${Date.now().toString(36)}-${++fileSequence}-${Math.random().toString(36).slice(2)}.img`
+  return `${sessionPrefix}${++fileSequence}.img`
+}
+
+// Failed housekeeping must not hide an already decoded image. Only the
+// inventory pass treats a deletion error as a reason to disable further purging.
+function removeUnindexed(file?: File) {
+  try {
+    if (file?.exists) file.delete()
+  } catch {
+    // The next cold inventory can retry files left behind.
+  }
 }
 
 function persistentFile(key: string) {
@@ -108,7 +118,7 @@ async function optimizeArtwork(file: File, enterStage: (stage: string) => void):
       if (!optimized.size) throw new Error('Portada redimensionada vacía')
       return optimized
     } catch (error) {
-      if (optimized.exists) optimized.delete()
+      removeUnindexed(optimized)
       throw error
     }
   } finally {
@@ -117,7 +127,8 @@ async function optimizeArtwork(file: File, enterStage: (stage: string) => void):
       // Only our local files survive; clear Expo Image's intermediate disk copies
       // after the active resize operations have completed.
       cleanupTimer = setTimeout(() => {
-        if (activeOptimizations === 0) nativeCleanup = ExpoImage.clearDiskCache().catch(() => false)
+        if (activeOptimizations === 0 && maintenance?.canRun())
+          nativeCleanup = ExpoImage.clearDiskCache().catch(() => false)
       }, 500)
     }
   }
@@ -131,16 +142,15 @@ async function persistArtwork(
 ) {
   if ((!libraryUris.has(key) && !releaseArtistKeys.has(key)) || persistentFile(key)?.exists) return
   const startedAt = performance.now()
-  libraryDirectory.create({
-    idempotent: true,
-    intermediates: true,
-  })
   const destination = new File(libraryDirectory, fileName())
   try {
-    // An unpublished session file has no active view pointing to its URI.
-    if (unpublished) await file.move(destination)
-    else await file.copy(destination)
-    if (!destination.size) throw new Error('Portada vacía')
+    libraryDirectory.create({
+      idempotent: true,
+      intermediates: true,
+    })
+    // Publish the index last. A partial copy must never replace the visible file.
+    await file.copy(destination)
+    if (!destination.size || destination.size !== file.size) throw new Error('Portada vacía')
     libraryIndex.set(key, destination.name)
     files.set(key, destination)
     diagnostic('artwork', 'library_write_finished', {
@@ -159,7 +169,7 @@ async function persistArtwork(
       },
       'warn',
     )
-    if (destination.exists) destination.delete()
+    removeUnindexed(destination)
     if (__DEV__)
       console.log(
         '[Artwork] No se pudo guardar la portada',
@@ -167,21 +177,15 @@ async function persistArtwork(
       )
     return
   }
-  const legacy = legacySources.get(key)
-  if (legacy) {
-    libraryIndex.remove(legacy.key)
-    legacySources.delete(key)
-    // The new file is already indexed; an old file that cannot be removed is
-    // cleaned up during the next cold start.
-    try {
-      if (legacy.file.exists && legacy.file.uri !== destination.uri) legacy.file.delete()
-    } catch (error) {
-      if (__DEV__)
-        console.log(
-          '[Artwork] No se pudo eliminar la portada anterior',
-          error instanceof Error ? error.name : '',
-        )
+  try {
+    if (unpublished) removeUnindexed(file)
+    const legacy = legacySources.get(key)
+    if (legacy) {
+      libraryIndex.remove(legacy.key)
+      legacySources.delete(key)
     }
+  } catch {
+    // The indexed copy is already valid. Leave temporary files for the next launch.
   }
 }
 
@@ -256,7 +260,7 @@ async function downloadArtwork(
     }
     if (!download.size) throw new Error('Portada vacía')
     optimized = await optimizeArtwork(download, enterStage)
-    if (optimized.uri !== download.uri && download.exists) download.delete()
+    if (optimized.uri !== download.uri) removeUnindexed(download)
     // The image is decoded and verified locally before we publish it.
     enterStage('library_write')
     await persistArtwork(key, optimized, artworkAttemptId, true)
@@ -288,8 +292,8 @@ async function downloadArtwork(
       },
       'warn',
     )
-    if (download?.exists) download.delete()
-    if (optimized?.exists && optimized.uri !== download?.uri) optimized.delete()
+    removeUnindexed(download)
+    if (optimized?.uri !== download?.uri) removeUnindexed(optimized)
     if (legacy && download) return downloadArtwork(uri, key, artworkAttemptId, false)
     return undefined
   } finally {
@@ -339,144 +343,215 @@ export function discardArtwork(uri: string, localUri: string) {
   files.delete(key)
   const persistent = persistentFile(key)
   libraryIndex.remove(key)
-  if (cached.exists) cached.delete()
-  if (persistent?.exists) persistent.delete()
+  removeUnindexed(cached)
+  if (persistent?.uri !== cached.uri) removeUnindexed(persistent)
 }
 
-function readLibraryUris() {
-  const uris = [
-    ...getMusicRepository().readLibraryArtworkUris(),
-    ...readSongArtworkUris(),
-  ]
-  return new Map(
-    uris.filter(isRemoteArtwork).map((uri) => [
-      artworkKey(uri),
-      uri,
-    ]),
+type Maintenance = {
+  canRun: () => boolean
+  queue: () => readonly PlayerTrack[]
+}
+let maintenance: Maintenance | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+let running = false
+let dirty = false
+let purgePending = true
+const pageSize = 32
+const yieldPage = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+export function initializeArtworkCache() {
+  // The MMKV index is already open. Resolve individual visible covers on demand.
+  releaseArtistKeys = new Set(
+    readNewReleaseArtistArtwork().map(({ artworkUri }) => artworkKey(artworkUri)),
   )
+}
+
+export function startArtworkMaintenance(options: Maintenance) {
+  maintenance = options
+  refreshLibraryArtwork()
+  return () => {
+    if (maintenance !== options) return
+    maintenance = undefined
+    ++libraryRevision
+    clearTimeout(timer)
+    timer = undefined
+  }
 }
 
 export function refreshLibraryArtwork() {
-  const next = measureWork(
-    'artwork_maintenance',
-    (fields) => {
-      const items = readLibraryUris()
-      fields.count = items.size
-      return items
-    },
-    'refresh',
-  )
-  const unchanged =
-    next.size === libraryUris.size &&
-    [
-      ...next.keys(),
-    ].every((key) => libraryUris.has(key))
-  libraryUris = next
-  if (libraryWorker && unchanged) return
   ++libraryRevision
-  if (libraryWorker) return
-  libraryWorker = (async () => {
-    let revision: number
-    do {
-      revision = libraryRevision
-      // Persist all known library covers, including items outside the visible list.
-      for (const [key, uri] of libraryUris) {
-        if (revision !== libraryRevision) break
-        if (!persistentFile(key)?.exists) await cacheArtwork(uri)
-      }
-    } while (revision !== libraryRevision)
-  })()
-    .catch((error) => {
-      if (__DEV__)
-        console.log('[Artwork] Caché de biblioteca', error instanceof Error ? error.name : 'Error')
-    })
-    .finally(() => {
-      libraryWorker = undefined
-    })
+  dirty = true
+  resumeArtworkMaintenance()
 }
 
-export function initializeArtworkCache() {
-  const startedAt = performance.now()
-  let stage = 'session_cleanup'
-  initialization ??= (async () => {
-    const retained = new Set<string>()
+export function resumeArtworkMaintenance() {
+  if (running || timer || !dirty || !maintenance?.canRun()) return
+  timer = setTimeout(() => {
+    timer = undefined
+    if (!maintenance?.canRun()) return
+    running = true
+    dirty = false
+    const revision = libraryRevision
+    const valid = () => revision === libraryRevision && !!maintenance?.canRun()
+    void maintainLibrary(maintenance, valid)
+      .catch((error) => {
+        diagnosticFailure('artwork', 'maintenance_failed', error, {}, 'warn')
+      })
+      .finally(() => {
+        running = false
+        if (!valid()) dirty = true
+        resumeArtworkMaintenance()
+      })
+  }, 100)
+}
+
+async function maintainLibrary(options: Maintenance, valid: () => boolean) {
+  const next = new Map<string, string>()
+  for await (const page of getMusicRepository().libraryArtworkPages()) {
+    if (!valid()) return
     measureWork(
       'artwork_maintenance',
       (fields) => {
-        try {
-          if (sessionDirectory.exists) sessionDirectory.delete()
-        } catch (error) {
-          // Temporary files have unique names and can be left for the OS to purge.
-          diagnosticFailure('artwork', 'session_cleanup_failed', error, {}, 'warn')
-        }
-        stage = 'read_library'
-        libraryUris = readLibraryUris()
-        releaseArtistKeys = new Set(
-          readNewReleaseArtistArtwork().map(({ artworkUri }) => artworkKey(artworkUri)),
+        fields.count = page.length
+        for (const uri of page) if (isRemoteArtwork(uri)) next.set(artworkKey(uri), uri)
+      },
+      'refresh',
+    )
+    await yieldPage()
+  }
+  if (!valid()) return
+  let overrides = 0
+  for (const uri of readSongArtworkUris()) {
+    if (!valid()) return
+    if (isRemoteArtwork(uri)) next.set(artworkKey(uri), uri)
+    if (++overrides % pageSize === 0) await yieldPage()
+  }
+  if (!valid()) return
+  libraryUris = next
+  if (purgePending) {
+    try {
+      const queued = new Set<string>()
+      let count = 0
+      for (const track of options.queue()) {
+        if (!valid()) return
+        const uri = track.catalogItem?.artworkUri
+        if (isRemoteArtwork(uri)) queued.add(artworkKey(uri))
+        const artwork = track.artwork
+        if (
+          artwork &&
+          typeof artwork === 'object' &&
+          'uri' in artwork &&
+          isRemoteArtwork(artwork.uri)
         )
-        stage = 'reconcile_index'
-        let inspected = 0,
-          deleted = 0
-        for (const key of libraryIndex.getAllKeys()) {
-          inspected++
-          const file = persistentFile(key)
-          if (
-            (libraryUris.has(key) || releaseArtistKeys.has(key)) &&
-            file?.exists &&
-            file.size > 0
-          ) {
-            retained.add(file.name)
-          } else if (
-            isRemoteArtwork(key) &&
-            libraryUris.has(artworkKey(key)) &&
-            file?.exists &&
-            file.size > 0
-          ) {
-            const updatedKey = artworkKey(key)
-            if (!persistentFile(updatedKey)?.exists && !legacySources.has(updatedKey)) {
-              legacySources.set(updatedKey, {
-                key,
-                file,
-              })
-              retained.add(file.name)
-            } else libraryIndex.remove(key)
-          } else libraryIndex.remove(key)
+          queued.add(artworkKey(artwork.uri))
+        if (++count % pageSize === 0) await yieldPage()
+      }
+      if (!valid()) return
+      await purgeOldFiles(queued, valid)
+      if (valid()) purgePending = false
+    } catch (error) {
+      purgePending = false
+      diagnosticFailure('artwork', 'purge_failed', error, {}, 'warn')
+    }
+  }
+  let count = 0
+  for (const [key, uri] of next) {
+    if (!valid()) return
+    const file = persistentFile(key)
+    if (!file?.exists || !file.size) await cacheArtwork(uri)
+    if (++count % pageSize === 0) await yieldPage()
+  }
+}
+
+async function purgeOldFiles(queued: Set<string>, valid: () => boolean) {
+  const indexed = new Map<string, string[]>()
+  const keys = measureWork(
+    'artwork_maintenance',
+    (fields) => {
+      const keys = libraryIndex.getAllKeys()
+      fields.count = keys.length
+      return keys
+    },
+    'init',
+  )
+  for (let i = 0; i < keys.length; i += pageSize) {
+    if (!valid()) return
+    for (const key of keys.slice(i, i + pageSize)) {
+      const file = persistentFile(key)
+      if (!file?.exists || !file.size) {
+        if (!pending.has(key)) libraryIndex.remove(key)
+        continue
+      }
+      const aliases = indexed.get(file.name) ?? []
+      aliases.push(key)
+      indexed.set(file.name, aliases)
+      if (isRemoteArtwork(key)) {
+        const updatedKey = artworkKey(key)
+        if (
+          libraryUris.has(updatedKey) &&
+          !persistentFile(updatedKey)?.exists &&
+          !legacySources.has(updatedKey)
+        ) {
+          legacySources.set(updatedKey, {
+            key,
+            file,
+          })
         }
-        stage = 'prune_files'
-        if (libraryDirectory.exists) {
-          for (const file of libraryDirectory.list()) {
-            if (file instanceof File && !retained.has(file.name)) {
-              file.delete()
-              deleted++
-            }
-          }
-        }
-        fields.count = inspected
-        fields.deleted = deleted
-        fields.retained = retained.size
+      }
+    }
+    await yieldPage()
+  }
+
+  function referenced(key: string) {
+    const current = isRemoteArtwork(key) ? artworkKey(key) : key
+    return (
+      libraryUris.has(current) ||
+      queued.has(current) ||
+      releaseArtistKeys.has(current) ||
+      pending.has(current) ||
+      files.has(current) ||
+      legacySources.has(current)
+    )
+  }
+
+  for (const directory of [
+    sessionDirectory,
+    libraryDirectory,
+  ]) {
+    if (!valid()) return
+    if (!directory.exists) continue
+    const entries = measureWork(
+      'artwork_maintenance',
+      (fields) => {
+        const entries = directory.list()
+        fields.count = entries.length
+        return entries
       },
       'init',
     )
-    stage = 'clear_image_cache'
-    const cleared = await Promise.allSettled([
-      ExpoImage.clearMemoryCache(),
-      ExpoImage.clearDiskCache(),
-    ])
-    stage = 'schedule_library_refresh'
-    refreshLibraryArtwork()
-    diagnostic('artwork', 'cache_initialized', {
-      elapsedMs: performance.now() - startedAt,
-      entries: libraryUris.size,
-      retained: retained.size,
-      memoryCleared: cleared[0].status === 'fulfilled' && cleared[0].value,
-      diskCleared: cleared[1].status === 'fulfilled' && cleared[1].value,
-    })
-  })().catch((error: unknown) => {
-    diagnosticFailure('artwork', 'cache_initialization_error', error, {
-      stage,
-      elapsedMs: performance.now() - startedAt,
-    })
-    throw error
-  })
-  return initialization
+    for (let i = 0; i < entries.length; i += pageSize) {
+      if (!valid()) return
+      measureWork(
+        'artwork_maintenance',
+        (fields) => {
+          let deleted = 0
+          const page = entries.slice(i, i + pageSize)
+          for (const file of page) {
+            if (!(file instanceof File) || file.name.startsWith(sessionPrefix)) continue
+            const aliases = directory === libraryDirectory ? (indexed.get(file.name) ?? []) : []
+            // No await between the final reference check, deletion and index update.
+            if (!valid() || aliases.some(referenced)) continue
+            file.delete()
+            for (const key of aliases)
+              if (libraryIndex.getString(key) === file.name) libraryIndex.remove(key)
+            deleted++
+          }
+          fields.count = page.length
+          fields.deleted = deleted
+        },
+        'init',
+      )
+      await yieldPage()
+    }
+  }
 }

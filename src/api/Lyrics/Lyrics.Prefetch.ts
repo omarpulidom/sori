@@ -1,6 +1,6 @@
 import { AppState } from 'react-native'
 import { beginWork } from '@/lib/diagnostics/performance'
-import { catalogTrack, readTrackItem } from '@/lib/musicData'
+import { catalogTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { queryClient } from '@/lib/qc'
 import { usePlayerStore } from '@/store/player'
@@ -8,6 +8,7 @@ import { useTrackDownloads } from '@/store/trackDownloads'
 import {
   clearStaleResumeLyrics,
   currentLyricsInput,
+  deferLyricsLookup,
   lyricsInput,
   lyricsQuery,
   saveCurrentLyrics,
@@ -15,7 +16,7 @@ import {
 
 export function startLyricsPrefetch() {
   const repository = getMusicRepository()
-  const attemptedDownloads = new Set<string>()
+  let changed = false
   let working = false
   let stopped = false
 
@@ -34,7 +35,7 @@ export function startLyricsPrefetch() {
     const cached = queryClient.getQueryData(query.queryKey)
     if (cached) {
       saveCurrentLyrics(input, cached)
-    } else if (state.isPlaying) {
+    } else if (state.isPlaying && !deferLyricsLookup(input.id, input.providerId)) {
       void queryClient.fetchQuery(query).then(
         (lyrics) => {
           if (lyrics) saveCurrentLyrics(input, lyrics)
@@ -44,64 +45,67 @@ export function startLyricsPrefetch() {
     }
   }
 
+  function canScan() {
+    const state = usePlayerStore.getState()
+    return (
+      !stopped &&
+      AppState.currentState !== 'background' &&
+      (!state.playRequested || state.isPlaying)
+    )
+  }
+
   async function prefetchDownloads() {
-    if (working || stopped || AppState.currentState === 'background') return
+    changed = true
+    if (working || !canScan()) return
     working = true
     const work = beginWork('lyrics_scan')
-    const initial = attemptedDownloads.size
-    let hits = 0,
-      failures = 0
-    let completed = false
+    const pageSize = 32
+    let count = 0,
+      failures = 0,
+      deferred = 0
     try {
-      while (!stopped && AppState.currentState !== 'background') {
-        const next = work.run(() => {
-          while (true) {
-            const record = useTrackDownloads
-              .getState()
-              .readyRecords.find((item) => item.fileName && !attemptedDownloads.has(item.fileName))
-            if (!record?.fileName || !record.providerId) return
-            attemptedDownloads.add(record.fileName)
-            const item = readTrackItem(record.trackId)
-            if (!item) continue
-            if (repository.readDownloadLyrics(record.trackId, record.providerId)) {
-              hits++
-              continue
-            }
-            return {
-              providerId: record.providerId,
-              trackId: record.trackId,
-              input: lyricsInput(
-                catalogTrack(item),
-                record.providerId,
-                record.durationMs,
-                record.trackId,
-              ),
-            }
+      let cursor = ''
+      while (canScan()) {
+        if (changed) cursor = ''
+        changed = false
+        const page = work.run(() => repository.readPendingLyrics(cursor, pageSize))
+        if (!page.length) break
+        cursor = page[page.length - 1].trackId
+        const due = page.filter((row) => !deferLyricsLookup(row.trackId, row.providerId))
+        deferred += page.length - due.length
+        const items = work.run(() =>
+          repository.readCatalogByIds(
+            'song',
+            due.map((row) => row.trackId),
+          ),
+        )
+        // One background consumer leaves the active track its own lane.
+        for (const { trackId, providerId, durationMs } of due) {
+          if (changed || !canScan()) break
+          const item = items.get(trackId)
+          if (!item) continue
+          const input = lyricsInput(catalogTrack(item), providerId, durationMs, trackId)
+          count++
+          try {
+            const lyrics = await queryClient.fetchQuery(lyricsQuery(input))
+            if (!stopped && lyrics)
+              work.run(() => repository.writeDownloadLyrics(trackId, providerId, lyrics))
+          } catch {
+            failures++
           }
-        })
-        if (!next) break
-        const { input, trackId, providerId } = next
-        try {
-          const lyrics = await queryClient.fetchQuery(lyricsQuery(input))
-          if (lyrics) work.run(() => repository.writeDownloadLyrics(trackId, providerId, lyrics))
-        } catch {
-          failures++
-          // A failed lookup can be retried when the app next becomes active.
         }
+        if (!changed && page.length < pageSize) break
+        await new Promise((resolve) => setTimeout(resolve, 0))
       }
-      completed = true
+      if (!canScan()) changed = true
+    } catch {
+      failures++
     } finally {
       working = false
-      work.fields.count = attemptedDownloads.size - initial
-      work.fields.hits = hits
+      work.fields.count = count
+      work.fields.deferred = deferred
       work.fields.failures = failures
-      work.finish(
-        !completed || failures
-          ? 'error'
-          : stopped || AppState.currentState === 'background'
-            ? 'cancelled'
-            : 'ok',
-      )
+      work.finish(failures ? 'error' : !canScan() ? 'cancelled' : 'ok')
     }
   }
 
@@ -113,6 +117,7 @@ export function startLyricsPrefetch() {
       (state.isPlaying && !previous.isPlaying)
     )
       prefetchCurrent()
+    if (changed && !working && canScan()) void prefetchDownloads()
   })
   const downloads = useTrackDownloads.subscribe((state, previous) => {
     if (state.readyRecords === previous.readyRecords) return
@@ -121,7 +126,6 @@ export function startLyricsPrefetch() {
   })
   const appState = AppState.addEventListener('change', (state) => {
     if (state !== 'active') return
-    attemptedDownloads.clear()
     prefetchCurrent()
     void prefetchDownloads()
   })

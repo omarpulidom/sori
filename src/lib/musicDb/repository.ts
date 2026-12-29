@@ -18,6 +18,44 @@ import type {
 import { MUSIC_TRACK_PREFIX, musicTrackId } from './models'
 import { initializeMusicSchema, type MusicDatabase } from './schema'
 
+const libraryArtworkSql = `
+  WITH library_tracks AS (
+    SELECT track_id FROM saved_tracks WHERE membership = 1 OR favorite_position IS NOT NULL
+    UNION
+    SELECT track_id FROM audio_downloads
+    UNION
+    SELECT album_tracks.track_id FROM album_tracks
+    JOIN saved_albums ON saved_albums.album_id = album_tracks.album_id
+    LEFT JOIN saved_tracks ON saved_tracks.track_id = album_tracks.track_id
+    WHERE (saved_albums.added_at IS NOT NULL OR saved_albums.favorite_position IS NOT NULL)
+      AND COALESCE(saved_tracks.membership, 1) = 1
+    UNION
+    SELECT playlist_entries.track_id FROM playlist_entries
+    JOIN playlists ON playlists.id = playlist_entries.playlist_id
+    WHERE COALESCE(playlists.removed_from_library, 0) = 0
+  )
+  SELECT artwork_uri FROM albums JOIN saved_albums ON saved_albums.album_id = albums.id
+  WHERE artwork_uri IS NOT NULL
+  UNION
+  SELECT artwork_uri FROM artists JOIN saved_artists ON saved_artists.artist_id = artists.id
+  WHERE artwork_uri IS NOT NULL
+  UNION
+  SELECT artwork_uri FROM tracks JOIN library_tracks ON library_tracks.track_id = tracks.id
+  WHERE artwork_uri IS NOT NULL
+  UNION
+  SELECT albums.artwork_uri FROM albums JOIN tracks ON tracks.album_id = albums.id
+  JOIN library_tracks ON library_tracks.track_id = tracks.id
+  WHERE albums.artwork_uri IS NOT NULL
+  UNION
+  SELECT albums.artwork_uri FROM tracks
+  JOIN library_tracks ON library_tracks.track_id = tracks.id
+  JOIN json_each(tracks.catalog_json, '$.albumAppearances') AS appearances
+  JOIN albums ON albums.id = json_extract(appearances.value, '$.id')
+  WHERE albums.artwork_uri IS NOT NULL
+  UNION
+  SELECT artwork_uri FROM playlists
+  WHERE artwork_uri IS NOT NULL AND COALESCE(removed_from_library, 0) = 0`
+
 const PLAYLIST_PREFIX = 'youtube-music:playlist:'
 
 type SavedRow = {
@@ -390,6 +428,36 @@ export class MusicRepository {
       }))
   }
 
+  readPendingLyrics(after: string, limit: number) {
+    // Both tables have a track_id primary key. A replacement audio variant
+    // invalidates only that download. Never transfer cached lyrics into JS.
+    return this.db.getAllSync<{
+      trackId: string
+      providerId: string
+      durationMs: number
+    }>(
+      `SELECT d.track_id AS trackId, d.provider_id AS providerId, d.duration_ms AS durationMs
+       FROM audio_downloads d
+       WHERE d.track_id > ? AND d.status = 'ready'
+         AND NOT EXISTS (
+           SELECT 1 FROM download_lyrics l
+           WHERE l.track_id = d.track_id AND l.provider_id = d.provider_id
+             AND CASE WHEN json_valid(l.lyrics_json) THEN
+               json_type(l.lyrics_json, '$.source') = 'text' AND
+               CASE json_extract(l.lyrics_json, '$.kind')
+                 WHEN 'instrumental' THEN 1
+                 WHEN 'plain' THEN json_type(l.lyrics_json, '$.text') = 'text'
+                   AND length(json_extract(l.lyrics_json, '$.text')) > 0
+                 WHEN 'synced' THEN json_array_length(l.lyrics_json, '$.lines') > 0
+                 ELSE 0 END
+             ELSE 0 END
+         )
+       ORDER BY d.track_id LIMIT ?`,
+      after,
+      limit,
+    )
+  }
+
   readDownloadLyrics(trackId: string, providerId: string): Lyrics | undefined {
     const row = this.db.getFirstSync<{
       lyrics_json: string
@@ -713,45 +781,28 @@ export class MusicRepository {
     return this.db
       .getAllSync<{
         artwork_uri: string
-      }>(
-        `WITH library_tracks AS (
-         SELECT track_id FROM saved_tracks WHERE membership = 1 OR favorite_position IS NOT NULL
-         UNION
-         SELECT track_id FROM audio_downloads
-         UNION
-         SELECT album_tracks.track_id FROM album_tracks
-         JOIN saved_albums ON saved_albums.album_id = album_tracks.album_id
-         LEFT JOIN saved_tracks ON saved_tracks.track_id = album_tracks.track_id
-         WHERE (saved_albums.added_at IS NOT NULL OR saved_albums.favorite_position IS NOT NULL)
-           AND COALESCE(saved_tracks.membership, 1) = 1
-         UNION
-         SELECT playlist_entries.track_id FROM playlist_entries
-         JOIN playlists ON playlists.id = playlist_entries.playlist_id
-         WHERE COALESCE(playlists.removed_from_library, 0) = 0
-       )
-       SELECT artwork_uri FROM albums JOIN saved_albums ON saved_albums.album_id = albums.id
-       WHERE artwork_uri IS NOT NULL
-       UNION
-       SELECT artwork_uri FROM artists JOIN saved_artists ON saved_artists.artist_id = artists.id
-       WHERE artwork_uri IS NOT NULL
-       UNION
-       SELECT artwork_uri FROM tracks JOIN library_tracks ON library_tracks.track_id = tracks.id
-       WHERE artwork_uri IS NOT NULL
-       UNION
-       SELECT albums.artwork_uri FROM albums JOIN tracks ON tracks.album_id = albums.id
-       JOIN library_tracks ON library_tracks.track_id = tracks.id
-       WHERE albums.artwork_uri IS NOT NULL
-       UNION
-       SELECT albums.artwork_uri FROM tracks
-       JOIN library_tracks ON library_tracks.track_id = tracks.id
-       JOIN json_each(tracks.catalog_json, '$.albumAppearances') AS appearances
-       JOIN albums ON albums.id = json_extract(appearances.value, '$.id')
-       WHERE albums.artwork_uri IS NOT NULL
-       UNION
-       SELECT artwork_uri FROM playlists
-       WHERE artwork_uri IS NOT NULL AND COALESCE(removed_from_library, 0) = 0`,
-      )
+      }>(libraryArtworkSql)
       .map((row) => row.artwork_uri)
+  }
+
+  // Keep one SQLite cursor for the UNION instead of rebuilding it per page.
+  async *libraryArtworkPages() {
+    const rows = this.db.getEachAsync
+      ? this.db.getEachAsync<{
+          artwork_uri: string
+        }>(libraryArtworkSql)
+      : this.db.getAllSync<{
+          artwork_uri: string
+        }>(libraryArtworkSql)
+    let page: string[] = []
+    for await (const row of rows) {
+      page.push(row.artwork_uri)
+      if (page.length === 64) {
+        yield page
+        page = []
+      }
+    }
+    if (page.length) yield page
   }
 
   readAlbumLibrary(): AlbumLibraryData {

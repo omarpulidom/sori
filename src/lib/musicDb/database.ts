@@ -19,6 +19,7 @@ export function getMusicRepository() {
       execSync: db.execSync.bind(db),
       runSync: db.runSync.bind(db),
       getAllSync: db.getAllSync.bind(db),
+      getEachAsync: db.getEachAsync.bind(db),
       getFirstSync: db.getFirstSync.bind(db),
       withTransactionSync(task) {
         const start = Date.now()

@@ -4,7 +4,8 @@ import { backfillLibraryDates, libraryDateSchema } from './libraryDates'
 export type MusicDatabase = Pick<
   SQLiteDatabase,
   'execSync' | 'runSync' | 'getAllSync' | 'getFirstSync' | 'withTransactionSync'
->
+> &
+  Partial<Pick<SQLiteDatabase, 'getEachAsync'>>
 
 export const MUSIC_DATABASE_VERSION = 11
 

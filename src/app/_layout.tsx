@@ -12,8 +12,13 @@ import { FloatingDockHost } from '@/components/Elements/TabDock/FloatingTabBar'
 import { AppFonts } from '@/components/fonts/fonts'
 import { AppProviders } from '@/components/Providers/AppProviders'
 import { PlaybackProvider } from '@/components/Providers/PlaybackProvider'
-import { initializeArtworkCache, refreshLibraryArtwork } from '@/lib/artworkCache'
-import { diagnostic, initializeDiagnostics } from '@/lib/diagnostics'
+import {
+  initializeArtworkCache,
+  refreshLibraryArtwork,
+  resumeArtworkMaintenance,
+  startArtworkMaintenance,
+} from '@/lib/artworkCache'
+import { diagnostic, diagnosticFailure, initializeDiagnostics } from '@/lib/diagnostics'
 import { diagnosticCrash } from '@/lib/diagnostics/events'
 import { sampleJsDelay } from '@/lib/diagnostics/jsDelay'
 import { measureWork, performanceRecorder } from '@/lib/diagnostics/performance'
@@ -201,22 +206,27 @@ export default function RootLayout() {
     pathname,
   ])
 
-  const [cacheReady, setCacheReady] = useState(false)
+  const [maintenanceReady, setMaintenanceReady] = useState(false)
   useEffect(() => {
-    let mounted = true
     startupOnce('artwork_begin')
-    void initializeArtworkCache()
-      .then(() => {
-        if (!mounted) return
-        startupOnce('artwork_ready')
-        preloadInitialHomeAlbumArtwork()
-        startupOnce('artwork_preload_scheduled')
-        setCacheReady(true)
-      })
-      .catch((error) => {
-        if (__DEV__) console.log('[Artwork] Error al inicializar caché', error)
-        if (mounted) setCacheReady(true)
-      })
+    try {
+      initializeArtworkCache()
+      startupOnce('artwork_ready')
+      preloadInitialHomeAlbumArtwork()
+      startupOnce('artwork_preload_scheduled')
+    } catch (error) {
+      diagnosticFailure('artwork', 'preload_failed', error, {}, 'warn')
+    }
+  }, [])
+  useEffect(() => {
+    if (!maintenanceReady) return
+    const stop = startArtworkMaintenance({
+      canRun: () => {
+        const state = usePlayerStore.getState()
+        return AppState.currentState === 'active' && (!state.playRequested || state.isPlaying)
+      },
+      queue: () => usePlayerStore.getState().queue,
+    })
     const refresh = () => refreshLibraryArtwork()
     const subscriptions = [
       useAlbumLibrary.subscribe(refresh),
@@ -228,6 +238,11 @@ export default function RootLayout() {
       usePlaylistStore.subscribe(refresh),
       usePlayerStore.subscribe((state, previous) => {
         if (state.queue !== previous.queue) refresh()
+        else if (
+          state.playRequested !== previous.playRequested ||
+          state.isPlaying !== previous.isPlaying
+        )
+          resumeArtworkMaintenance()
       }),
     ]
     const appState = AppState.addEventListener('change', (state) => {
@@ -237,13 +252,15 @@ export default function RootLayout() {
       if (state === 'active') refresh()
     })
     return () => {
-      mounted = false
+      stop()
       appState.remove()
       for (const unsubscribe of subscriptions) unsubscribe()
     }
-  }, [])
+  }, [
+    maintenanceReady,
+  ])
 
-  const appReady = cacheReady && (loaded || !!error)
+  const appReady = loaded || !!error
   const warmupPending = catalogLoad === 'pending' || webViewLoad === 'pending'
   useEffect(() => {
     if (!appReady || startupFrameLogged.current) return
@@ -275,7 +292,10 @@ export default function RootLayout() {
     splashHiddenAt.current = now
     startupOnce('hide_requested')
     void SplashScreen.hideAsync()
-    requestAnimationFrame(() => startupOnce('js_frame_after_hide'))
+    requestAnimationFrame(() => {
+      startupOnce('js_frame_after_hide')
+      setMaintenanceReady(true)
+    })
     const startupJsDelayMs = stopStartupSampling.current?.()
     stopStartupSampling.current = undefined
     diagnostic('app', 'splash_hidden', {

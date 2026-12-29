@@ -73,8 +73,7 @@ export function setSongArtwork(ids: readonly string[], uri?: string) {
   useSongArtwork.getState().setArtwork(ids, uri)
 }
 
-export function readSongArtworkUris() {
-  return Array.from(
-    new Set(Object.values(useSongArtwork.getState().overrides).map(({ uri }) => uri)),
-  )
+export function* readSongArtworkUris() {
+  const { overrides } = useSongArtwork.getState()
+  for (const id in overrides) yield overrides[id].uri
 }

@@ -4,6 +4,7 @@ import { clientStorage } from '@/lib/mmkv'
 import type { PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { type DownloadRecord, MUSIC_TRACK_PREFIX } from '@/lib/musicDb/models'
+import { queryClient } from '@/lib/qc'
 import { usePlayerStore } from '@/store/player'
 import { findDownload, useTrackDownloads } from '@/store/trackDownloads'
 import { type Lyrics, LyricsSchema, type LyricsTrack } from './Lyrics.Schemas'
@@ -61,12 +62,11 @@ export function currentLyricsInput(
   downloads: readonly DownloadRecord[],
 ) {
   const restoredProvider = resumeLyrics?.trackId === track.id ? resumeLyrics.providerId : undefined
-  const activeProvider = providerId ?? restoredProvider
   const download = findDownload(downloads, track.id, track.catalogItem)
-  if (download?.providerId && (!activeProvider || download.providerId === activeProvider))
+  if (download?.providerId && (!providerId || download.providerId === providerId))
     return lyricsInput(track, download.providerId, download.durationMs, download.trackId)
 
-  return lyricsInput(track, activeProvider, durationMs || track.durationMs)
+  return lyricsInput(track, providerId ?? restoredProvider, durationMs || track.durationMs)
 }
 
 function currentLyricsRequest() {
@@ -117,13 +117,29 @@ function localLyrics(input: LyricsTrack) {
     return resumeLyrics.lyrics
 }
 
+const missingRetryMs = 5 * 60_000
+const failureRetryMs = 60_000
+
+function lyricsKey(id?: string, providerId?: string) {
+  return [
+    'lyrics',
+    id,
+    providerId,
+  ] as const
+}
+
+// A negative result is different from a temporary network error. Use the
+// query timestamps so panel requests and prefetch share the same cooldown.
+export function deferLyricsLookup(id: string, providerId?: string) {
+  const state = queryClient.getQueryState(lyricsKey(id, providerId))
+  if (!state) return false
+  if (state.status === 'error') return Date.now() - state.errorUpdatedAt < failureRetryMs
+  return state.data === null && Date.now() - state.dataUpdatedAt < missingRetryMs
+}
+
 export function lyricsQuery(input?: LyricsTrack) {
   return queryOptions({
-    queryKey: [
-      'lyrics',
-      input?.id,
-      input?.providerId,
-    ],
+    queryKey: lyricsKey(input?.id, input?.providerId),
     queryFn: async () => {
       if (!input) return null
       // Keep in-flight lookups alive when the panel closes or playback advances.
@@ -134,7 +150,7 @@ export function lyricsQuery(input?: LyricsTrack) {
     initialData: () => (input ? localLyrics(input) : undefined),
     enabled: input !== undefined,
     networkMode: 'always',
-    staleTime: (query) => (query.state.data === null ? 5 * 60_000 : Infinity),
+    staleTime: (query) => (query.state.data === null ? missingRetryMs : Infinity),
     retry: false,
   })
 }
