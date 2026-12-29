@@ -23,6 +23,7 @@ import {
   type TrackMenuSource,
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import {
   TRACK_ACTIONS_CLASS,
@@ -308,6 +309,16 @@ export function MusicList({
       keyExtractor(menuSelection.item, menuSelection.index)
       ? currentMenuItem
       : undefined
+  const menuTiming = useMenuTiming(!!(menuItem && isTrack(menuItem)))
+  const openOptions = useCallback(
+    (selection: { item: MusicItem; index: number }) => {
+      if (isTrack(selection.item)) menuTiming.start()
+      setMenuSelection(selection)
+    },
+    [
+      menuTiming,
+    ],
+  )
   const recentSearchItem = menuItem?.catalogItem
   const recentSearchAction =
     onRemoveRecentSearch && recentSearchItem ? (
@@ -433,13 +444,14 @@ export function MusicList({
         }
         playing={playingTrackId === item.id}
         onSelect={selectItem}
-        onOptions={setMenuSelection}
+        onOptions={openOptions}
         artworkRef={artworkRef}
         isArtworkHidden={isArtworkHidden}
         searchReleases={searchReleases}
       />
     ),
     [
+      openOptions,
       albumTrackNumbers,
       getFixedItemSize,
       playingTrackId,
@@ -536,6 +548,7 @@ export function MusicList({
         }}
       />
       <TrackOptionsMenu
+        onShow={menuTiming.shown}
         additionalActions={recentSearchAction}
         track={menuItem && isTrack(menuItem) ? menuItem : undefined}
         source={collection?.trackMenuSource}

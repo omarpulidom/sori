@@ -1,4 +1,5 @@
 import type { DiagnosticFields } from './events'
+import { type beginWork, connectPerformance, measureWork, performanceRecorder } from './performance'
 
 // Imported before Expo Router. Keep this module independent of Expo and the stores.
 const entryMs = performance.now()
@@ -50,6 +51,7 @@ export function connectStartup(record: Sink, pulse?: () => number) {
   synced = elapsed !== undefined && Number.isFinite(elapsed)
   offset = synced ? (elapsed ?? 0) - (start + end) / 2 : -entryMs
   sink = record
+  connectPerformance(record)
   startupMark(
     'js_entry',
     {
@@ -119,30 +121,26 @@ export function recordRuntimeTiming() {
   }
 }
 
-let sqliteReads = 0
-
-// For synchronous work only. Never record SQL or parameters.
-export function measureLibraryWork(
+export function measureLibraryWork<T>(
   event: 'library_index' | 'library_albums' | 'release_audience' | 'home_preload',
+  body: Parameters<typeof measureWork<T>>[1],
+  reason?: Parameters<typeof beginWork>[1],
 ) {
-  const start = performance.now()
-  const reads = sqliteReads
-  return (count?: number) =>
-    startupMark(event, {
-      durationMs: performance.now() - start,
-      reads: sqliteReads - reads,
-      count,
-    })
+  return measureWork(event, body, reason, (fields, at) => {
+    if (at - entryMs > 30000) return false
+    startupMark(event, fields, at)
+    return true
+  })
 }
 
-// Temporarily wrap only the selected synchronous operations. Restore the original
-// methods once startup sampling ends. Never log parameters, keys or return values.
+// Keep only the scoped SQLite counters after the startup timing window.
 export function watchStartupIO<T extends object>(
   target: T,
   source: 'sqlite' | 'mmkv',
   keys: readonly (keyof T & string)[],
 ) {
-  if (performance.now() - entryMs > 30000) return
+  let timing = performance.now() - entryMs <= 30000
+  if (!timing && source === 'mmkv') return
   const restore: (() => void)[] = []
   const totals = new Map<
     string,
@@ -162,12 +160,22 @@ export function watchStartupIO<T extends object>(
     }
     totals.set(key, counts)
     const measured = function (this: T, ...args: unknown[]) {
+      let result: unknown
+      if (!timing) {
+        try {
+          result = Reflect.apply(original, this, args)
+          return result
+        } finally {
+          performanceRecorder.sql(key, result)
+        }
+      }
       const begin = performance.now()
       try {
-        return Reflect.apply(original, this, args)
+        result = Reflect.apply(original, this, args)
+        return result
       } finally {
         const durationMs = performance.now() - begin
-        if (source === 'sqlite' && (key === 'getFirstSync' || key === 'getAllSync')) sqliteReads++
+        if (source === 'sqlite') performanceRecorder.sql(key, result)
         counts.calls++
         counts.totalMs += durationMs
         counts.maxMs = Math.max(counts.maxMs, durationMs)
@@ -184,6 +192,7 @@ export function watchStartupIO<T extends object>(
       if (target[key] === measured) Reflect.set(target, key, original)
     })
   }
+  if (!timing) return
   const flush = () => {
     for (const [operation, counts] of totals) {
       if (counts.calls > 0)
@@ -199,7 +208,8 @@ export function watchStartupIO<T extends object>(
   setTimeout(
     () => {
       clearInterval(timer)
-      for (const reset of restore) reset()
+      timing = false
+      if (source === 'mmkv') for (const reset of restore) reset()
       flush()
     },
     Math.max(0, 29000 - (performance.now() - entryMs)),

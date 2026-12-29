@@ -3,6 +3,7 @@ import { type ReactElement, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
 import { TabLegendList } from '@/components/Elements/TabDock/DockContext'
 import { LibraryEmptyState } from '@/components/Elements/TabDock/LibraryEmptyState'
 import {
@@ -318,6 +319,7 @@ export function DownloadList({
   const t = useTranslation()
 
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
+  const menuTiming = useMenuTiming(!!menuTrack)
   const tracks = [
     ...pending.map((record) => ({
       key: record.trackId,
@@ -379,7 +381,10 @@ export function DownloadList({
                   accessibilityLabel={t('Opciones de {title}', {
                     title: item.track.title,
                   })}
-                  onPress={() => setMenuTrack(item.track)}
+                  onPress={() => {
+                    menuTiming.start()
+                    setMenuTrack(item.track)
+                  }}
                 >
                   <Ionicons name='ellipsis-horizontal' size={23} color={Colors.muted} />
                 </Pressable>
@@ -389,6 +394,7 @@ export function DownloadList({
         }
       />
       <TrackOptionsMenu
+        onShow={menuTiming.shown}
         track={menuTrack}
         showFavorite={false}
         onClose={() => setMenuTrack(undefined)}

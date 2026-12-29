@@ -4,6 +4,7 @@ import { CatalogService } from '@/api/Catalog/Catalog.Service'
 import { musicalTitle } from '@/api/Catalog/Catalog.Versions'
 import { getCachedArtwork } from '@/lib/artworkCache'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { beginWork } from '@/lib/diagnostics/performance'
 import { startupOnce } from '@/lib/diagnostics/startup'
 import { translateNow } from '@/lib/i18n'
 import { type PlayerTrack, type RecentMusicEntry, readTrackItem } from '@/lib/musicData'
@@ -679,9 +680,18 @@ export function startNativePlayback(options: Options) {
       intent: state.playRequested,
       repeatMode: state.repeatMode,
     })
+    const work = beginWork('queue_select', 'selection')
+    work.fields.revision = nextRevision
+    work.fields.native = true
+    work.fields.chars = json.length
+    work.fields.count = entries.length
     void enqueue(async () => {
-      if (stopped || nextRevision !== revision) return
+      if (stopped || nextRevision !== revision) {
+        work.finish('cancelled')
+        return
+      }
       const result = await native.soriApplyQueue(json)
+      work.finish(stopped || nextRevision !== revision ? 'cancelled' : 'ok')
       if (state.queue.length && !lockScreenActive) {
         native.setActiveForLockScreen(true, undefined, {
           showNextTrack: true,
@@ -694,7 +704,7 @@ export function startNativePlayback(options: Options) {
         lockScreenActive = false
       }
       consume(result)
-    }).catch(() => undefined)
+    }).catch(() => work.finish('error'))
   }
 
   let commandSequence = 0

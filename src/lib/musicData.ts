@@ -1,6 +1,7 @@
 import { preferAlbumTrackAudio } from '@/api/Catalog/Catalog.AlbumTracks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
+import { performanceRecorder } from '@/lib/diagnostics/performance'
 import { measureLibraryWork } from '@/lib/diagnostics/startup'
 import { preferKnownAlbumAudio } from '@/lib/knownAlbumAudio'
 import { getMusicRepository } from '@/lib/musicDb/database'
@@ -348,10 +349,31 @@ export function getLibraryRecordingIndex(
       entry.playlists === playlists &&
       entry.downloadedIds === downloadedIds,
   )
-  if (cached) return cached.index
-  const finish = measureLibraryWork('library_index')
-  const index = buildRecordingIndex(albumDates, library, playlists, downloadedIds)
-  finish(index.entries.size)
+  if (cached) {
+    performanceRecorder.hit('library_index')
+    return cached.index
+  }
+  const last = recordingIndexes[0]
+  const reason =
+    !last || last.repository !== repository
+      ? 'cold'
+      : last.version !== version
+        ? 'catalog'
+        : last.downloadedIds !== downloadedIds
+          ? 'downloads'
+          : last.playlists !== playlists
+            ? 'playlists'
+            : 'membership'
+  const index = measureLibraryWork(
+    'library_index',
+    (fields) => {
+      const built = buildRecordingIndex(albumDates, library, playlists, downloadedIds)
+      fields.count = built.entries.size
+      fields.cacheHit = false
+      return built
+    },
+    reason,
+  )
   recordingIndexes = [
     {
       repository,
@@ -678,71 +700,81 @@ export function libraryAlbumsFromIndex(
   downloadedIds: ReadonlySet<string>,
 ): LibraryAlbum[] {
   const cached = albumsByIndex.get(index)
-  if (cached) return cached
-  const finish = measureLibraryWork('library_albums')
-  const datesByAlbum = new Map<string, number>()
-  const playlistDates = new Map<string, number>()
-  for (const playlist of playlists) {
-    if (playlist.removedFromLibrary) continue
-    for (const id of playlist.trackIds) {
-      playlistDates.set(id, Math.max(playlistDates.get(id) ?? 0, playlist.addedAt))
-    }
+  if (cached) {
+    performanceRecorder.hit('library_albums')
+    return cached
   }
-  const downloadDates = new Map(
-    downloadedIds.size
-      ? getMusicRepository()
-          .readDownloads()
-          .filter((record) => record.status === 'ready')
-          .map(
-            (record) =>
-              [
-                record.trackId,
-                record.requestedAt,
-              ] as const,
-          )
-      : [],
-  )
-  function addDate(id: string, date?: number) {
-    if (date !== undefined) datesByAlbum.set(id, Math.max(datesByAlbum.get(id) ?? date, date))
-  }
-
-  for (const [id, date] of Object.entries(albumDates)) addDate(id, date)
-  for (const group of index.groups) {
-    if (!recordingStatus(group).inLibrary) continue
-    for (const entry of group) {
-      if (!entry.membership && !entry.favorite && !entry.inPlaylist && !entry.downloaded) continue
-      const dates = [
-        entry.addedAt,
-        entry.albumDate,
-        entry.inPlaylist ? playlistDates.get(entry.id) : undefined,
-        entry.downloaded ? downloadDates.get(entry.id) : undefined,
-      ].filter((date): date is number => date !== undefined)
-      const date = dates.length ? Math.max(...dates) : undefined
-      for (const album of librarySongReleases(entry.item)) addDate(album.id, date)
-    }
-  }
-  const albums: LibraryAlbum[] = libraryAlbumGroups(albumDates, index).map(
-    ({ items, representative }) => {
-      const equivalentAlbumIds = items.map((item) => item.id)
-      const dates = equivalentAlbumIds.flatMap((id) => {
-        const date = datesByAlbum.get(id)
-        return date === undefined
-          ? []
-          : [
-              date,
-            ]
-      })
-      return {
-        ...catalogAlbum(representative),
-        collectionView: 'library',
-        equivalentAlbumIds,
-        addedAt: dates.length ? Math.max(...dates) : undefined,
+  return measureLibraryWork(
+    'library_albums',
+    (fields) => {
+      const datesByAlbum = new Map<string, number>()
+      const playlistDates = new Map<string, number>()
+      for (const playlist of playlists) {
+        if (playlist.removedFromLibrary) continue
+        for (const id of playlist.trackIds) {
+          playlistDates.set(id, Math.max(playlistDates.get(id) ?? 0, playlist.addedAt))
+        }
       }
+      const downloadDates = new Map(
+        downloadedIds.size
+          ? getMusicRepository()
+              .readDownloads()
+              .filter((record) => record.status === 'ready')
+              .map(
+                (record) =>
+                  [
+                    record.trackId,
+                    record.requestedAt,
+                  ] as const,
+              )
+          : [],
+      )
+      function addDate(id: string, date?: number) {
+        if (date !== undefined) datesByAlbum.set(id, Math.max(datesByAlbum.get(id) ?? date, date))
+      }
+
+      for (const [id, date] of Object.entries(albumDates)) addDate(id, date)
+      for (const group of index.groups) {
+        if (!recordingStatus(group).inLibrary) continue
+        for (const entry of group) {
+          if (!entry.membership && !entry.favorite && !entry.inPlaylist && !entry.downloaded)
+            continue
+          const dates = [
+            entry.addedAt,
+            entry.albumDate,
+            entry.inPlaylist ? playlistDates.get(entry.id) : undefined,
+            entry.downloaded ? downloadDates.get(entry.id) : undefined,
+          ].filter((date): date is number => date !== undefined)
+          const date = dates.length ? Math.max(...dates) : undefined
+          for (const album of librarySongReleases(entry.item)) addDate(album.id, date)
+        }
+      }
+      const albums: LibraryAlbum[] = libraryAlbumGroups(albumDates, index).map(
+        ({ items, representative }) => {
+          const equivalentAlbumIds = items.map((item) => item.id)
+          const dates = equivalentAlbumIds.flatMap((id) => {
+            const date = datesByAlbum.get(id)
+            return date === undefined
+              ? []
+              : [
+                  date,
+                ]
+          })
+          return {
+            ...catalogAlbum(representative),
+            collectionView: 'library',
+            equivalentAlbumIds,
+            addedAt: dates.length ? Math.max(...dates) : undefined,
+          }
+        },
+      )
+      albumsByIndex.set(index, albums)
+      fields.count = albums.length
+      fields.cacheHit = false
+      return albums
     },
+    'membership',
   )
-  albumsByIndex.set(index, albums)
-  finish(albums.length)
-  return albums
 }
 
 export function getLibraryAlbums(

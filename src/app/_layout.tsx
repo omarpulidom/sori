@@ -16,9 +16,11 @@ import { initializeArtworkCache, refreshLibraryArtwork } from '@/lib/artworkCach
 import { diagnostic, initializeDiagnostics } from '@/lib/diagnostics'
 import { diagnosticCrash } from '@/lib/diagnostics/events'
 import { sampleJsDelay } from '@/lib/diagnostics/jsDelay'
+import { measureWork, performanceRecorder } from '@/lib/diagnostics/performance'
 import { recordRuntimeTiming, startupMark, startupOnce } from '@/lib/diagnostics/startup'
 import { startDiagnosticsSync } from '@/lib/diagnostics/sync'
 import { preloadInitialHomeAlbumArtwork } from '@/lib/homeAlbumArtwork'
+import { queryClient } from '@/lib/qc'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { startAppIconSync } from '@/store/appIcon'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -92,6 +94,41 @@ export default function RootLayout() {
     error,
   ])
   useEffect(startDiagnosticsSync, [])
+  useEffect(() => {
+    if (process.env.EXPO_PUBLIC_PERFORMANCE_MODE === 'off') return
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return
+      measureWork('cache_sample', (fields) => {
+        const queries = queryClient.getQueryCache().getAll()
+        fields.count = queries.length
+        let inactive = 0,
+          search = 0,
+          catalog = 0,
+          lyrics = 0
+        for (const q of queries) {
+          if (!q.getObserversCount()) inactive++
+          if (q.queryKey[2] === 'search') search++
+          if (q.queryKey[0] === 'catalog') catalog++
+          if (q.queryKey[0] === 'lyrics') lyrics++
+        }
+        Object.assign(fields, {
+          inactive,
+          search,
+          catalog,
+          lyrics,
+        })
+      })
+      performanceRecorder.flush()
+    }, 60000)
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') performanceRecorder.flush()
+    })
+    return () => {
+      clearInterval(timer)
+      subscription.remove()
+      performanceRecorder.flush()
+    }
+  }, [])
   useEffect(startAppIconSync, [])
   useEffect(() => {
     void initializeDiagnostics().catch(() => undefined)

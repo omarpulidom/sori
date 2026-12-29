@@ -5,10 +5,13 @@ import {
   diagnosticFailure,
   diagnosticsAvailable,
   diagnosticsCanUpload,
+  journalFiles,
   readDiagnosticJournal,
   subscribeToDiagnosticsCapture,
 } from './index'
 import { encodeJournalChunk, type JournalCursors, pendingJournalChunks } from './journalChunks'
+import { isSyncEvent, type JournalIndex, readJournalPages } from './journalPages'
+import { beginWork } from './performance'
 import { pendingUploadBatches, type Receipts, receiptKey, WEEK_MS } from './uploadRecords'
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, '')
@@ -122,6 +125,7 @@ async function getSession(signal: AbortSignal, forceRefresh = false): Promise<Se
       storageMMKV.remove(sessionKey)
       storageMMKV.remove(`${sessionKey}:receipts:${stored.id}`)
       storageMMKV.remove(`${sessionKey}:journal:${stored.id}`)
+      storageMMKV.remove(`${sessionKey}:index:${stored.id}`)
     }
   }
   response ??= await post(
@@ -151,6 +155,14 @@ async function getSession(signal: AbortSignal, forceRefresh = false): Promise<Se
 }
 
 type SyncProgress = {
+  timings: {
+    exportMs: number
+    parseMs: number
+    compressionMs: number
+    uploadMs: number
+    bytes: number
+    maxCompressionMs: number
+  }
   stage: string
   pending: boolean
   summaries: number
@@ -162,17 +174,41 @@ type SyncProgress = {
 }
 
 async function upload(signal: AbortSignal, progress: SyncProgress) {
-  const journal = await readDiagnosticJournal()
-  if (!journal?.events.length || signal.aborted) return
-  const snapshot = journal
   const stored = readStored<Session>(sessionKey)
-  const previousCursors = stored
-    ? readStored<JournalCursors>(`${sessionKey}:journal:${stored.id}`)
-    : undefined
   const snapshotAt = Date.now()
+  const previousCursors = stored
+    ? (readStored<JournalCursors>(`${sessionKey}:journal:${stored.id}`) ?? {})
+    : {}
+  for (const [id, cursor] of Object.entries(previousCursors))
+    if (cursor.acknowledgedAt < snapshotAt - WEEK_MS) delete previousCursors[id]
+  const previous = stored ? readStored<JournalIndex>(`${sessionKey}:index:${stored.id}`) : undefined
+  progress.stage = 'list'
+  const files = await journalFiles()
+  progress.stage = 'pages'
+  const pages = await readJournalPages(
+    files,
+    previous,
+    previousCursors,
+    snapshotAt,
+    signal,
+    (stage) => {
+      progress.stage = stage
+    },
+  )
+  if (!pages || signal.aborted) return
+  progress.stage = 'snapshot_ready'
+  Object.assign(progress.timings, pages.metrics)
+  const snapshot = pages.report
+  if (!pages.incidentsDue && !snapshot.events.some((e) => !isSyncEvent(e))) {
+    if (stored && !snapshot.events.length && pages.metrics.bytes && diagnosticsCanUpload()) {
+      storageMMKV.set(`${sessionKey}:index:${stored.id}`, JSON.stringify(pages.index))
+    }
+    return
+  }
+  progress.pending = pages.incidentsDue
   for (const event of snapshot.events) {
     if (
-      event.component === 'diagnostics_sync' ||
+      isSyncEvent(event) ||
       event.sequence <= (previousCursors?.[event.sessionId]?.through ?? 0) ||
       event.timestampMs < snapshotAt - WEEK_MS
     )
@@ -186,6 +222,7 @@ async function upload(signal: AbortSignal, progress: SyncProgress) {
   // A previous run's own diagnostics should not continuously trigger new uploads.
   progress.stage = 'authenticate'
   let session = await getSession(signal)
+  if (stored && stored.id !== session.id) throw new UploadError(401)
   const now = Date.now()
 
   // A replacement auth identity must get its own receipts. If the old identity
@@ -206,6 +243,15 @@ async function upload(signal: AbortSignal, progress: SyncProgress) {
     !signal.aborted && diagnosticsCanUpload() && AppState.currentState === 'active'
 
   async function send(body: unknown) {
+    const start = performance.now()
+    try {
+      return await sendWithRefresh(body)
+    } finally {
+      progress.timings.uploadMs += performance.now() - start
+    }
+  }
+
+  async function sendWithRefresh(body: unknown) {
     const path = '/functions/v1/diagnostics-ingest'
     try {
       return await post(path, body, signal, session.accessToken)
@@ -219,7 +265,16 @@ async function upload(signal: AbortSignal, progress: SyncProgress) {
   }
 
   async function uploadRecords(kind: 'session' | 'incident') {
-    for (const batch of pendingUploadBatches(snapshot, receipts, now, kind)) {
+    if (kind === 'incident' && !pages?.incidentsDue) return
+    const source = kind === 'incident' ? await readDiagnosticJournal(progress.timings) : snapshot
+    if (!source || !pages) return
+    for (const batch of pendingUploadBatches(
+      source,
+      receipts,
+      now,
+      kind,
+      pages.summaries.values(),
+    )) {
       if (!canSend()) return
       await send({
         records: batch,
@@ -243,20 +298,22 @@ async function upload(signal: AbortSignal, progress: SyncProgress) {
       oldestPendingMs: progress.oldestPendingMs,
     })
   progress.stage = 'summaries'
-  await uploadRecords('session')
+  if (progress.pending) await uploadRecords('session')
   progress.stage = 'journal'
   for (const { sessionId, events } of pendingJournalChunks(snapshot, cursors, now)) {
-    if (!progress.pending && events.every((event) => event.component === 'diagnostics_sync'))
-      continue
+    if (!progress.pending) break
     let pending = events.filter((event) => event.sequence > (cursors[sessionId]?.through ?? 0))
     while (pending.length) {
       if (!canSend()) return
-      const result = await send(
-        encodeJournalChunk({
-          sessionId,
-          events: pending,
-        }),
-      )
+      const start = performance.now()
+      const compressed = encodeJournalChunk({
+        sessionId,
+        events: pending,
+      })
+      const elapsed = performance.now() - start
+      progress.timings.compressionMs += elapsed
+      progress.timings.maxCompressionMs = Math.max(progress.timings.maxCompressionMs, elapsed)
+      const result = await send(compressed)
       const through = result?.confirmedThrough
       if (!Number.isSafeInteger(through) || through < pending[0].sequence) {
         throw new Error('Invalid diagnostics journal receipt')
@@ -274,7 +331,14 @@ async function upload(signal: AbortSignal, progress: SyncProgress) {
     }
   }
   progress.stage = 'incidents'
-  await uploadRecords('incident')
+  if (canSend()) await uploadRecords('incident')
+  // A failed request, lost receipt or foreground cancellation must not advance the file offsets.
+  if (
+    canSend() &&
+    snapshot.events.every((e) => e.sequence <= (cursors[e.sessionId]?.through ?? 0))
+  ) {
+    storageMMKV.set(`${sessionKey}:index:${session.id}`, JSON.stringify(pages.index))
+  }
 }
 
 export function startDiagnosticsSync() {
@@ -297,6 +361,14 @@ export function startDiagnosticsSync() {
     const controller = new AbortController()
     const startedAt = performance.now()
     const progress: SyncProgress = {
+      timings: {
+        exportMs: 0,
+        parseMs: 0,
+        compressionMs: 0,
+        uploadMs: 0,
+        bytes: 0,
+        maxCompressionMs: 0,
+      },
       stage: 'snapshot',
       pending: false,
       summaries: 0,
@@ -316,6 +388,8 @@ export function startDiagnosticsSync() {
       lastConfirmedThrough: progress.confirmedThrough,
       elapsedMs: performance.now() - startedAt,
     })
+    const work = beginWork('journal_sync')
+    let failed = false
     void upload(controller.signal, progress)
       .then(() => {
         if (controller.signal.aborted) return
@@ -325,6 +399,7 @@ export function startDiagnosticsSync() {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
+        failed = true
         failureDelay = Math.min(Math.max(firstRetryMs, failureDelay * 2), maxRetryMs)
         retryAt = Math.max(
           Date.now() + failureDelay,
@@ -345,6 +420,14 @@ export function startDiagnosticsSync() {
       .finally(() => {
         if (controller.signal.aborted && progress.pending)
           diagnostic('diagnostics_sync', 'upload_paused', metrics())
+        if (progress.pending || failed || progress.timings.exportMs) {
+          Object.assign(work.fields, progress.timings, {
+            count: progress.events,
+            through: progress.confirmedThrough,
+            oldestPendingMs: progress.oldestPendingMs,
+          })
+          work.finish(controller.signal.aborted ? 'cancelled' : failed ? 'error' : 'ok')
+        }
         running = undefined
         schedule(foregroundPending || failureDelay ? 0 : intervalMs)
       })

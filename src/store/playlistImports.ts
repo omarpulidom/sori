@@ -3,6 +3,7 @@ import { found, resolveImport } from '@/api/PlaylistImport/PlaylistImport.Progre
 import { type ImportDraft, ImportDraftSchema } from '@/api/PlaylistImport/PlaylistImport.Schemas'
 import { PlaylistImportService } from '@/api/PlaylistImport/PlaylistImport.Service'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { measureWork, utf8Length } from '@/lib/diagnostics/performance'
 import { knownMessage, type Message } from '@/lib/i18n'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { usePlaylistStore } from './playlists'
@@ -52,7 +53,12 @@ export const usePlaylistImports = create<State>((set, get) => {
   let loaded = false
 
   function persist(draft: ImportDraft, processing: number[], processed: number) {
-    getMusicRepository().writePlaylistImport(draft.id, JSON.stringify(draft))
+    measureWork('import_save', (fields) => {
+      fields.count = draft.tracks.length
+      const json = JSON.stringify(draft)
+      fields.bytes = utf8Length(json)
+      getMusicRepository().writePlaylistImport(draft.id, json)
+    })
     set((state) => ({
       drafts: [
         draft,

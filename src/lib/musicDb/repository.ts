@@ -1,5 +1,6 @@
 import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
 import { type Lyrics, LyricsSchema } from '@/api/Lyrics/Lyrics.Schemas'
+import { measureWork } from '@/lib/diagnostics/performance'
 import { CatalogRepository } from './catalogRepository'
 import { syncLibraryDates } from './libraryDates'
 import type {
@@ -761,7 +762,14 @@ export class MusicRepository {
   }
 
   writePlaylists(next: PlaylistData, previous: PlaylistData) {
-    this.db.withTransactionSync(() => this.syncPlaylists(next, previous))
+    measureWork(
+      'playlist_edit',
+      (fields) => {
+        fields.count = next.playlists.length
+        this.db.withTransactionSync(() => this.syncPlaylists(next, previous, fields))
+      },
+      'edit',
+    )
   }
 
   private syncPlaylists(
@@ -769,6 +777,7 @@ export class MusicRepository {
     previous: PlaylistData = {
       playlists: [],
     },
+    metrics?: Record<string, number | boolean | undefined>,
   ) {
     const old = new Map(
       previous.playlists.map((playlist, position) => [
@@ -824,7 +833,7 @@ export class MusicRepository {
       )
       const lastPlaylist = last?.playlist
       if (!lastPlaylist || lastPlaylist.trackIds !== playlist.trackIds)
-        this.syncPlaylistEntries(playlist)
+        this.syncPlaylistEntries(playlist, metrics)
       if (
         lastPlaylist?.trackIds === playlist.trackIds &&
         lastPlaylist.removedFromLibrary === playlist.removedFromLibrary
@@ -859,7 +868,10 @@ export class MusicRepository {
     }))
   }
 
-  private syncPlaylistEntries(playlist: MusicPlaylist) {
+  private syncPlaylistEntries(
+    playlist: MusicPlaylist,
+    metrics?: Record<string, number | boolean | undefined>,
+  ) {
     const entries = this.entries(playlist)
     const old = this.readPlaylistEntries(playlist.id)
     const same = (a: Omit<PlaylistEntry, 'id'>, b: Omit<PlaylistEntry, 'id'>) =>
@@ -868,6 +880,11 @@ export class MusicRepository {
     while (prefix < old.length && prefix < entries.length && same(old[prefix], entries[prefix]))
       prefix++
     if (prefix === old.length && prefix === entries.length) return
+    if (metrics) {
+      metrics.affected =
+        Number(metrics.affected ?? 0) + Math.max(old.length, entries.length) - prefix
+      metrics.tracks = Number(metrics.tracks ?? 0) + entries.length
+    }
 
     // Move the changing suffix out of the way, then reuse occurrence IDs when
     // possible. Positions can change without changing the identity of a song.

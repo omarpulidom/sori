@@ -56,6 +56,7 @@ import {
   type TrackDestination,
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
@@ -157,6 +158,7 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false)
   const [panel, setPanel] = useState<'queue' | 'lyrics' | null>(null)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
+  const menuTiming = useMenuTiming(!!menuTrack)
   const insets = useSafeAreaInsets()
   const animatedPosition = useSharedValue(0)
   const sheetCorners = useAnimatedStyle(() => {
@@ -264,10 +266,14 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
           panel={panel}
           onToggleQueue={() => setPanel((current) => (current === 'queue' ? null : 'queue'))}
           onToggleLyrics={() => setPanel((current) => (current === 'lyrics' ? null : 'lyrics'))}
-          onOpenMenu={setMenuTrack}
+          onOpenMenu={(track) => {
+            menuTiming.start()
+            setMenuTrack(track)
+          }}
         />
       </BottomSheetModal>
       <TrackOptionsMenu
+        onShow={menuTiming.shown}
         track={menuTrack}
         showFavorite={false}
         onClose={() => setMenuTrack(undefined)}

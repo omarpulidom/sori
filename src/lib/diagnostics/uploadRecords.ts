@@ -120,19 +120,21 @@ export function* pendingUploadBatches(
   receipts: Receipts,
   now: number,
   kind?: UploadRecord['kind'],
+  summaries?: Iterable<UploadRecord>,
 ): Generator<UploadRecord[]> {
   if (report.schemaVersion !== 2) return
 
   const sessions = new Map<string, Event[]>()
-  for (const event of report.events) {
-    if (event.timestampMs < now - WEEK_MS || event.timestampMs > now) continue
-    const events = sessions.get(event.sessionId)
-    if (events) events.push(event)
-    else
-      sessions.set(event.sessionId, [
-        event,
-      ])
-  }
+  if (kind !== 'session' || !summaries)
+    for (const event of report.events) {
+      if (event.timestampMs < now - WEEK_MS || event.timestampMs > now) continue
+      const events = sessions.get(event.sessionId)
+      if (events) events.push(event)
+      else
+        sessions.set(event.sessionId, [
+          event,
+        ])
+    }
 
   // The journal can receive events from several native threads. Sort by clock for
   // window lookup and use the maximum sequence for the summary revision.
@@ -214,6 +216,7 @@ export function* pendingUploadBatches(
   }
 
   if (kind === 'session') {
+    if (summaries) for (const summary of summaries) yield* enqueue(summary)
     if (batch.length) yield batch
     return
   }

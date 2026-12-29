@@ -32,6 +32,7 @@ import {
   type TrackMenuSource,
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
+import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
 import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
@@ -348,6 +349,7 @@ export function TrackWheel({
   const selectedTrack = tracks[focalIndex]
   const menuIndex = menuKey === null ? -1 : keys.indexOf(menuKey)
   const menuTrack = tracks[menuIndex]
+  const menuTiming = useMenuTiming(!!menuTrack)
 
   // Events cross from the UI runtime to JS. Validate their identity against
   // the committed collection before invoking a playback or menu action.
@@ -382,13 +384,20 @@ export function TrackWheel({
       current.onPlay(index)
   }, [])
 
-  const openOptions = useCallback((index: number, key?: string) => {
-    const current = mountedCollection.current
-    if (!current?.focused) return
-    const currentKey = current.keys[index]
-    if (currentKey !== undefined && (key === undefined || key === currentKey))
-      setMenuKey(currentKey)
-  }, [])
+  const openOptions = useCallback(
+    (index: number, key?: string) => {
+      const current = mountedCollection.current
+      if (!current?.focused) return
+      const currentKey = current.keys[index]
+      if (currentKey !== undefined && (key === undefined || key === currentKey)) {
+        menuTiming.start()
+        setMenuKey(currentKey)
+      }
+    },
+    [
+      menuTiming,
+    ],
+  )
 
   const settleSelection = useCallback(
     (index: number, key: string) => {
@@ -693,6 +702,7 @@ export function TrackWheel({
         </View>
       </GestureDetector>
       <TrackOptionsMenu
+        onShow={menuTiming.shown}
         track={menuTrack}
         source={trackMenuSource}
         onClose={() => setMenuKey(null)}

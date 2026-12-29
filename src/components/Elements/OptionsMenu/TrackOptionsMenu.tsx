@@ -9,6 +9,7 @@ import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
+import { measureWork } from '@/lib/diagnostics/performance'
 import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
@@ -233,6 +234,7 @@ function TrackOptions({
 }
 
 export function TrackOptionsMenu({
+  onShow,
   track,
   source,
   showFavorite = true,
@@ -241,6 +243,7 @@ export function TrackOptionsMenu({
   onNavigate,
   additionalActions,
 }: {
+  onShow?: () => void
   track?: PlayerTrack
   source?: TrackMenuSource
   showFavorite?: boolean
@@ -259,11 +262,15 @@ export function TrackOptionsMenu({
   // biome-ignore lint/correctness/useExhaustiveDependencies: SQLite can gain releases while this menu is open.
   const localArtworkItems = useMemo(() => {
     if (!track) return []
-    const repository = getMusicRepository()
-    return [
-      ...repository.readCatalogItems('album'),
-      ...repository.readCatalogItems('song'),
-    ]
+    return measureWork('menu_catalog', (fields) => {
+      const repository = getMusicRepository()
+      const items = [
+        ...repository.readCatalogItems('album'),
+        ...repository.readCatalogItems('song'),
+      ]
+      fields.count = items.length
+      return items
+    })
   }, [
     track,
     catalogVersion,
@@ -389,7 +396,12 @@ export function TrackOptionsMenu({
   ])
 
   return (
-    <OptionsMenu visible={track !== undefined} onClose={onClose} onDismiss={handleDismiss}>
+    <OptionsMenu
+      onShow={onShow}
+      visible={track !== undefined}
+      onClose={onClose}
+      onDismiss={handleDismiss}
+    >
       {track &&
         (panel === 'playlist' ? (
           <AddToPlaylistOptions

@@ -1,4 +1,5 @@
 import { AppState } from 'react-native'
+import { beginWork } from '@/lib/diagnostics/performance'
 import { catalogTrack, readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { queryClient } from '@/lib/qc'
@@ -46,30 +47,61 @@ export function startLyricsPrefetch() {
   async function prefetchDownloads() {
     if (working || stopped || AppState.currentState === 'background') return
     working = true
+    const work = beginWork('lyrics_scan')
+    const initial = attemptedDownloads.size
+    let hits = 0,
+      failures = 0
+    let completed = false
     try {
       while (!stopped && AppState.currentState !== 'background') {
-        const record = useTrackDownloads
-          .getState()
-          .readyRecords.find((item) => item.fileName && !attemptedDownloads.has(item.fileName))
-        if (!record?.fileName || !record.providerId) break
-        attemptedDownloads.add(record.fileName)
-        const item = readTrackItem(record.trackId)
-        if (!item || repository.readDownloadLyrics(record.trackId, record.providerId)) continue
-        const input = lyricsInput(
-          catalogTrack(item),
-          record.providerId,
-          record.durationMs,
-          record.trackId,
-        )
+        const next = work.run(() => {
+          while (true) {
+            const record = useTrackDownloads
+              .getState()
+              .readyRecords.find((item) => item.fileName && !attemptedDownloads.has(item.fileName))
+            if (!record?.fileName || !record.providerId) return
+            attemptedDownloads.add(record.fileName)
+            const item = readTrackItem(record.trackId)
+            if (!item) continue
+            if (repository.readDownloadLyrics(record.trackId, record.providerId)) {
+              hits++
+              continue
+            }
+            return {
+              providerId: record.providerId,
+              trackId: record.trackId,
+              input: lyricsInput(
+                catalogTrack(item),
+                record.providerId,
+                record.durationMs,
+                record.trackId,
+              ),
+            }
+          }
+        })
+        if (!next) break
+        const { input, trackId, providerId } = next
         try {
           const lyrics = await queryClient.fetchQuery(lyricsQuery(input))
-          if (lyrics) repository.writeDownloadLyrics(record.trackId, record.providerId, lyrics)
+          if (lyrics) work.run(() => repository.writeDownloadLyrics(trackId, providerId, lyrics))
         } catch {
+          failures++
           // A failed lookup can be retried when the app next becomes active.
         }
       }
+      completed = true
     } finally {
       working = false
+      work.fields.count = attemptedDownloads.size - initial
+      work.fields.hits = hits
+      work.fields.failures = failures
+      work.finish(
+        !completed || failures
+          ? 'error'
+          : stopped || AppState.currentState === 'background'
+            ? 'cancelled'
+            : 'ok',
+      )
     }
   }
 

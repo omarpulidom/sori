@@ -61,62 +61,68 @@ export function homeReleaseAudience(
     catalogRecent: CatalogItem[]
   },
 ): MusicReleaseAudience {
-  const finish = measureLibraryWork('release_audience')
-  const { addedArtists, favoriteArtists, addedAlbums, favoriteAlbums, history, catalogRecent } =
-    inputs
-  const repository = getMusicRepository()
-  const credits = trackCredits(index)
-  const knownIds = new Set(credits.ids)
-  const names = new Set(credits.names)
-  const knownNames = new Set(credits.knownNames)
-  const priorityIds = Array.from(
-    new Set([
-      ...Object.keys(addedArtists),
-      ...favoriteArtists,
-    ]),
-  ).sort()
-  const artists = new Set(priorityIds)
-  const albums = new Set([
-    ...Object.keys(addedAlbums),
-    ...favoriteAlbums,
-  ])
-  for (const entry of history) (entry.kind === 'artist' ? artists : albums).add(entry.id)
-  const artistItems = repository.readCatalogByIds('artist', artists)
-  for (const item of artistItems.values()) {
-    knownIds.add(item.id)
-    names.add(artistNameKey(item.title))
-    knownNames.add(artistNameKey(item.title))
-  }
-  const albumItems = repository.readCatalogByIds('album', albums)
-  const albumIds: string[] = []
-  for (const id of albums) {
-    const item = albumItems.get(id)
-    addCredits(knownIds, names, knownNames, item)
-    if (!item?.artists?.length) albumIds.push(id)
-  }
-  for (const item of catalogRecent) {
-    if (item.kind !== 'song') continue
-    const entry = index.entries.get(catalogTrackId(item))
-    if (entry?.membership || entry?.favorite) addCredits(knownIds, names, knownNames, item)
-  }
-  const artistIds = Array.from(
-    new Set([
-      ...artists,
-      ...knownIds,
-    ]),
-  ).sort()
-  const artistNames = Array.from(names).filter(Boolean).sort()
-  const result = {
-    priorityArtists: priorityIds.map((id) => ({
-      id,
-      title: artistItems.get(id)?.title,
-    })),
-    artistIds,
-    artistNames,
-    albumIds: albumIds.filter(Boolean).sort(),
-    unresolvedArtistIds: artistIds.filter((id) => !knownIds.has(id)),
-    unresolvedArtistNames: artistNames.filter((name) => !knownNames.has(name)),
-  }
-  finish(artistIds.length)
-  return result
+  return measureLibraryWork(
+    'release_audience',
+    (fields) => {
+      fields.cacheHit = creditsByIndex.has(index)
+      const { addedArtists, favoriteArtists, addedAlbums, favoriteAlbums, history, catalogRecent } =
+        inputs
+      const repository = getMusicRepository()
+      const credits = trackCredits(index)
+      const knownIds = new Set(credits.ids)
+      const names = new Set(credits.names)
+      const knownNames = new Set(credits.knownNames)
+      const priorityIds = Array.from(
+        new Set([
+          ...Object.keys(addedArtists),
+          ...favoriteArtists,
+        ]),
+      ).sort()
+      const artists = new Set(priorityIds)
+      const albums = new Set([
+        ...Object.keys(addedAlbums),
+        ...favoriteAlbums,
+      ])
+      for (const entry of history) (entry.kind === 'artist' ? artists : albums).add(entry.id)
+      const artistItems = repository.readCatalogByIds('artist', artists)
+      for (const item of artistItems.values()) {
+        knownIds.add(item.id)
+        names.add(artistNameKey(item.title))
+        knownNames.add(artistNameKey(item.title))
+      }
+      const albumItems = repository.readCatalogByIds('album', albums)
+      const albumIds: string[] = []
+      for (const id of albums) {
+        const item = albumItems.get(id)
+        addCredits(knownIds, names, knownNames, item)
+        if (!item?.artists?.length) albumIds.push(id)
+      }
+      for (const item of catalogRecent) {
+        if (item.kind !== 'song') continue
+        const entry = index.entries.get(catalogTrackId(item))
+        if (entry?.membership || entry?.favorite) addCredits(knownIds, names, knownNames, item)
+      }
+      const artistIds = Array.from(
+        new Set([
+          ...artists,
+          ...knownIds,
+        ]),
+      ).sort()
+      const artistNames = Array.from(names).filter(Boolean).sort()
+      const result = {
+        priorityArtists: priorityIds.map((id) => ({
+          id,
+          title: artistItems.get(id)?.title,
+        })),
+        artistIds,
+        artistNames,
+        albumIds: albumIds.filter(Boolean).sort(),
+        unresolvedArtistIds: artistIds.filter((id) => !knownIds.has(id)),
+        unresolvedArtistNames: artistNames.filter((name) => !knownNames.has(name)),
+      }
+      fields.count = artistIds.length
+      return result
+    },
+    'history',
+  )
 }

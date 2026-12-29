@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import { Alert } from 'react-native'
 import { create } from 'zustand'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { measureWork } from '@/lib/diagnostics/performance'
 import { knownMessage, translateNow } from '@/lib/i18n'
 import { type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
@@ -91,19 +92,28 @@ export function findDownload(
 }
 
 function refreshState(previous?: ReadonlySet<string>) {
-  const records = getMusicRepository().readDownloads()
-  const ready = records
-    .filter((record) => record.status === 'ready')
-    .map((record) => record.trackId)
-  const trackIds =
-    previous && previous.size === ready.length && ready.every((id) => previous.has(id))
-      ? previous
-      : new Set(ready)
-  return {
-    records,
-    readyRecords: records.filter((record) => record.status === 'ready'),
-    trackIds,
-  }
+  return measureWork(
+    'download_refresh',
+    (fields) => {
+      const records = getMusicRepository().readDownloads()
+      const ready = records
+        .filter((record) => record.status === 'ready')
+        .map((record) => record.trackId)
+      const trackIds =
+        previous && previous.size === ready.length && ready.every((id) => previous.has(id))
+          ? previous
+          : new Set(ready)
+      fields.count = records.length
+      fields.ready = ready.length
+      fields.cacheHit = trackIds === previous
+      return {
+        records,
+        readyRecords: records.filter((record) => record.status === 'ready'),
+        trackIds,
+      }
+    },
+    'refresh',
+  )
 }
 
 export const useTrackDownloads = create<{
@@ -135,48 +145,58 @@ export const useTrackDownloads = create<{
     })),
   request: (tracks, scope) => {
     try {
-      const repository = getMusicRepository()
-      const records = get().records
-      const songs = new Map<string, CatalogItem>()
-      for (const track of tracks) {
-        const item = track.catalogItem ?? readTrackItem(track.id)
-        if (item?.kind !== 'song') continue
-        const existing = findDownload(records, track.id, item)
-        const existingItem = existing && readTrackItem(existing.trackId)
-        const target =
-          existingItem ??
-          [
-            ...songs.values(),
-          ].find((song) => sameRecording(song, item)) ??
-          item
-        songs.set(target.id, target)
-      }
-      if (!songs.size) throw new Error('No hay canciones disponibles para descargar.')
-      if (scope)
-        repository.requestDownloads(
-          [
-            ...songs.values(),
-          ],
-          scope,
-        )
-      else
-        for (const song of songs.values())
+      measureWork('download_prepare', (fields) => {
+        fields.count = tracks.length
+        const repository = getMusicRepository()
+        const records = get().records
+        let comparisons = 0
+        const songs = new Map<string, CatalogItem>()
+        for (const track of tracks) {
+          const item = track.catalogItem ?? readTrackItem(track.id)
+          if (item?.kind !== 'song') continue
+          const existing = findDownload(records, track.id, item)
+          const existingItem = existing && readTrackItem(existing.trackId)
+          const target =
+            existingItem ??
+            [
+              ...songs.values(),
+            ].find((song) => {
+              comparisons++
+              return sameRecording(song, item)
+            }) ??
+            item
+          songs.set(target.id, target)
+        }
+        fields.comparisons = comparisons
+        fields.uniqueCount = songs.size
+        if (!songs.size) throw new Error('No hay canciones disponibles para descargar.')
+        if (scope)
           repository.requestDownloads(
             [
-              song,
+              ...songs.values(),
             ],
-            `track:${song.id}`,
+            scope,
           )
-      const state = refreshState(get().trackIds)
-      const requestedIds = state.records
-        .filter(
-          (record) =>
-            record.status !== 'ready' && songs.has(record.trackId.replace(/^youtube-music:/, '')),
-        )
-        .map((record) => record.trackId)
-      set({
-        ...state,
-        requestedIds,
+        else
+          for (const song of songs.values())
+            repository.requestDownloads(
+              [
+                song,
+              ],
+              `track:${song.id}`,
+            )
+        const state = refreshState(get().trackIds)
+        const requestedIds = state.records
+          .filter(
+            (record) =>
+              record.status !== 'ready' && songs.has(record.trackId.replace(/^youtube-music:/, '')),
+          )
+          .map((record) => record.trackId)
+        set({
+          ...state,
+          requestedIds,
+        })
+        fields.pending = requestedIds.length
       })
     } catch (error) {
       Alert.alert(

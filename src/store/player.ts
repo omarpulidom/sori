@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { diagnostic, diagnosticsAvailable } from '@/lib/diagnostics'
+import { measureWork } from '@/lib/diagnostics/performance'
 import { startupOnce } from '@/lib/diagnostics/startup'
 import { zustandMMKVStorage } from '@/lib/mmkv'
 import {
@@ -191,6 +192,28 @@ function recentAlbumEntry(
   }
 }
 
+function playerStorage() {
+  const storage = createJSONStorage<
+    {
+      queueIds: string[]
+    } & Partial<PlayerState>
+  >(() => zustandMMKVStorage)
+  if (!storage) return
+  storage.setItem = (name, value) =>
+    measureWork(
+      'queue_save',
+      (fields) => {
+        fields.count = value.state.queueIds.length
+        const json = JSON.stringify(value)
+        fields.chars = json.length
+        fields.cacheHit = zustandMMKVStorage.getItem(name) === json
+        if (!fields.cacheHit) zustandMMKVStorage.setItem(name, json)
+      },
+      'progress',
+    )
+  return storage
+}
+
 export const usePlayerStore = create<PlayerState>()(
   persist(
     (set, get) => {
@@ -245,47 +268,58 @@ export const usePlayerStore = create<PlayerState>()(
         shuffleOrder: number[] | null = null,
       ) {
         if (!tracks[index]) return
-        const startedAt = performance.now()
-        startupOnce('selection_begin')
-        if (tracks !== get().queue) rememberTracks(tracks)
-        if (firstSelection && diagnosticsAvailable) {
-          firstSelection = false
-          const playbackId = get().playbackId + 1
-          const seekRevision = get().seekRevision
-          const rememberMs = performance.now() - startedAt
-          diagnostic('playback', 'first_selection', {
-            playbackId,
-            rememberMs,
-          })
-          const unsubscribe = usePlayerStore.subscribe((state) => {
-            const cancelled =
-              state.playbackId !== playbackId ||
-              !state.playRequested ||
-              state.seekRevision !== seekRevision
-            if (!cancelled && (!state.isPlaying || state.positionMs <= 0)) return
-            unsubscribe()
-            startupOnce('selection_finished', {
-              cancelled,
-            })
-            diagnostic('playback', 'first_selection_finished', {
-              playbackId,
-              outcome: cancelled ? 'interrupted' : 'advanced',
-              elapsedMs: performance.now() - startedAt,
-              positionMs: cancelled ? undefined : state.positionMs,
-            })
-          })
-        }
-        set((state) => ({
-          ...selectTrack(state, index),
-          durationMs: tracks[index].durationMs,
-          queue: tracks,
-          queueOccurrenceIds:
-            tracks === state.queue ? getQueueOccurrenceIds(state) : newOccurrenceIds(tracks.length),
-          playRequested: true,
-          shuffleOrder,
-          recentEntry,
-        }))
-        return index
+        return measureWork(
+          'queue_select',
+          (fields) => {
+            fields.count = tracks.length
+            fields.cacheHit = tracks === get().queue
+            const startedAt = performance.now()
+            startupOnce('selection_begin')
+            if (tracks !== get().queue) rememberTracks(tracks)
+            if (firstSelection && diagnosticsAvailable) {
+              firstSelection = false
+              const playbackId = get().playbackId + 1
+              const seekRevision = get().seekRevision
+              const rememberMs = performance.now() - startedAt
+              diagnostic('playback', 'first_selection', {
+                playbackId,
+                rememberMs,
+              })
+              const unsubscribe = usePlayerStore.subscribe((state) => {
+                const cancelled =
+                  state.playbackId !== playbackId ||
+                  !state.playRequested ||
+                  state.seekRevision !== seekRevision
+                if (!cancelled && (!state.isPlaying || state.positionMs <= 0)) return
+                unsubscribe()
+                startupOnce('selection_finished', {
+                  cancelled,
+                })
+                diagnostic('playback', 'first_selection_finished', {
+                  playbackId,
+                  outcome: cancelled ? 'interrupted' : 'advanced',
+                  elapsedMs: performance.now() - startedAt,
+                  positionMs: cancelled ? undefined : state.positionMs,
+                })
+              })
+            }
+            set((state) => ({
+              ...selectTrack(state, index),
+              durationMs: tracks[index].durationMs,
+              queue: tracks,
+              queueOccurrenceIds:
+                tracks === state.queue
+                  ? getQueueOccurrenceIds(state)
+                  : newOccurrenceIds(tracks.length),
+              playRequested: true,
+              shuffleOrder,
+              recentEntry,
+            }))
+            fields.playbackId = get().playbackId
+            return index
+          },
+          'selection',
+        )
       }
 
       return {
@@ -556,85 +590,90 @@ export const usePlayerStore = create<PlayerState>()(
     },
     {
       name: 'sori-recently-played',
-      storage: createJSONStorage(() => ({
-        ...zustandMMKVStorage,
-        setItem: (name, value) => {
-          if (zustandMMKVStorage.getItem(name) !== value) zustandMMKVStorage.setItem(name, value)
-        },
-      })),
+      storage: playerStorage(),
       merge: (persisted, current) => {
-        const state = persisted as
-          | Partial<{
-              recentlyPlayed: RecentMusicEntry[]
-              repeatMode: PlayerState['repeatMode']
-              queueIds: string[]
-              queueOccurrenceIds: string[]
-              trackIndex: number
-              positionMs: number
-              durationMs: number
-              shuffleOrder: number[] | null
-              recentEntry: RecentMusicEntry
-            }>
-          | undefined
-        const queueIds = Array.isArray(state?.queueIds) ? state.queueIds : []
-        const savedIndex = state?.trackIndex ?? 0
-        const indices = new Map<number, number>()
-        const restoredIds = state?.queueOccurrenceIds
-        const occurrenceIds = newOccurrenceIds(queueIds.length)
-        if (
-          Array.isArray(restoredIds) &&
-          restoredIds.length === queueIds.length &&
-          restoredIds.every((id) => typeof id === 'string' && id.length > 0) &&
-          new Set(restoredIds).size === queueIds.length
-        )
-          occurrenceIds.splice(0, occurrenceIds.length, ...restoredIds)
-        const queue = queueIds.flatMap((id, index) => {
-          const item = typeof id === 'string' ? readTrackItem(id) : undefined
-          if (!item) return []
-          indices.set(index, indices.size)
-          return [
-            catalogTrack(item),
-          ]
-        })
-        const trackIndex = indices.get(savedIndex) ?? 0
-        const order = Array.isArray(state?.shuffleOrder) ? state.shuffleOrder : null
-        const shuffleOrder = order?.flatMap((index) => {
-          const mapped = indices.get(index)
-          return mapped === undefined
-            ? []
-            : [
-                mapped,
+        return measureWork(
+          'queue_restore',
+          (fields) => {
+            const state = persisted as
+              | Partial<{
+                  recentlyPlayed: RecentMusicEntry[]
+                  repeatMode: PlayerState['repeatMode']
+                  queueIds: string[]
+                  queueOccurrenceIds: string[]
+                  trackIndex: number
+                  positionMs: number
+                  durationMs: number
+                  shuffleOrder: number[] | null
+                  recentEntry: RecentMusicEntry
+                }>
+              | undefined
+            const queueIds = Array.isArray(state?.queueIds) ? state.queueIds : []
+            fields.count = queueIds.length
+            const savedIndex = state?.trackIndex ?? 0
+            const indices = new Map<number, number>()
+            const restoredIds = state?.queueOccurrenceIds
+            const occurrenceIds = newOccurrenceIds(queueIds.length)
+            if (
+              Array.isArray(restoredIds) &&
+              restoredIds.length === queueIds.length &&
+              restoredIds.every((id) => typeof id === 'string' && id.length > 0) &&
+              new Set(restoredIds).size === queueIds.length
+            )
+              occurrenceIds.splice(0, occurrenceIds.length, ...restoredIds)
+            const queue = queueIds.flatMap((id, index) => {
+              const item = typeof id === 'string' ? readTrackItem(id) : undefined
+              if (!item) return []
+              indices.set(index, indices.size)
+              return [
+                catalogTrack(item),
               ]
-        })
-        const positionMs = state?.positionMs ?? 0
-        const durationMs =
-          indices.has(savedIndex) &&
-          typeof state?.durationMs === 'number' &&
-          Number.isFinite(state.durationMs) &&
-          state.durationMs > 0
-            ? state.durationMs
-            : (queue[trackIndex]?.durationMs ?? 0)
-        return {
-          ...current,
-          queue,
-          queueOccurrenceIds: Array.from(indices.keys(), (index) => occurrenceIds[index]),
-          trackIndex,
-          durationMs,
-          positionMs:
-            indices.has(savedIndex) && Number.isFinite(positionMs)
-              ? Math.max(0, Math.min(durationMs || Infinity, positionMs))
-              : 0,
-          shuffleOrder:
-            shuffleOrder?.length === queue.length && new Set(shuffleOrder).size === queue.length
-              ? shuffleOrder
-              : null,
-          recentEntry: state?.recentEntry,
-          repeatMode:
-            state?.repeatMode === 'all' || state?.repeatMode === 'one' ? state.repeatMode : 'off',
-          recentlyPlayed: (Array.isArray(state?.recentlyPlayed) ? state.recentlyPlayed : []).filter(
-            (entry) => getMusicRepository().getCatalogItem(entry.kind, entry.id),
-          ),
-        }
+            })
+            const trackIndex = indices.get(savedIndex) ?? 0
+            const order = Array.isArray(state?.shuffleOrder) ? state.shuffleOrder : null
+            const shuffleOrder = order?.flatMap((index) => {
+              const mapped = indices.get(index)
+              return mapped === undefined
+                ? []
+                : [
+                    mapped,
+                  ]
+            })
+            const positionMs = state?.positionMs ?? 0
+            const durationMs =
+              indices.has(savedIndex) &&
+              typeof state?.durationMs === 'number' &&
+              Number.isFinite(state.durationMs) &&
+              state.durationMs > 0
+                ? state.durationMs
+                : (queue[trackIndex]?.durationMs ?? 0)
+            return {
+              ...current,
+              queue,
+              queueOccurrenceIds: Array.from(indices.keys(), (index) => occurrenceIds[index]),
+              trackIndex,
+              durationMs,
+              positionMs:
+                indices.has(savedIndex) && Number.isFinite(positionMs)
+                  ? Math.max(0, Math.min(durationMs || Infinity, positionMs))
+                  : 0,
+              shuffleOrder:
+                shuffleOrder?.length === queue.length && new Set(shuffleOrder).size === queue.length
+                  ? shuffleOrder
+                  : null,
+              recentEntry: state?.recentEntry,
+              repeatMode:
+                state?.repeatMode === 'all' || state?.repeatMode === 'one'
+                  ? state.repeatMode
+                  : 'off',
+              recentlyPlayed: (Array.isArray(state?.recentlyPlayed)
+                ? state.recentlyPlayed
+                : []
+              ).filter((entry) => getMusicRepository().getCatalogItem(entry.kind, entry.id)),
+            }
+          },
+          'init',
+        )
       },
       partialize: (state) => ({
         recentlyPlayed: state.recentlyPlayed,

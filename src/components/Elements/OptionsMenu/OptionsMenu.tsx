@@ -7,6 +7,7 @@ import { useTranslation } from '@/lib/i18n'
 
 type OptionsMenuProps = {
   visible: boolean
+  onShow?: () => void
   onClose: () => void
   onDismiss?: () => void
   children: ReactNode
@@ -95,7 +96,14 @@ export function MenuDivider() {
   )
 }
 
-export function OptionsMenu({ visible, onClose, onDismiss, children, anchor }: OptionsMenuProps) {
+export function OptionsMenu({
+  visible,
+  onShow,
+  onClose,
+  onDismiss,
+  children,
+  anchor,
+}: OptionsMenuProps) {
   const t = useTranslation()
 
   // Native modals continue drawing during their dismissal animation.
@@ -112,6 +120,7 @@ export function OptionsMenu({ visible, onClose, onDismiss, children, anchor }: O
   return (
     <Modal
       visible={visible}
+      onShow={onShow}
       transparent
       animationType='fade'
       statusBarTranslucent

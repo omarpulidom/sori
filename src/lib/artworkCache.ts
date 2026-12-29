@@ -3,6 +3,7 @@ import { Image as ExpoImage } from 'expo-image'
 import { createMMKV } from 'react-native-mmkv'
 import { readNewReleaseArtistArtwork } from '@/api/Catalog/Catalog.NewReleasesCache'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { measureWork } from '@/lib/diagnostics/performance'
 import { readSongArtworkUris } from '@/store/songArtwork'
 import { ARTWORK_MAX_PIXELS, fullArtworkUri } from './artworkUrl'
 import { getMusicRepository } from './musicDb/database'
@@ -356,7 +357,15 @@ function readLibraryUris() {
 }
 
 export function refreshLibraryArtwork() {
-  const next = readLibraryUris()
+  const next = measureWork(
+    'artwork_maintenance',
+    (fields) => {
+      const items = readLibraryUris()
+      fields.count = items.size
+      return items
+    },
+    'refresh',
+  )
   const unchanged =
     next.size === libraryUris.size &&
     [
@@ -390,45 +399,64 @@ export function initializeArtworkCache() {
   const startedAt = performance.now()
   let stage = 'session_cleanup'
   initialization ??= (async () => {
-    try {
-      if (sessionDirectory.exists) sessionDirectory.delete()
-    } catch (error) {
-      // Temporary files have unique names and can be left for the OS to purge.
-      diagnosticFailure('artwork', 'session_cleanup_failed', error, {}, 'warn')
-    }
-    stage = 'read_library'
-    libraryUris = readLibraryUris()
-    releaseArtistKeys = new Set(
-      readNewReleaseArtistArtwork().map(({ artworkUri }) => artworkKey(artworkUri)),
-    )
-    stage = 'reconcile_index'
     const retained = new Set<string>()
-    for (const key of libraryIndex.getAllKeys()) {
-      const file = persistentFile(key)
-      if ((libraryUris.has(key) || releaseArtistKeys.has(key)) && file?.exists && file.size > 0) {
-        retained.add(file.name)
-      } else if (
-        isRemoteArtwork(key) &&
-        libraryUris.has(artworkKey(key)) &&
-        file?.exists &&
-        file.size > 0
-      ) {
-        const updatedKey = artworkKey(key)
-        if (!persistentFile(updatedKey)?.exists && !legacySources.has(updatedKey)) {
-          legacySources.set(updatedKey, {
-            key,
-            file,
-          })
-          retained.add(file.name)
-        } else libraryIndex.remove(key)
-      } else libraryIndex.remove(key)
-    }
-    stage = 'prune_files'
-    if (libraryDirectory.exists) {
-      for (const file of libraryDirectory.list()) {
-        if (file instanceof File && !retained.has(file.name)) file.delete()
-      }
-    }
+    measureWork(
+      'artwork_maintenance',
+      (fields) => {
+        try {
+          if (sessionDirectory.exists) sessionDirectory.delete()
+        } catch (error) {
+          // Temporary files have unique names and can be left for the OS to purge.
+          diagnosticFailure('artwork', 'session_cleanup_failed', error, {}, 'warn')
+        }
+        stage = 'read_library'
+        libraryUris = readLibraryUris()
+        releaseArtistKeys = new Set(
+          readNewReleaseArtistArtwork().map(({ artworkUri }) => artworkKey(artworkUri)),
+        )
+        stage = 'reconcile_index'
+        let inspected = 0,
+          deleted = 0
+        for (const key of libraryIndex.getAllKeys()) {
+          inspected++
+          const file = persistentFile(key)
+          if (
+            (libraryUris.has(key) || releaseArtistKeys.has(key)) &&
+            file?.exists &&
+            file.size > 0
+          ) {
+            retained.add(file.name)
+          } else if (
+            isRemoteArtwork(key) &&
+            libraryUris.has(artworkKey(key)) &&
+            file?.exists &&
+            file.size > 0
+          ) {
+            const updatedKey = artworkKey(key)
+            if (!persistentFile(updatedKey)?.exists && !legacySources.has(updatedKey)) {
+              legacySources.set(updatedKey, {
+                key,
+                file,
+              })
+              retained.add(file.name)
+            } else libraryIndex.remove(key)
+          } else libraryIndex.remove(key)
+        }
+        stage = 'prune_files'
+        if (libraryDirectory.exists) {
+          for (const file of libraryDirectory.list()) {
+            if (file instanceof File && !retained.has(file.name)) {
+              file.delete()
+              deleted++
+            }
+          }
+        }
+        fields.count = inspected
+        fields.deleted = deleted
+        fields.retained = retained.size
+      },
+      'init',
+    )
     stage = 'clear_image_cache'
     const cleared = await Promise.allSettled([
       ExpoImage.clearMemoryCache(),

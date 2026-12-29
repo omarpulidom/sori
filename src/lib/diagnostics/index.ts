@@ -1,5 +1,5 @@
 import { requireOptionalNativeModule } from 'expo'
-import { Directory, File, Paths } from 'expo-file-system'
+import { Directory, File, FileMode, Paths } from 'expo-file-system'
 import { AppState, Platform } from 'react-native'
 import { appVersion, buildVersion } from '@/lib/appVersion'
 import {
@@ -67,7 +67,33 @@ function notifyCaptureChanged() {
   for (const listener of captureListeners) listener()
 }
 
-export async function readDiagnosticJournal(): Promise<JournalReport | undefined> {
+export async function journalFiles() {
+  await initializeDiagnostics()
+  if (!diagnosticsCanUpload() || !directory.exists) return []
+  return directory
+    .list()
+    .filter(
+      (entry): entry is File => entry instanceof File && /^journal-.*\.jsonl$/.test(entry.name),
+    )
+    .map((file) => ({
+      name: file.name,
+      size: file.size,
+      async read(offset: number, length: number) {
+        const handle = file.open(FileMode.ReadOnly)
+        try {
+          handle.offset = offset
+          return await handle.readBytes(length)
+        } finally {
+          handle.close()
+        }
+      },
+    }))
+}
+
+export async function readDiagnosticJournal(metrics: {
+  exportMs: number
+  parseMs: number
+}): Promise<JournalReport | undefined> {
   await initializeDiagnostics()
   if (!native || !diagnosticsCanUpload()) return
 
@@ -77,8 +103,15 @@ export async function readDiagnosticJournal(): Promise<JournalReport | undefined
   })
   const file = new File(exportDirectory, 'sori-sync-snapshot.tmp')
   try {
+    const start = performance.now()
     await native.exportDiagnostics(file.uri)
-    return diagnosticsCanUpload() ? (JSON.parse(await file.text()) as JournalReport) : undefined
+    const text = await file.text()
+    metrics.exportMs += performance.now() - start
+    if (!diagnosticsCanUpload()) return
+    const parse = performance.now()
+    const result = JSON.parse(text) as JournalReport
+    metrics.parseMs += performance.now() - parse
+    return result
   } finally {
     if (file.exists) file.delete()
   }

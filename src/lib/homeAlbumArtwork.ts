@@ -43,11 +43,15 @@ export function preloadHomeArtwork(album: HomeAlbum) {
 }
 
 export function preloadInitialHomeAlbumArtwork() {
-  const finish = measureLibraryWork('home_preload')
-  // PlaybackProvider may not have mounted yet. Include offline-only albums.
-  useTrackDownloads.getState().refresh()
-  const album = initialHomeAlbum()
-  finish()
+  const album = measureLibraryWork(
+    'home_preload',
+    () => {
+      // PlaybackProvider may not have mounted yet. Include offline-only albums.
+      useTrackDownloads.getState().refresh()
+      return initialHomeAlbum()
+    },
+    'init',
+  )
   if (album && !hasRequestedHomeArtwork(album.id)) {
     void preloadHomeArtwork(album)
   }

@@ -222,9 +222,88 @@ export function startupProfiles(events) {
   return rows
 }
 
+// Keep raw titles, search text and arbitrary event fields out of the console.
+export function performanceProfiles(events) {
+  const groups = new Map()
+  for (const { component, event, fields } of events) {
+    if (
+      component !== 'performance' ||
+      event === 'operation_started' ||
+      event === 'library_cache_hits'
+    )
+      continue
+    const aggregate = event === 'operation_totals'
+    const operation = aggregate ? fields.operation : event
+    if (typeof operation !== 'string' || !/^[a-z_]+$/.test(operation)) continue
+    const phase = fields.native ? 'native' : (fields.reason ?? '')
+    const key = `${operation}:${phase}`
+    const group = groups.get(key) ?? {
+      operation,
+      phase,
+      calls: 0,
+      aggregated: 0,
+      errors: 0,
+      cancelled: 0,
+      maxMs: 0,
+      maxBlockMs: 0,
+      reads: 0,
+      writes: 0,
+      rows: 0,
+      bytes: 0,
+      times: [],
+    }
+    if (aggregate) {
+      group.calls += fields.calls
+      group.aggregated += fields.calls
+      group.maxMs = Math.max(group.maxMs, fields.maxMs)
+    } else if (Number.isFinite(fields.durationMs)) {
+      group.calls++
+      group.times.push(fields.durationMs)
+      group.maxMs = Math.max(group.maxMs, fields.durationMs)
+      group.maxBlockMs = Math.max(group.maxBlockMs, fields.maxBlockMs ?? 0)
+      if (fields.outcome === 'error') group.errors++
+      if (fields.outcome === 'cancelled') group.cancelled++
+    } else continue
+    for (const field of [
+      'reads',
+      'writes',
+      'rows',
+      'bytes',
+    ])
+      group[field] += fields[field] ?? 0
+    groups.set(key, group)
+  }
+  return [
+    ...groups.values(),
+  ].map(({ times, ...group }) => {
+    times.sort((a, b) => a - b)
+    const middle = Math.floor(times.length / 2)
+    return {
+      ...group,
+      samples: times.length,
+      medianMs:
+        times.length && !group.aggregated
+          ? (times[middle] + times[times.length - 1 - middle]) / 2
+          : undefined,
+      p95Ms:
+        times.length >= 20 && !group.aggregated
+          ? times[Math.ceil(times.length * 0.95) - 1]
+          : undefined,
+    }
+  })
+}
+
 if (import.meta.main) {
   if (!process.argv[2]) throw new Error('Uso: bun scripts/startup-profile.mjs informe.json')
-  const rows = startupProfiles(JSON.parse(readFileSync(process.argv[2], 'utf8')).events)
+  const { events } = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+  if (process.argv[3] === '--performance') {
+    console.log(
+      'Tiempos en ms. Los percentiles requieren captura completa de QA. Las operaciones anidadas comparten lecturas.',
+    )
+    console.table(performanceProfiles(events))
+    process.exit(0)
+  }
+  const rows = startupProfiles(events)
   if (!rows.length) throw new Error('Sin aperturas con el nuevo perfil de arranque.')
   console.log('Tiempos en ms. analysis% es el porcentaje de la sesión dedicado al análisis.')
   const formatted = rows.map((row) =>
