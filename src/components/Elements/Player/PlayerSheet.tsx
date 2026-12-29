@@ -45,6 +45,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LyricsHooks } from '@/api/Lyrics/Lyrics.Hooks'
 import { Colors } from '@/components/colors'
+import { ArtistCredit } from '@/components/Elements/ArtistCredit'
 import {
   Artwork,
   ArtworkBackdrop,
@@ -60,7 +61,7 @@ import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { openPlayerCollection } from '@/lib/collectionNavigation'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
-import { type PlayerTrack, readArtistItem } from '@/lib/musicData'
+import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
 import { useViewPreferences } from '@/store/viewPreferences'
@@ -216,11 +217,20 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
     ],
   )
 
-  const navigateToCollection = useCallback((collection: TrackDestination) => {
-    if (openingArtist.current) return
-    pendingCollection.current = collection
-    sheet.current?.dismiss()
-  }, [])
+  const navigateToCollection = useCallback(
+    (collection: TrackDestination) => {
+      if (collection.kind === 'artist') {
+        navigateToArtist(collection)
+        return
+      }
+      if (openingArtist.current) return
+      pendingCollection.current = collection
+      sheet.current?.dismiss()
+    },
+    [
+      navigateToArtist,
+    ],
+  )
 
   useEffect(() => {
     if (!isOpen || menuTrack || Platform.OS !== 'android') return
@@ -303,94 +313,6 @@ export function usePlayerSheet() {
   const open = useContext(PlayerSheetContext)
   if (!open) throw new Error('Player sheet requires its provider')
   return open
-}
-
-function PlayerArtistCredit({
-  track,
-  compact,
-  onNavigate,
-}: {
-  track: PlayerTrack
-  compact: boolean
-  onNavigate: (collection: TrackDestination) => void
-}) {
-  const t = useTranslation()
-  const [pressedId, setPressedId] = useState<string>()
-  const credit = catalogCredit(t, track)
-  const artists = track.catalogItem?.artists ?? []
-  const style = compact ? styles.queueArtist : styles.trackArtist
-
-  function link(artist: (typeof artists)[number]) {
-    return {
-      accessibilityRole: 'link' as const,
-      onPressIn: () => setPressedId(artist.id),
-      onPressOut: () => setPressedId(undefined),
-      accessibilityLabel: t('Ir al artista {artist}', {
-        artist: artist.title,
-      }),
-      onPress: () => {
-        const item = readArtistItem(artist.id) ?? {
-          provider: 'youtube-music',
-          kind: 'artist',
-          id: artist.id,
-          title: artist.title,
-        }
-        onNavigate({
-          kind: 'artist',
-          id: artist.id,
-          catalogItem: JSON.stringify(item),
-        })
-      },
-    }
-  }
-
-  if (artists.length === 1 && artists[0].title === credit) {
-    return (
-      <Pressable {...link(artists[0])} hitSlop={10}>
-        <Text
-          className='font-inter-regular'
-          style={[
-            style,
-            pressedId === artists[0].id && styles.pressedArtist,
-          ]}
-          numberOfLines={1}
-        >
-          {credit}
-        </Text>
-      </Pressable>
-    )
-  }
-
-  // Keep separators and credits that have no provider ID as plain text.
-  const parts: ReactNode[] = []
-  let offset = 0
-  for (const artist of artists) {
-    const start = credit.indexOf(artist.title, offset)
-    if (start < 0) continue
-    parts.push(credit.slice(offset, start))
-    parts.push(
-      <Text
-        key={start}
-        suppressHighlighting
-        style={pressedId === artist.id && styles.pressedArtist}
-        {...link(artist)}
-      >
-        {artist.title}
-      </Text>,
-    )
-    offset = start + artist.title.length
-  }
-  return (
-    <Text
-      className='font-inter-regular'
-      style={style}
-      numberOfLines={1}
-      pointerEvents={offset ? 'auto' : 'none'}
-    >
-      {parts}
-      {credit.slice(offset)}
-    </Text>
-  )
 }
 
 function PlayerSheetContent({
@@ -507,7 +429,15 @@ function PlayerSheetContent({
         >
           {track.title}
         </Text>
-        <PlayerArtistCredit track={track} compact={panelVisible} onNavigate={onNavigate} />
+        <ArtistCredit
+          credit={catalogCredit(t, track)}
+          artists={track.catalogItem?.artists}
+          className='font-inter-regular'
+          style={panelVisible ? styles.queueArtist : styles.trackArtist}
+          pressedColor={playerForeground}
+          singleHitSlop={10}
+          onNavigate={onNavigate}
+        />
       </View>
       {queueVisible && (
         <View
@@ -858,9 +788,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     color: playerForeground,
     textAlign: 'center',
-  },
-  pressedArtist: {
-    color: playerForeground,
   },
   trackArtist: {
     fontSize: 17,

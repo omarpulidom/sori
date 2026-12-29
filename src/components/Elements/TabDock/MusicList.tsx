@@ -114,6 +114,12 @@ const MusicRow = memo(function MusicRow({
 
   const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
+  const linkArtists = !isAlbum && added === undefined && !!item.catalogItem?.artists?.length
+  const selection = {
+    accessibilityRole: 'button' as const,
+    accessibilityLabel: `${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : loading ? t('Cargando audio') : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}`,
+    onPress: () => onSelect(item, index),
+  }
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
   const { inLibrary, favorite, downloaded } = useTrackLibraryStatus(
     !isAlbum ? item : undefined,
@@ -136,42 +142,47 @@ const MusicRow = memo(function MusicRow({
             }
       }
     >
-      <Pressable
-        className={
-          isAlbum ? 'flex-1 min-w-0 flex-row items-center gap-[12px]' : TRACK_DETAILS_CLASS
-        }
-        accessibilityRole='button'
-        accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : loading ? t('Cargando audio') : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}`}
-        onPress={() => onSelect(item, index)}
-      >
-        {!isAlbum ? (
-          <TrackRowDetails track={item} trackNumber={trackNumber} />
-        ) : (
-          <>
-            <Artwork
-              ref={artworkRef(albumCollection)}
-              source={item.artwork}
-              size={52}
-              className={
-                albumCollection.kind === 'artist'
-                  ? 'w-[52px] h-[52px] rounded-full'
-                  : 'w-[52px] h-[52px] rounded-[5px]'
-              }
-              style={{
-                opacity: isArtworkHidden(albumCollection) ? 0 : 1,
-              }}
-            />
-            <View className='flex-1 min-w-0 gap-[4px]'>
-              <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
-                {item.title}
-              </Text>
-              <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-                {catalogCredit(t, item)}
-              </Text>
-            </View>
-          </>
-        )}
-      </Pressable>
+      {linkArtists ? (
+        <View className={TRACK_DETAILS_CLASS}>
+          <Pressable {...selection} className='absolute inset-0' />
+          <TrackRowDetails track={item} trackNumber={trackNumber} linkArtists />
+        </View>
+      ) : (
+        <Pressable
+          {...selection}
+          className={
+            isAlbum ? 'flex-1 min-w-0 flex-row items-center gap-[12px]' : TRACK_DETAILS_CLASS
+          }
+        >
+          {!isAlbum ? (
+            <TrackRowDetails track={item} trackNumber={trackNumber} />
+          ) : (
+            <>
+              <Artwork
+                ref={artworkRef(albumCollection)}
+                source={item.artwork}
+                size={52}
+                className={
+                  albumCollection.kind === 'artist'
+                    ? 'w-[52px] h-[52px] rounded-full'
+                    : 'w-[52px] h-[52px] rounded-[5px]'
+                }
+                style={{
+                  opacity: isArtworkHidden(albumCollection) ? 0 : 1,
+                }}
+              />
+              <View className='flex-1 min-w-0 gap-[4px]'>
+                <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
+                  {item.title}
+                </Text>
+                <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
+                  {catalogCredit(t, item)}
+                </Text>
+              </View>
+            </>
+          )}
+        </Pressable>
+      )}
       {added !== undefined ? (
         <Pressable
           className='w-[36px] h-[44px] items-center justify-center'

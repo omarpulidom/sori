@@ -97,6 +97,19 @@ export function readArtistItem(id: string) {
   return getMusicRepository().getCatalogItem('artist', id)
 }
 
+export function artistDestination(artist: NonNullable<CatalogItem['artists']>[number]) {
+  const kind = 'artist'
+  return {
+    kind,
+    id: artist.id,
+    catalogItem: JSON.stringify({
+      provider: 'youtube-music',
+      kind,
+      ...artist,
+    }),
+  } as const
+}
+
 export function readTrackItem(id: string) {
   return id.startsWith(MUSIC_TRACK_PREFIX)
     ? getMusicRepository().getCatalogItem('song', id.slice(MUSIC_TRACK_PREFIX.length))

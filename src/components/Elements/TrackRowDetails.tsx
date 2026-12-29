@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
 import { Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
+import { ArtistCredit } from '@/components/Elements/ArtistCredit'
 import { Artwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import { useAppAccent } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
@@ -19,59 +20,73 @@ export function TrackRowDetails({
   track,
   dark = false,
   trackNumber,
+  linkArtists = false,
 }: {
   track?: PlayerTrack
   dark?: boolean
   trackNumber?: number
+  linkArtists?: boolean
 }) {
   const t = useTranslation()
 
   const trackArtwork = useTrackArtwork(trackNumber === undefined ? track : undefined)
   const size = dark ? 44 : 36
   const secondary = dark ? QUEUE_SECONDARY_COLOR : Colors.muted
+  const credit = track ? catalogCredit(t, track) : undefined
+  const creditClassName = 'font-inter-regular text-[12px]'
+  const creditStyle = {
+    color: secondary,
+  }
   return (
     <>
-      {trackNumber !== undefined ? (
-        <View
-          className='items-center justify-center'
-          style={{
-            width: size,
-            height: size,
-          }}
-        >
-          <Text
-            className='font-inter-regular text-[12px]'
+      <View pointerEvents='none' accessibilityElementsHidden={linkArtists}>
+        {trackNumber !== undefined ? (
+          <View
+            className='items-center justify-center'
             style={{
-              color: secondary,
+              width: size,
+              height: size,
             }}
           >
-            {trackNumber}
-          </Text>
-        </View>
-      ) : track ? (
-        <Artwork
-          source={trackArtwork}
-          size={size}
-          className='rounded-[6px]'
-          style={{
-            width: size,
-            height: size,
-          }}
-        />
-      ) : (
-        <View
-          className='rounded-[6px] bg-surface items-center justify-center'
-          style={{
-            width: size,
-            height: size,
-          }}
-        >
-          <Ionicons name='musical-note-outline' size={20} color={secondary} />
-        </View>
-      )}
-      <View className={dark ? 'flex-1 min-w-0 gap-[3px]' : 'flex-1 min-w-0 gap-[4px]'}>
+            <Text
+              className='font-inter-regular text-[12px]'
+              style={{
+                color: secondary,
+              }}
+            >
+              {trackNumber}
+            </Text>
+          </View>
+        ) : track ? (
+          <Artwork
+            source={trackArtwork}
+            size={size}
+            className='rounded-[6px]'
+            style={{
+              width: size,
+              height: size,
+            }}
+          />
+        ) : (
+          <View
+            className='rounded-[6px] bg-surface items-center justify-center'
+            style={{
+              width: size,
+              height: size,
+            }}
+          >
+            <Ionicons name='musical-note-outline' size={20} color={secondary} />
+          </View>
+        )}
+      </View>
+      <View
+        className={dark ? 'flex-1 min-w-0 gap-[3px]' : 'flex-1 min-w-0 gap-[4px]'}
+        pointerEvents={linkArtists ? 'box-none' : undefined}
+      >
         <Text
           className='font-inter-medium text-[14px]'
+          pointerEvents='none'
+          accessible={linkArtists ? false : undefined}
           style={{
             color: dark ? '#ffffff' : Colors.primary,
           }}
@@ -79,15 +94,18 @@ export function TrackRowDetails({
         >
           {track?.title ?? t('Canción no disponible')}
         </Text>
-        <Text
-          className='font-inter-regular text-[12px]'
-          style={{
-            color: secondary,
-          }}
-          numberOfLines={1}
-        >
-          {track && catalogCredit(t, track)}
-        </Text>
+        {linkArtists && credit ? (
+          <ArtistCredit
+            credit={credit}
+            artists={track?.catalogItem?.artists}
+            className={`${creditClassName} self-start max-w-full`}
+            style={creditStyle}
+          />
+        ) : (
+          <Text className={creditClassName} style={creditStyle} numberOfLines={1}>
+            {credit}
+          </Text>
+        )}
       </View>
     </>
   )

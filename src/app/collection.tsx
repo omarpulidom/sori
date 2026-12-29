@@ -35,6 +35,7 @@ import {
   CatalogItemSchema,
 } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
+import { ArtistCredit } from '@/components/Elements/ArtistCredit'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CatalogCollection } from '@/components/Elements/Catalog/CatalogCollection'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
@@ -568,8 +569,7 @@ function CollectionContent({
     (state) => !!artist && state.favoriteIds.includes(artist.id),
   )
   const toggleArtistFavorite = useArtistLibrary((state) => state.toggleFavorite)
-  const remoteArtist = remoteItem?.kind === 'album' && remoteItem.artists?.[0]
-  const albumArtist = album && remoteArtist
+  const albumArtists = album?.catalogItem?.artists
   const preferredLayout = useViewPreferences((state) => state.collectionLayout)
   const artistSongLayout = useViewPreferences((state) => state.artistSongLayout)
   const layout =
@@ -1134,42 +1134,13 @@ function CollectionContent({
     </>
   )
   const collectionSubtitle = album ? (
-    albumArtist ? (
-      <Pressable
-        accessibilityRole='link'
-        accessibilityLabel={t('Ir al artista {artist}', {
-          artist: album.artist,
-        })}
-        className='flex-row items-center gap-[4px]'
-        onPress={() =>
-          router.push({
-            pathname: '/collection',
-            params: {
-              kind: 'artist',
-              id: albumArtist.id,
-              ...(remoteArtist
-                ? {
-                    catalogItem: JSON.stringify({
-                      provider: 'youtube-music',
-                      kind: 'artist',
-                      ...remoteArtist,
-                    }),
-                  }
-                : {}),
-            },
-          })
-        }
-      >
-        <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-          {catalogCredit(t, album)}
-        </Text>
-        <Ionicons name='chevron-forward' size={16} color={Colors.muted} />
-      </Pressable>
-    ) : (
-      <Text className='font-inter-semibold text-[16px] text-muted' numberOfLines={1}>
-        {catalogCredit(t, album)}
-      </Text>
-    )
+    <ArtistCredit
+      credit={catalogCredit(t, album)}
+      artists={albumArtists}
+      className='font-inter-semibold text-[16px] text-muted'
+      numberOfLines={(albumArtists?.length ?? 0) > 1 ? 0 : 1}
+      singleAccessory={<Ionicons name='chevron-forward' size={16} color={Colors.muted} />}
+    />
   ) : playlist ? (
     <Text className='font-inter-regular text-[13px] text-muted'>{t('Playlist')}</Text>
   ) : null

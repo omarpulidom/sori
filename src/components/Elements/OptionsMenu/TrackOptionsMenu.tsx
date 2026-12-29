@@ -21,8 +21,7 @@ import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/Play
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
 import { measureWork } from '@/lib/diagnostics/performance'
 import { useTranslation } from '@/lib/i18n'
-import type { PlayerTrack } from '@/lib/musicData'
-import { readTrackItem } from '@/lib/musicData'
+import { artistDestination, type PlayerTrack, readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { songArtworkChoices, trackMenuReleases } from '@/lib/songArtworkChoices'
 import { usePlaylistStore } from '@/store/playlists'
@@ -137,9 +136,10 @@ function TrackOptions({
       ],
     )
   }
-  const artist = track.catalogItem?.artists?.[0]
-  const artistId =
-    artist && (source?.kind !== 'artist' || source.id !== artist.id) ? artist.id : undefined
+  const artistCredits = track.catalogItem?.artists ?? []
+  const artists = artistCredits.filter(
+    (artist) => source?.kind !== 'artist' || source.id !== artist.id,
+  )
 
   function navigate(collection: TrackDestination) {
     onClose()
@@ -149,26 +149,6 @@ function TrackOptions({
         pathname: '/collection',
         params: collection,
       })
-  }
-
-  function goToArtist(id: string) {
-    const kind = 'artist'
-    const ref = artist
-    const item =
-      getMusicRepository().getCatalogItem(kind, id) ??
-      (ref
-        ? {
-            provider: 'youtube-music' as const,
-            kind,
-            id,
-            title: ref.title,
-          }
-        : undefined)
-    navigate({
-      kind,
-      id,
-      catalogItem: item ? JSON.stringify(item) : undefined,
-    })
   }
 
   return (
@@ -220,7 +200,7 @@ function TrackOptions({
         ]}
         onClose={onClose}
       />
-      {(showAlbum || artistId) && (
+      {(showAlbum || artists.length > 0) && (
         <>
           <MenuDivider />
           {showAlbum && (
@@ -234,13 +214,20 @@ function TrackOptions({
               onPress={onAlbum}
             />
           )}
-          {artistId && (
+          {artists.map((artist) => (
             <MenuAction
+              key={artist.id}
               icon='person-outline'
-              label={t('Ir al artista')}
-              onPress={() => goToArtist(artistId)}
+              label={
+                artistCredits.length > 1
+                  ? t('Ir al artista {artist}', {
+                      artist: artist.title,
+                    })
+                  : t('Ir al artista')
+              }
+              onPress={() => navigate(artistDestination(artist))}
             />
-          )}
+          ))}
         </>
       )}
       {(inSourcePlaylist || canRemoveFromLibrary) && <MenuDivider />}
