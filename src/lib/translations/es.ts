@@ -19,12 +19,12 @@ export const spanish: Partial<Record<keyof typeof english, string>> = {
     'Introduce un enlace válido de la lista de reproducción.',
   'El enlace no corresponde a una playlist compatible.':
     'El enlace no corresponde a una lista de reproducción compatible.',
-  'No se pudo leer la playlist pública de Spotify. Intenta importarla desde un archivo.':
-    'No se pudo leer la lista de reproducción pública de Spotify. Intenta importarla desde un archivo.',
-  'Spotify no entregó los datos de esta playlist. Importa un archivo CSV o JSON.':
-    'Spotify no entregó los datos de esta lista de reproducción. Importa un archivo CSV o JSON.',
-  'Spotify solo devolvió una parte de la playlist. Importa un archivo CSV o JSON para conservar todas las canciones.':
-    'Spotify solo devolvió una parte de la lista de reproducción. Importa un archivo CSV o JSON para conservar todas las canciones.',
+  'No se pudo leer la playlist pública de Spotify.':
+    'No se pudo leer la lista de reproducción pública de Spotify.',
+  'Spotify no entregó los datos de esta playlist.':
+    'Spotify no entregó los datos de esta lista de reproducción.',
+  'Spotify solo devolvió una parte de la playlist.':
+    'Spotify solo devolvió una parte de la lista de reproducción.',
   'No se pudo leer la playlist completa': 'No se pudo leer la lista de reproducción completa',
   'La playlist no contiene canciones accesibles':
     'La lista de reproducción no contiene canciones accesibles',

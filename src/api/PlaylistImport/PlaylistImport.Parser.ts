@@ -195,14 +195,12 @@ export function parseSpotifyEmbed(html: string, id: string, fallbackTitle = 'Pla
   const payload = html.match(
     /<script[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i,
   )?.[1]
-  if (!payload)
-    throw new Error('Spotify no entregó los datos de esta playlist. Importa un archivo CSV o JSON.')
+  if (!payload) throw new Error('Spotify no entregó los datos de esta playlist.')
   const root = object(JSON.parse(payload))
   const state = object(object(object(root.props).pageProps).state)
   const entity = object(object(state.data).entity)
   const list = entity.trackList ?? object(entity.tracks).items
-  if (!Array.isArray(list) || !list.length)
-    throw new Error('Spotify no entregó las canciones. Importa un archivo CSV o JSON.')
+  if (!Array.isArray(list) || !list.length) throw new Error('Spotify no entregó las canciones.')
   const total = [
     entity.totalTracks,
     entity.trackCount,
@@ -217,12 +215,9 @@ export function parseSpotifyEmbed(html: string, id: string, fallbackTitle = 'Pla
     entity.hasMore === true ||
     object(entity.tracks).next
   )
-    throw new Error(
-      'Spotify solo devolvió una parte de la playlist. Importa un archivo CSV o JSON para conservar todas las canciones.',
-    )
+    throw new Error('Spotify solo devolvió una parte de la playlist.')
   const tracks = list.map((value) => parseTrack(value))
-  if (tracks.some((track) => !track))
-    throw new Error('Spotify devolvió canciones incompletas. Usa un archivo CSV o JSON.')
+  if (tracks.some((track) => !track)) throw new Error('Spotify devolvió canciones incompletas.')
   const images = object(entity.coverArt).sources
   const artworkUri = Array.isArray(images) ? string(object(images[0]).url) : undefined
   return {

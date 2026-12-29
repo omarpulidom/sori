@@ -40,8 +40,7 @@ export const english = {
   'El enlace no corresponde a una playlist compatible.':
     'The link is not for a supported playlist.',
   'No se pudo abrir el enlace de Spotify.': 'Could not open the Spotify link.',
-  'No se pudo leer la playlist pública de Spotify. Intenta importarla desde un archivo.':
-    'Could not read the public Spotify playlist. Try importing it from a file.',
+  'No se pudo leer la playlist pública de Spotify.': 'Could not read the public Spotify playlist.',
   'El archivo CSV contiene comillas sin cerrar.': 'The CSV file contains an unclosed quote.',
   'El CSV debe incluir una columna de título o nombre de canción.':
     'The CSV must include a song title or name column.',
@@ -51,14 +50,10 @@ export const english = {
   'El JSON contiene canciones sin título o datos inválidos.':
     'The JSON contains untitled songs or invalid data.',
   'No se encontraron canciones en el archivo.': 'No songs were found in the file.',
-  'Spotify no entregó los datos de esta playlist. Importa un archivo CSV o JSON.':
-    'Spotify did not provide the playlist data. Import a CSV or JSON file.',
-  'Spotify no entregó las canciones. Importa un archivo CSV o JSON.':
-    'Spotify did not provide the songs. Import a CSV or JSON file.',
-  'Spotify solo devolvió una parte de la playlist. Importa un archivo CSV o JSON para conservar todas las canciones.':
-    'Spotify returned only part of the playlist. Import a CSV or JSON file to keep all songs.',
-  'Spotify devolvió canciones incompletas. Usa un archivo CSV o JSON.':
-    'Spotify returned incomplete song data. Use a CSV or JSON file.',
+  'Spotify no entregó los datos de esta playlist.': 'Spotify did not provide the playlist data.',
+  'Spotify no entregó las canciones.': 'Spotify did not provide the songs.',
+  'Spotify solo devolvió una parte de la playlist.': 'Spotify returned only part of the playlist.',
+  'Spotify devolvió canciones incompletas.': 'Spotify returned incomplete song data.',
   'Spotify no indicó el total de canciones. Comprueba la cantidad antes de guardar.':
     'Spotify did not specify the total number of songs. Check the count before saving.',
   'No se pudo leer la playlist completa': 'Could not read the entire playlist',
