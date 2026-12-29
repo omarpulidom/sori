@@ -15,7 +15,6 @@ import { albumFromSong, rememberRecent } from '@/lib/recentMusic'
 import { createPlayerSession, type SavedSession, sessionKey } from './playerSession'
 
 export type PlayerState = {
-  restoredReplacement?: boolean
   queue: PlayerTrack[]
   queueOccurrenceIds: string[]
   trackIndex: number
@@ -247,7 +246,6 @@ export const usePlayerStore = create<PlayerState>()(
       function selectTrack(state: PlayerState, trackIndex: number) {
         return {
           trackIndex,
-          restoredReplacement: false,
           positionMs: 0,
           durationMs: state.queue[trackIndex]?.durationMs ?? 0,
           playbackId: state.playbackId + 1,
@@ -703,7 +701,6 @@ export const usePlayerStore = create<PlayerState>()(
             return {
               ...current,
               queue,
-              restoredReplacement: queue.length > 0 && !indices.has(savedIndex),
               queueOccurrenceIds: Array.from(indices.keys(), (index) => occurrenceIds[index]),
               trackIndex,
               durationMs,

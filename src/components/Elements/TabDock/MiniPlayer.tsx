@@ -42,9 +42,6 @@ export const MiniPlayer = memo(function MiniPlayer({
   const t = useTranslation()
 
   const track = usePlayerStore((state) => state.queue[state.trackIndex])
-  const restored = usePlayerStore(
-    (s) => s.restoredReplacement && !s.playRequested && s.playbackId === 0,
-  )
   const trackArtwork = useTrackArtwork(track)
   const playbackId = usePlayerStore((state) => state.playbackId)
   const playRequested = usePlayerStore((state) => state.playRequested ?? state.isPlaying)
@@ -221,9 +218,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                       className='font-inter-regular text-[12px]'
                       style={styles.artist}
                     >
-                      {restored
-                        ? t('La canción anterior ya no está disponible')
-                        : catalogCredit(t, track)}
+                      {catalogCredit(t, track)}
                     </Text>
                   </View>
                 </Animated.View>
