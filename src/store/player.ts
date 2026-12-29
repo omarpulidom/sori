@@ -161,9 +161,7 @@ function recentAlbumEntry(
         kind: 'album',
         id,
         title: track.albumTitle,
-        subtitle: track.artist,
         artworkUri: track.catalogItem?.artworkUri,
-        artists: track.catalogItem?.artists,
       })
     } else return undefined
   } else if (

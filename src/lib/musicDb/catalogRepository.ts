@@ -4,6 +4,7 @@ import {
   CatalogItemSchema,
   type CatalogKind,
 } from '@/api/Catalog/Catalog.Schemas'
+import { albumFromSong } from '@/lib/recentMusic'
 import {
   type Album,
   type Artist,
@@ -228,7 +229,9 @@ export class CatalogRepository {
       catalog_json: string
     }>(
       `SELECT id, catalog_json FROM albums
-       WHERE catalog_json IS NOT NULL AND (artwork_uri IS NULL OR artist IS NULL)`,
+       WHERE catalog_json IS NOT NULL AND (artwork_uri IS NULL OR (artist IS NULL AND EXISTS (
+         SELECT 1 FROM tracks WHERE tracks.album_id=albums.id AND json_array_length(tracks.catalog_json,'$.artists')=1
+       )))`,
     )
     for (const album of albums) {
       const track = this.db.getFirstSync<{
@@ -236,7 +239,7 @@ export class CatalogRepository {
       }>(
         `SELECT catalog_json FROM tracks WHERE album_id = ?
          AND catalog_json IS NOT NULL AND (artwork_uri IS NOT NULL OR artist IS NOT NULL)
-         ORDER BY artwork_uri IS NULL, artist IS NULL LIMIT 1`,
+         ORDER BY json_array_length(catalog_json,'$.artists')=1 DESC, artwork_uri IS NULL, artist IS NULL LIMIT 1`,
         album.id,
       )
       if (track) this.completeAlbum(CatalogItemSchema.parse(JSON.parse(track.catalog_json)))
@@ -244,17 +247,16 @@ export class CatalogRepository {
   }
 
   private completeAlbum(track: CatalogItem) {
-    if (!track.album) return
-    const existing = this.get('album', track.album.id)
+    const album = albumFromSong(track)
+    if (!album) return
+    const existing = this.get('album', album.id)
     if (existing?.artworkUri && existing.subtitle) return
     this.put({
-      provider: 'youtube-music',
-      kind: 'album',
-      id: track.album.id,
-      title: existing?.title ?? track.album.title,
-      artworkUri: existing?.artworkUri ?? track.artworkUri,
-      subtitle: existing?.subtitle ?? track.subtitle,
-      artists: existing?.artists?.length ? existing.artists : track.artists,
+      ...album,
+      title: existing?.title ?? album.title,
+      artworkUri: existing?.artworkUri ?? album.artworkUri,
+      subtitle: existing?.subtitle ?? album.subtitle,
+      artists: existing?.artists?.length ? existing.artists : album.artists,
     })
   }
 

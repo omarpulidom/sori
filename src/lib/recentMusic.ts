@@ -3,14 +3,16 @@ import type { RecentMusicEntry } from '@/lib/musicData'
 
 export function albumFromSong(song?: CatalogItem): CatalogItem | undefined {
   if (!song?.album) return undefined
+  // Guests belong to the recording. Only the release can confirm joint album credits.
+  const solo = song.artists?.length === 1 ? song.artists : undefined
   return {
     provider: song.provider,
     kind: 'album',
     id: song.album.id,
     title: song.album.title,
-    subtitle: song.subtitle,
+    subtitle: solo?.[0].title,
     artworkUri: song.artworkUri,
-    artists: song.artists,
+    artists: solo,
   }
 }
 
