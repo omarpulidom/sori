@@ -11,7 +11,7 @@ import type { Collection } from '@/components/Elements/CollectionTransition/Coll
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { refreshLibraryArtwork } from '@/lib/artworkCache'
 import { useTranslation } from '@/lib/i18n'
-import { getPlaylistTracks, type PlayerTrack } from '@/lib/musicData'
+import type { PlayerTrack } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { songArtworkChoices } from '@/lib/songArtworkChoices'
 import { usePlaylistStore } from '@/store/playlists'
@@ -74,9 +74,7 @@ function TrackOptions({
   const inSourcePlaylist = usePlaylistStore(
     (state) =>
       playlistId !== undefined &&
-      getPlaylistTracks(state.playlists.find((playlist) => playlist.id === playlistId)).some(
-        (item) => item.id === track.id,
-      ),
+      !!state.playlists.find((playlist) => playlist.id === playlistId)?.trackIds.includes(track.id),
   )
   const removeTrack = usePlaylistStore((state) => state.removeTrack)
   const artist = track.catalogItem?.artists?.[0]
