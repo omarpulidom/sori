@@ -270,6 +270,7 @@ export const english = {
   'Sin novedades de tus artistas': 'No new releases from your artists',
   'Abrir playlist {title}': 'Open playlist {title}',
   'Cambiar portada': 'Change cover',
+  'Buscando portadas…': 'Looking for covers…',
   'Progreso de descarga': 'Download progress',
   '{count} de {total} canciones': '{count} of {total} songs',
   Descargando: 'Downloading',

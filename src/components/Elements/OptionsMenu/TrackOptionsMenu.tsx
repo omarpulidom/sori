@@ -2,9 +2,17 @@ import { LegendList } from '@legendapp/list/react-native'
 import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Platform, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Platform,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { trackReleaseQuery } from '@/api/Catalog/Catalog.TrackReleases'
+import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
@@ -287,7 +295,7 @@ export function TrackOptionsMenu({
     choosing,
     catalogVersion,
   ])
-  const { data: remoteArtwork } = useQuery({
+  const { data: remoteArtwork, isFetching: loadingArtwork } = useQuery({
     ...trackReleaseQuery(song),
     enabled: !!song && choosing,
   })
@@ -454,6 +462,20 @@ export function TrackOptionsMenu({
                   }
                   onPress={() => chooseArtwork()}
                 />
+                {loadingArtwork && (
+                  <View
+                    accessible
+                    accessibilityRole='progressbar'
+                    accessibilityLabel={t('Buscando portadas…')}
+                    accessibilityLiveRegion='polite'
+                    className='flex-row items-center gap-2 px-[12px] py-2'
+                  >
+                    <ActivityIndicator size='small' color={Colors.muted} />
+                    <Text className='flex-1 font-inter-regular text-[12px] text-muted'>
+                      {t('Buscando portadas…')}
+                    </Text>
+                  </View>
+                )}
               </>
             }
             renderItem={({ item: choice }) => (
