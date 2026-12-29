@@ -470,7 +470,10 @@ export function TrackOptionsMenu({
             >
               {track.title}
             </Text>
-            <Text className='font-inter-regular text-[12px] text-muted px-[12px]' numberOfLines={1}>
+            <Text
+              className='font-inter-regular text-[12px] text-muted px-[12px] pb-[10px]'
+              numberOfLines={1}
+            >
               {track.artist}
             </Text>
             <TrackOptions
