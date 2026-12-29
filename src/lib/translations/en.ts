@@ -1,6 +1,8 @@
 export const english = {
   'Buscando canciones disponibles solo en video…': 'Checking for songs available only as videos…',
   'Actualizando resultados…': 'Updating results…',
+  'Resultados para «{query}»': 'Results for “{query}”',
+  'Pulsa Buscar para actualizar las coincidencias': 'Tap Search to update matches',
   'Descargas pendientes': 'Downloads pending',
   Preparando: 'Preparing',
   'Se conservan los cambios de canciones. Revisa el nombre y la portada.':

@@ -69,7 +69,8 @@ export function PlaylistMatchReview({
   }
 
   const deferredVideoSearch = useDeferredValue(videoSearchEnabled)
-  const term = track ? submittedQuery : ''
+  const edited = !!query.trim() && query.trim() !== (submittedQuery || initialQuery.trim())
+  const term = track && !edited ? submittedQuery : ''
   const {
     results,
     incoming,
@@ -112,7 +113,7 @@ export function PlaylistMatchReview({
       ),
     })
   }
-  const candidates = term ? ordered.items : suggestions
+  const candidates = edited ? [] : term ? ordered.items : suggestions
 
   function search() {
     const next = query.trim()
@@ -224,7 +225,13 @@ export function PlaylistMatchReview({
         }}
         ListHeaderComponent={
           <Text className='font-inter-semibold text-[15px] text-primary py-2'>
-            {term ? t('Resultados') : t('Coincidencias sugeridas')}
+            {edited
+              ? t('Pulsa Buscar para actualizar las coincidencias')
+              : term
+                ? t('Resultados para «{query}»', {
+                    query: term,
+                  })
+                : t('Coincidencias sugeridas')}
           </Text>
         }
         keyboardShouldPersistTaps='handled'
