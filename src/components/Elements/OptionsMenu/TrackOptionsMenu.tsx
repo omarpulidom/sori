@@ -325,7 +325,13 @@ export function TrackOptionsMenu({
     choosing,
     catalogVersion,
   ])
-  const { data: remoteArtwork, isFetching: loadingArtwork } = useQuery({
+  const {
+    data: remoteArtwork,
+    isFetching: loadingArtwork,
+    isError: artworkFailed,
+    isPaused: artworkPaused,
+    refetch: retryArtwork,
+  } = useQuery({
     ...trackReleaseQuery(song),
     enabled: !!song && choosing,
   })
@@ -492,6 +498,29 @@ export function TrackOptionsMenu({
                   }
                   onPress={() => chooseArtwork()}
                 />
+                {song &&
+                !loadingArtwork &&
+                (artworkPaused || artworkFailed || remoteArtwork?.partial) ? (
+                  <MenuAction
+                    icon='refresh-outline'
+                    label={t(
+                      artworkFailed || artworkPaused
+                        ? 'No se pudieron consultar más portadas. Reintentar'
+                        : 'Resultados parciales. Reintentar',
+                    )}
+                    onPress={() => void retryArtwork()}
+                  />
+                ) : song &&
+                  !loadingArtwork &&
+                  remoteArtwork &&
+                  !artwork.choices.some((c) => c.uri !== artwork.defaultUri) ? (
+                  <Text
+                    accessibilityLiveRegion='polite'
+                    className='px-3 py-2 text-muted font-inter-regular text-[13px]'
+                  >
+                    {t('No encontramos otras portadas.')}
+                  </Text>
+                ) : null}
                 {loadingArtwork && (
                   <View
                     accessible

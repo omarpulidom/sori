@@ -58,6 +58,12 @@ export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly C
       )
         throw new Error('No se pudieron buscar los lanzamientos de la canción')
 
+      let partial = [
+        songSearch,
+        releaseSearch,
+        mixedSearch,
+        linked,
+      ].some((result) => result.status === 'rejected')
       const songs = songSearch.status === 'fulfilled' ? songSearch.value : []
       const mixed = mixedSearch.status === 'fulfilled' ? mixedSearch.value.items : []
       const releases = new Map(
@@ -112,6 +118,7 @@ export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly C
           }),
         )
         signal.throwIfAborted()
+        partial ||= verified.some((result) => result.status === 'rejected')
         return verified.flatMap((result) =>
           result.status === 'fulfilled' && result.value
             ? [
@@ -140,6 +147,7 @@ export function trackReleaseQuery(song?: CatalogItem, searchReleases: readonly C
         appearances.push(...(await verifyReleases(candidates, true)))
       }
       return {
+        partial,
         items: [
           ...appearances,
           ...releases.values(),
