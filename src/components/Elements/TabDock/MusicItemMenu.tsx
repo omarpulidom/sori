@@ -1,8 +1,12 @@
 import type { Ionicons } from '@expo/vector-icons'
 import type { ComponentProps, ReactNode } from 'react'
-import { Text } from 'react-native'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import { MenuAction, MenuDivider, OptionsMenu } from '@/components/Elements/OptionsMenu/OptionsMenu'
+import {
+  MenuAction,
+  MenuDivider,
+  MusicMenuContent,
+  OptionsMenu,
+} from '@/components/Elements/OptionsMenu/OptionsMenu'
 import { useTranslation } from '@/lib/i18n'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
@@ -84,23 +88,11 @@ export function MusicItemMenu({
   return (
     <OptionsMenu visible={item !== undefined} onClose={onClose}>
       {item && (
-        <>
-          <Text
-            className='font-inter-semibold text-[15px] text-primary px-[12px] pt-[10px]'
-            numberOfLines={1}
-          >
-            {item.title}
-          </Text>
-          <Text
-            className='font-inter-regular text-[12px] text-muted px-[12px] pt-[4px] pb-[8px]'
-            numberOfLines={1}
-          >
-            {item.artist}
-          </Text>
+        <MusicMenuContent title={item.title} subtitle={item.artist}>
           <MenuAction icon={icon} label={actionLabel} onPress={onSelect} />
           <CollectionLibraryActions item={item} kind={kind} onClose={onClose} />
           {additionalActions}
-        </>
+        </MusicMenuContent>
       )}
     </OptionsMenu>
   )

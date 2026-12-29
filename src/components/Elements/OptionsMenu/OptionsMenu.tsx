@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from 'react'
-import { Modal, Pressable, Text, View } from 'react-native'
+import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
@@ -93,6 +93,40 @@ export function MenuDivider() {
         backgroundColor: Colors.border,
       }}
     />
+  )
+}
+
+export function MusicMenuContent({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string
+  subtitle: string
+  children: ReactNode
+}) {
+  const { height } = useWindowDimensions()
+  return (
+    <ScrollView
+      style={{
+        maxHeight: height * 0.8,
+      }}
+      contentContainerClassName='gap-[4px]'
+    >
+      <Text
+        className='font-inter-semibold text-[15px] text-primary px-[12px] pt-[10px]'
+        numberOfLines={1}
+      >
+        {title}
+      </Text>
+      <Text
+        className='font-inter-regular text-[12px] text-muted px-[12px] pb-[10px]'
+        numberOfLines={1}
+      >
+        {subtitle}
+      </Text>
+      {children}
+    </ScrollView>
   )
 }
 

@@ -2,15 +2,7 @@ import { LegendList } from '@legendapp/list/react-native'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native'
+import { ActivityIndicator, Alert, Platform, Text, useWindowDimensions, View } from 'react-native'
 import { releaseOptions, verifiedKey } from '@/api/Catalog/Catalog.ReleaseCache'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { preferredRelease } from '@/api/Catalog/Catalog.TrackReleases'
@@ -38,7 +30,7 @@ import {
   CollectionQueueActions,
   RemoveDownloadAction,
 } from './CollectionMenuActions'
-import { MenuAction, MenuDivider, OptionsMenu } from './OptionsMenu'
+import { MenuAction, MenuDivider, MusicMenuContent, OptionsMenu } from './OptionsMenu'
 
 export type TrackDestination =
   | Collection
@@ -672,24 +664,7 @@ export function TrackOptionsMenu({
             )}
           />
         ) : (
-          <ScrollView
-            style={{
-              maxHeight: height * 0.8,
-            }}
-            contentContainerClassName='gap-[4px]'
-          >
-            <Text
-              className='font-inter-semibold text-[15px] text-primary px-[12px] pt-[10px]'
-              numberOfLines={1}
-            >
-              {track.title}
-            </Text>
-            <Text
-              className='font-inter-regular text-[12px] text-muted px-[12px] pb-[10px]'
-              numberOfLines={1}
-            >
-              {track.artist}
-            </Text>
+          <MusicMenuContent title={track.title} subtitle={track.artist}>
             <TrackOptions
               track={track}
               albumPending={!!requested}
@@ -704,7 +679,7 @@ export function TrackOptionsMenu({
               onNavigate={onNavigate}
             />
             {additionalActions}
-          </ScrollView>
+          </MusicMenuContent>
         ))}
     </OptionsMenu>
   )
