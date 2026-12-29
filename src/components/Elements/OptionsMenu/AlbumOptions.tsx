@@ -17,6 +17,7 @@ export function AlbumOptions({
   showFavorite = true,
   showAddToLibrary = true,
   libraryView = false,
+  onViewFullAlbum,
   onAddToLibrary,
   onChoosePlaylist,
   onRemoved,
@@ -28,6 +29,7 @@ export function AlbumOptions({
   showFavorite?: boolean
   showAddToLibrary?: boolean
   libraryView?: boolean
+  onViewFullAlbum?: () => void
   onAddToLibrary: () => void
   onChoosePlaylist: () => void
   onRemoved?: () => void
@@ -44,6 +46,13 @@ export function AlbumOptions({
   return (
     <>
       <MenuDivider />
+      {onViewFullAlbum && (
+        <MenuAction
+          icon='albums-outline'
+          label={t('Ver álbum completo')}
+          onPress={onViewFullAlbum}
+        />
+      )}
       {(showFavorite || canAddToLibrary) && (
         <View className='flex-row'>
           {showFavorite && (
