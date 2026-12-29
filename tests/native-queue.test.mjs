@@ -506,3 +506,22 @@ test('P06 synthetic selection at 500 ms survives offline background and recovers
     await tick()
   }
 })
+
+test('repeated row taps during startup preserve intent, the explicit pause still cancels it', () => {
+  const items = tracks(2)
+  state().playQueue(items)
+  const id = state().playbackId
+  state().toggleTrackRow()
+  state().toggleTrackRow()
+  expect(state().playRequested).toBe(true)
+  expect(state().playbackId).toBe(id)
+  state().togglePlaying()
+  expect(state().playRequested).toBe(false)
+  state().toggleTrackRow()
+  expect(state().playRequested).toBe(true)
+  player.setState({
+    isPlaying: true,
+  })
+  state().toggleTrackRow()
+  expect(state().playRequested).toBe(false)
+})

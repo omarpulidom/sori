@@ -43,6 +43,7 @@ export type PlayerState = {
   shuffleOrder: number[] | null
   repeatMode: 'off' | 'all' | 'one'
   recentlyPlayed: RecentMusicEntry[]
+  toggleTrackRow: () => void
   togglePlaying: () => void
   next: (origin?: TransportOrigin) => void
   previous: (origin?: TransportOrigin) => void
@@ -372,6 +373,11 @@ export const usePlayerStore = create<PlayerState>()(
         shuffleOrder: null,
         repeatMode: 'off',
         recentlyPlayed: [],
+        toggleTrackRow: () => {
+          const state = get()
+          if (state.playRequested && !state.isPlaying) return
+          state.togglePlaying()
+        },
         togglePlaying: () => {
           if (commandSink) return commandSink('toggle')
           return set((state) => {

@@ -469,7 +469,7 @@ function CollectionContent({
   const queue = usePlayerStore((state) => state.queue)
   const trackIndex = usePlayerStore((state) => state.trackIndex)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
-  const togglePlaying = usePlayerStore((state) => state.togglePlaying)
+  const toggleTrackRow = usePlayerStore((state) => state.toggleTrackRow)
   const playQueue = usePlayerStore((state) => state.playQueue)
   const playQueueTrack = usePlayerStore((state) => state.playQueueTrack)
   const playShuffled = usePlayerStore((state) => state.playShuffled)
@@ -850,7 +850,7 @@ function CollectionContent({
           usePlayerStore.setState({
             recentEntry,
           })
-        togglePlaying()
+        toggleTrackRow()
         if (playlist && !isPlaying) markPlayed(playlist.id)
         return
       }
@@ -863,7 +863,7 @@ function CollectionContent({
     [
       sameQueue,
       trackIndex,
-      togglePlaying,
+      toggleTrackRow,
       playlist,
       isPlaying,
       markPlayed,
@@ -1576,6 +1576,7 @@ function CollectionContent({
                     : undefined
               }
               collection={{
+                currentIndex: sameQueue ? trackIndex : undefined,
                 playingTrackId,
                 bottomPadding: dockHeight,
                 trackMenuSource,

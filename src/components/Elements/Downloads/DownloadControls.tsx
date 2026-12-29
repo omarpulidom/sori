@@ -373,7 +373,7 @@ export function DownloadList({
                 })}
                 onPress={() => {
                   const player = usePlayerStore.getState()
-                  if (player.queue[player.trackIndex]?.id === item.track.id) player.togglePlaying()
+                  if (player.queue[player.trackIndex]?.id === item.track.id) player.toggleTrackRow()
                   else
                     player.playQueue(
                       ready,

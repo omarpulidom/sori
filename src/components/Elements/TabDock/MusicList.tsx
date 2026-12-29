@@ -82,6 +82,7 @@ const MusicRow = memo(function MusicRow({
   index,
   trackNumber,
   height,
+  loading,
   playing,
   onSelect,
   onOptions,
@@ -96,6 +97,7 @@ const MusicRow = memo(function MusicRow({
   index: number
   trackNumber?: number
   height?: number
+  loading: boolean
   playing: boolean
   onSelect: (item: MusicItem, index: number) => void
   artworkRef: ReturnType<typeof useCollectionArtwork>['artworkRef']
@@ -133,7 +135,7 @@ const MusicRow = memo(function MusicRow({
           isAlbum ? 'flex-1 min-w-0 flex-row items-center gap-[12px]' : TRACK_DETAILS_CLASS
         }
         accessibilityRole='button'
-        accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}`}
+        accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : loading ? t('Cargando audio') : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}`}
         onPress={() => onSelect(item, index)}
       >
         {!isAlbum ? (
@@ -263,6 +265,7 @@ export function MusicList({
     clampScrollStart?: boolean
     scrollOffset?: SharedValue<number>
     bottomPadding?: number
+    currentIndex?: number
     playingTrackId?: string
     onPlay: (index: number) => void
     trackMenuSource?: TrackMenuSource
@@ -342,6 +345,10 @@ export function MusicList({
     menuItem,
   ])
   const currentTrack = usePlayerStore((state) => state.queue[state.trackIndex])
+  const loadingId = usePlayerStore((s) =>
+    s.playRequested && !s.isPlaying ? s.queue[s.trackIndex]?.id : undefined,
+  )
+  const activeIndex = usePlayerStore((s) => s.trackIndex)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const playingTrackId = collection
@@ -409,7 +416,7 @@ export function MusicList({
         if (collectionPlay) collectionPlay(trackIndex)
         else {
           const player = usePlayerStore.getState()
-          if (player.queue[player.trackIndex]?.id === item.id) player.togglePlaying()
+          if (player.queue[player.trackIndex]?.id === item.id) player.toggleTrackRow()
           else player.playQueue(tracks, trackIndex)
         }
       } else {
@@ -442,7 +449,12 @@ export function MusicList({
             ? (addedCatalogIds?.has(item.catalogItem.id) ?? false)
             : undefined
         }
-        playing={playingTrackId === item.id}
+        loading={
+          !onChooseCatalogSong &&
+          loadingId === item.id &&
+          (!collectionRow || collection?.currentIndex === index)
+        }
+        playing={playingTrackId === item.id && (!collectionRow || activeIndex === index)}
         onSelect={selectItem}
         onOptions={openOptions}
         artworkRef={artworkRef}
@@ -454,6 +466,10 @@ export function MusicList({
       openOptions,
       albumTrackNumbers,
       getFixedItemSize,
+      collectionRow,
+      collection?.currentIndex,
+      activeIndex,
+      loadingId,
       playingTrackId,
       selectItem,
       artworkRef,

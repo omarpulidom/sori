@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback } from 'react'
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
@@ -14,6 +14,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { Colors } from '@/components/colors'
 import { Artwork, ArtworkBackdrop, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
 import { usePlayerSheet } from '@/components/Elements/Player/PlayerSheet'
+import { useAudioLoading } from '@/components/Elements/Player/useAudioLoading'
 import { useSeekProgress } from '@/components/Elements/Player/useSeekProgress'
 import { Pressable } from '@/components/Elements/Pressable'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
@@ -25,7 +26,7 @@ const TRACK_SWIPE_MIN_DISTANCE = 36
 const TRACK_SWIPE_MIN_SPEED = 650
 const SCRUB_CONFIRM_MAX_SPEED = 500
 const SCRUB_CONFIRM_MIN_DURATION = 24
-const LOADING_DELAY_MS = 2000
+
 const trackFadeIn = FadeIn.duration(150)
 const trackFadeOut = FadeOut.duration(150)
 const backdropTransition = {
@@ -44,9 +45,7 @@ export const MiniPlayer = memo(function MiniPlayer({
   const trackArtwork = useTrackArtwork(track)
   const playbackId = usePlayerStore((state) => state.playbackId)
   const playRequested = usePlayerStore((state) => state.playRequested ?? state.isPlaying)
-  const isLoading = usePlayerStore((state) => state.playRequested === true && !state.isPlaying)
-  const [loadingPlaybackId, setLoadingPlaybackId] = useState<number | null>(null)
-  const showLoading = isLoading && loadingPlaybackId === playbackId
+  const { showLoading, isLoading } = useAudioLoading(playbackId)
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const next = usePlayerStore((state) => state.next)
   const openPlayer = usePlayerSheet()
@@ -64,22 +63,6 @@ export const MiniPlayer = memo(function MiniPlayer({
     dragging: scrubbing,
     seek,
   } = useSeekProgress(trackId, playbackId)
-
-  useEffect(() => {
-    setLoadingPlaybackId(null)
-    if (!isLoading) return
-
-    const timer = setTimeout(() => {
-      const state = usePlayerStore.getState()
-      if (state.playbackId === playbackId && state.playRequested && !state.isPlaying) {
-        setLoadingPlaybackId(playbackId)
-      }
-    }, LOADING_DELAY_MS)
-    return () => clearTimeout(timer)
-  }, [
-    isLoading,
-    playbackId,
-  ])
 
   const commitTrackSwipe = useCallback((id: string, generation: number, direction: number) => {
     const state = usePlayerStore.getState()
@@ -235,7 +218,7 @@ export const MiniPlayer = memo(function MiniPlayer({
                       className='font-inter-regular text-[12px]'
                       style={styles.artist}
                     >
-                      {catalogCredit(t, track)}
+                      {isLoading ? t('Cargando audio') : catalogCredit(t, track)}
                     </Text>
                   </View>
                 </Animated.View>
@@ -245,14 +228,14 @@ export const MiniPlayer = memo(function MiniPlayer({
           <Pressable
             accessibilityRole='button'
             accessibilityLabel={
-              showLoading
+              isLoading
                 ? t('Cargando audio, pausar')
                 : playRequested
                   ? t('Pausar')
                   : t('Reproducir')
             }
             accessibilityState={{
-              busy: showLoading,
+              busy: isLoading,
             }}
             requireToFail={scrubGesture}
             onPress={togglePlaying}

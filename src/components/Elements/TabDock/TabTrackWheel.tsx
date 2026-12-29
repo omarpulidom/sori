@@ -37,7 +37,7 @@ export function TabTrackWheel({
   const trackIndex = usePlayerStore((state) => state.trackIndex)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const shuffleOrder = usePlayerStore((state) => state.shuffleOrder)
-  const togglePlaying = usePlayerStore((state) => state.togglePlaying)
+  const toggleTrackRow = usePlayerStore((state) => state.toggleTrackRow)
   const playQueue = usePlayerStore((state) => state.playQueue)
   const playQueueTrack = usePlayerStore((state) => state.playQueueTrack)
   const currentTrack = queue[trackIndex]
@@ -81,14 +81,14 @@ export function TabTrackWheel({
     (index: number) => {
       const track = tracks[index]
       if (!track) return
-      if (sameQueue && index === trackIndex) togglePlaying()
+      if (sameQueue && index === trackIndex) toggleTrackRow()
       else if (sameQueue) playQueueTrack(index)
       else playQueue(tracks, index)
     },
     [
       tracks,
       trackIndex,
-      togglePlaying,
+      toggleTrackRow,
       sameQueue,
       playQueueTrack,
       playQueue,
