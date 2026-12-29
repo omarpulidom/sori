@@ -11,6 +11,9 @@ export const english = {
     'Import complete. Find the playlist in Library.',
   'Lista guardada': 'Playlist saved',
   Abrir: 'Open',
+  'Se borrarán los registros locales. Los que ya se enviaron se conservan hasta 14 días.':
+    'Local logs will be deleted. Previously sent logs are retained for up to 14 days.',
+  'Consultando registros…': 'Reading logs…',
   'Se descargarán las nuevas canciones que guardes, incluidas las de favoritos, álbumes y listas importadas. Las canciones anteriores no cambian.':
     'New songs you save will download, including favorites, albums and imported playlists. Existing songs are unaffected.',
   'Descargas pendientes': 'Downloads pending',

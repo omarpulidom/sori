@@ -89,16 +89,25 @@ export default function ObservabilityScreen() {
   const t = useTranslation()
   const language = useLanguage()
   const [summary, setSummary] = useState<Summary>(emptySummary)
+  const [reading, setReading] = useState(true)
+  const [received, setReceived] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Message | ''>('')
   const [installationId, setInstallationId] = useState(getDiagnosticsInstallationId)
 
   const refresh = useCallback(async () => {
+    setReading(true)
     try {
       setSummary(await getDiagnosticsSummary())
       setInstallationId(getDiagnosticsInstallationId())
+      setReceived(true)
+      setNotice((previous) =>
+        previous === 'No se pudieron consultar los registros.' ? '' : previous,
+      )
     } catch {
       setNotice('No se pudieron consultar los registros.')
+    } finally {
+      setReading(false)
     }
   }, [])
 
@@ -148,7 +157,7 @@ export default function ObservabilityScreen() {
         <Pressable
           accessibilityRole='button'
           accessibilityLabel={t('Actualizar registros')}
-          disabled={busy}
+          disabled={reading || busy}
           onPress={() => void refresh()}
           className='w-[44px] h-[44px] items-center justify-center'
         >
@@ -204,7 +213,9 @@ export default function ObservabilityScreen() {
               },
             ].map(({ label, value }) => (
               <View key={label} className='flex-1 gap-1'>
-                <Text className='font-inter-bold text-primary text-[18px]'>{value}</Text>
+                <Text className='font-inter-bold text-primary text-[18px]'>
+                  {received ? value : '—'}
+                </Text>
                 <Text className='font-inter-regular text-muted text-[12px]'>{label}</Text>
               </View>
             ))}
@@ -215,7 +226,7 @@ export default function ObservabilityScreen() {
           <Action
             label={t('Marcar problema')}
             icon='flag-outline'
-            disabled={busy || !diagnosticsAvailable}
+            disabled={reading || busy || !diagnosticsAvailable}
             onPress={() =>
               void run(async () => {
                 const state = usePlayerStore.getState()
@@ -239,7 +250,7 @@ export default function ObservabilityScreen() {
           <Action
             label={t('Compartir diagnóstico')}
             icon='share-outline'
-            disabled={busy || !diagnosticsAvailable}
+            disabled={reading || busy || !diagnosticsAvailable}
             onPress={() =>
               void run(async () => {
                 const Sharing = await import('expo-sharing')
@@ -268,6 +279,11 @@ export default function ObservabilityScreen() {
           </Text>
         </View>
 
+        {reading && (
+          <Text accessibilityLiveRegion='polite' className='text-muted font-inter-regular'>
+            {t('Consultando registros…')}
+          </Text>
+        )}
         {busy && <ActivityIndicator color={Colors.muted} />}
         {!!notice && (
           <Text
@@ -282,7 +298,7 @@ export default function ObservabilityScreen() {
           <Text className='font-inter-bold text-primary text-[18px]'>
             {t('Incidencias recientes')}
           </Text>
-          {summary.recentErrors.length === 0 ? (
+          {!received ? null : summary.recentErrors.length === 0 ? (
             <Text className='font-inter-regular text-muted text-[13px]'>
               {t('Sin incidencias registradas')}
             </Text>
@@ -304,12 +320,16 @@ export default function ObservabilityScreen() {
           <Action
             label={t('Eliminar registros')}
             icon='trash-outline'
-            disabled={busy || !diagnosticsAvailable}
+            disabled={reading || busy || !diagnosticsAvailable}
             destructive
             onPress={() =>
               Alert.alert(
                 t('¿Eliminar los registros?'),
-                t('Los diagnósticos guardados se eliminarán de este dispositivo.'),
+                diagnosticsSyncConfigured()
+                  ? t(
+                      'Se borrarán los registros locales. Los que ya se enviaron se conservan hasta 14 días.',
+                    )
+                  : t('Los diagnósticos guardados se eliminarán de este dispositivo.'),
                 [
                   {
                     text: t('Cancelar'),
