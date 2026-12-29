@@ -42,7 +42,6 @@ const filters: CatalogSearchKind[] = [
   'playlist',
 ]
 const HEADER_TOP_PADDING = 16
-const BACKDROP_EXTENSION = 64
 
 export default function SearchScreen() {
   const t = useTranslation()
@@ -83,7 +82,7 @@ export default function SearchScreen() {
     height: headerHeight.value,
   }))
   const backdropStyle = useAnimatedStyle(() => ({
-    height: headerHeight.value + BACKDROP_EXTENSION,
+    height: headerHeight.value,
   }))
   const inputRowStyle = useAnimatedStyle(() => ({
     paddingRight: 54 * focusProgress.value,
@@ -158,7 +157,7 @@ export default function SearchScreen() {
           style={backdropStyle}
           pointerEvents='none'
         >
-          <ScrollEdgeBackdrop edge='top' height='100%' />
+          <ScrollEdgeBackdrop edge='top' height='100%' trackScroll={false} />
         </Animated.View>
         <View
           className='absolute inset-x-0 z-30 px-[22px]'
@@ -251,18 +250,13 @@ export default function SearchScreen() {
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 keyboardShouldPersistTaps='handled'
-                className='mt-[7px] mx-[-22px]'
-                contentContainerStyle={{
-                  gap: 8,
-                  paddingHorizontal: 22,
-                  paddingTop: 5,
-                  paddingBottom: 8,
-                }}
+                className='grow-0 mt-[7px] mx-[-22px]'
+                contentContainerClassName='px-[22px] gap-[8px] pt-[2px] pb-[10px]'
               >
                 {filters.map((filter) => (
                   <Pressable
                     key={filter}
-                    className='h-[38px] px-[14px] rounded-full justify-center'
+                    className='rounded-full px-[15px] py-[9px] items-center justify-center'
                     style={kind === filter ? accent.styles.selectedFilter : FilterStyles.button}
                     accessibilityRole='button'
                     accessibilityState={{
@@ -276,8 +270,8 @@ export default function SearchScreen() {
                     <Text
                       className={
                         kind === filter
-                          ? 'font-inter-semibold text-[13px] text-white'
-                          : 'font-inter-medium text-[13px] text-primary'
+                          ? 'font-inter-semibold text-[14px] text-white'
+                          : 'font-inter-medium text-[14px] text-primary'
                       }
                     >
                       {filter === 'all' ? t('Todo') : t(catalogLabels[filter])}
