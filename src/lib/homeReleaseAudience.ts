@@ -1,4 +1,5 @@
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { measureLibraryWork } from '@/lib/diagnostics/startup'
 import { catalogTrackId, type LibraryRecordingIndex, type RecentMusicEntry } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import {
@@ -60,6 +61,7 @@ export function homeReleaseAudience(
     catalogRecent: CatalogItem[]
   },
 ): MusicReleaseAudience {
+  const finish = measureLibraryWork('release_audience')
   const { addedArtists, favoriteArtists, addedAlbums, favoriteAlbums, history, catalogRecent } =
     inputs
   const repository = getMusicRepository()
@@ -115,5 +117,6 @@ export function homeReleaseAudience(
     unresolvedArtistIds: artistIds.filter((id) => !knownIds.has(id)),
     unresolvedArtistNames: artistNames.filter((name) => !knownNames.has(name)),
   }
+  finish(artistIds.length)
   return result
 }

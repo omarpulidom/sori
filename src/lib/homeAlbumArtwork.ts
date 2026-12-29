@@ -1,5 +1,6 @@
 import type { ImageSourcePropType } from 'react-native'
 import { preloadArtworkSource } from '@/components/Elements/Artwork/Artwork'
+import { measureLibraryWork } from '@/lib/diagnostics/startup'
 import { getInitialVinylIndex, getLibraryAlbums, recentLibraryAlbums } from '@/lib/musicData'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { usePlaylistStore } from '@/store/playlists'
@@ -42,9 +43,11 @@ export function preloadHomeArtwork(album: HomeAlbum) {
 }
 
 export function preloadInitialHomeAlbumArtwork() {
+  const finish = measureLibraryWork('home_preload')
   // PlaybackProvider may not have mounted yet. Include offline-only albums.
   useTrackDownloads.getState().refresh()
   const album = initialHomeAlbum()
+  finish()
   if (album && !hasRequestedHomeArtwork(album.id)) {
     void preloadHomeArtwork(album)
   }

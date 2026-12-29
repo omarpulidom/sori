@@ -1,6 +1,7 @@
 import { preferAlbumTrackAudio } from '@/api/Catalog/Catalog.AlbumTracks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
+import { measureLibraryWork } from '@/lib/diagnostics/startup'
 import { preferKnownAlbumAudio } from '@/lib/knownAlbumAudio'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import {
@@ -348,7 +349,9 @@ export function getLibraryRecordingIndex(
       entry.downloadedIds === downloadedIds,
   )
   if (cached) return cached.index
+  const finish = measureLibraryWork('library_index')
   const index = buildRecordingIndex(albumDates, library, playlists, downloadedIds)
+  finish(index.entries.size)
   recordingIndexes = [
     {
       repository,
@@ -676,6 +679,7 @@ export function libraryAlbumsFromIndex(
 ): LibraryAlbum[] {
   const cached = albumsByIndex.get(index)
   if (cached) return cached
+  const finish = measureLibraryWork('library_albums')
   const datesByAlbum = new Map<string, number>()
   const playlistDates = new Map<string, number>()
   for (const playlist of playlists) {
@@ -737,6 +741,7 @@ export function libraryAlbumsFromIndex(
     },
   )
   albumsByIndex.set(index, albums)
+  finish(albums.length)
   return albums
 }
 

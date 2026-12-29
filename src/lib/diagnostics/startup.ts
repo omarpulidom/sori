@@ -119,6 +119,22 @@ export function recordRuntimeTiming() {
   }
 }
 
+let sqliteReads = 0
+
+// For synchronous work only. Never record SQL or parameters.
+export function measureLibraryWork(
+  event: 'library_index' | 'library_albums' | 'release_audience' | 'home_preload',
+) {
+  const start = performance.now()
+  const reads = sqliteReads
+  return (count?: number) =>
+    startupMark(event, {
+      durationMs: performance.now() - start,
+      reads: sqliteReads - reads,
+      count,
+    })
+}
+
 // Temporarily wrap only the selected synchronous operations. Restore the original
 // methods once startup sampling ends. Never log parameters, keys or return values.
 export function watchStartupIO<T extends object>(
@@ -151,6 +167,7 @@ export function watchStartupIO<T extends object>(
         return Reflect.apply(original, this, args)
       } finally {
         const durationMs = performance.now() - begin
+        if (source === 'sqlite' && (key === 'getFirstSync' || key === 'getAllSync')) sqliteReads++
         counts.calls++
         counts.totalMs += durationMs
         counts.maxMs = Math.max(counts.maxMs, durationMs)

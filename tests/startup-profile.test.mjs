@@ -397,3 +397,38 @@ test('WebView observes DOM before load and clips long tasks to document completi
   })
   expect(observers.every((observer) => observer.closed)).toBe(true)
 })
+
+test('startup reports separate library builds and preserve zero reads', () => {
+  const rows = startupProfiles(
+    [
+      'library_index',
+      'library_albums',
+      'home_preload',
+      'release_audience',
+      'library_index',
+    ].map((event, i) => ({
+      event,
+      component: 'startup',
+      sessionId: 'sample',
+      fields: {
+        atMs: i,
+        durationMs: i + 1,
+        reads: [
+          2,
+          1,
+          5,
+          0,
+          2,
+        ][i],
+      },
+    })),
+  )
+  expect(rows[0]).toMatchObject({
+    indexBuilds: 2,
+    indexReads: 2,
+    albumReads: 1,
+    preloadReads: 5,
+    audienceReads: 0,
+    audienceMs: 4,
+  })
+})
