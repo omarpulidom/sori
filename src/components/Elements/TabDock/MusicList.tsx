@@ -1,5 +1,9 @@
 import { Ionicons } from '@expo/vector-icons'
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native'
+import {
+  LegendList,
+  type LegendListRef,
+  type LegendListRenderItemProps,
+} from '@legendapp/list/react-native'
 import type { AnimatedLegendListProps } from '@legendapp/list/reanimated'
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, type ScrollView, Text, useWindowDimensions, View } from 'react-native'
@@ -228,6 +232,8 @@ const MusicRow = memo(function MusicRow({
 })
 
 export function MusicList({
+  listRef,
+  initialScrollOffset,
   items,
   collection,
   header,
@@ -244,6 +250,8 @@ export function MusicList({
   recycleItems = true,
   searchReleases,
 }: {
+  listRef?: React.Ref<LegendListRef>
+  initialScrollOffset?: number
   items: MusicItem[]
   header?: ReactElement
   footer?: ReactElement
@@ -528,6 +536,8 @@ export function MusicList({
         />
       ) : (
         <List
+          ref={listRef}
+          initialScrollOffset={initialScrollOffset}
           {...listProps}
           fadeEdges
           topFadeHeight={topFadeHeight}

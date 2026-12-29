@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { LegendList } from '@legendapp/list/react-native'
+import { LegendList, type LegendListRef } from '@legendapp/list/react-native'
 import { type ReactElement, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { Colors } from '@/components/colors'
@@ -365,11 +365,17 @@ export function PendingDownloadList({ records: rows }: { records: TransferRowDat
 }
 
 export function DownloadList({
+  listRef,
+  initialScrollOffset,
+  filtered,
   pending,
   ready,
   header,
   topInset,
 }: {
+  listRef?: React.Ref<LegendListRef>
+  initialScrollOffset?: number
+  filtered?: boolean
   pending: TransferRowData[]
   ready: PlayerTrack[]
   header?: ReactElement
@@ -390,6 +396,8 @@ export function DownloadList({
   return (
     <>
       <TabLegendList
+        ref={listRef}
+        initialScrollOffset={initialScrollOffset}
         data={tracks}
         keyExtractor={(entry) => entry.key}
         estimatedItemSize={72}
@@ -411,7 +419,14 @@ export function DownloadList({
             </View>
           ) : undefined
         }
-        ListEmptyComponent={preparing ? null : <LibraryEmptyState icon='arrow-down' message={t('Sin descargas')} />}
+        ListEmptyComponent={
+          preparing ? null : (
+            <LibraryEmptyState
+              icon='arrow-down'
+              message={filtered ? t('Sin resultados') : t('Sin descargas')}
+            />
+          )
+        }
         renderItem={({ item }) =>
           'record' in item ? (
             <TransferRow row={item} />

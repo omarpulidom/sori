@@ -349,6 +349,7 @@ export function TabLegendList<Item>({
   ...props
 }: Pick<
   AnimatedLegendListProps<Item>,
+  | 'initialScrollOffset'
   | 'keyExtractor'
   | 'contentContainerStyle'
   | 'style'

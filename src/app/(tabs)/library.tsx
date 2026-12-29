@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons'
+import type { LegendListRef } from '@legendapp/list/react-native'
 import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Keyboard,
   Pressable,
@@ -152,6 +153,19 @@ export default function LibraryScreen() {
     section?: string
   }>()
   const [section, setSection] = useState<Section>('playlists')
+  const listRef = useRef<LegendListRef>(null)
+  const filterRail = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const positions = useRef(new Map<Section, number>())
+  const [previous, setPrevious] = useState<{
+    section: Section
+    offset: number
+  }>()
+  function rememberSection() {
+    setPrevious({
+      section,
+      offset: listRef.current?.getState().scroll ?? 0,
+    })
+  }
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [favoriteOnly, setFavoriteOnly] = useState(false)
@@ -167,6 +181,7 @@ export default function LibraryScreen() {
       setQuery('')
       setFavoriteOnly(false)
       setMenu(null)
+      setPrevious(undefined)
       setSection(requestedSection)
       router.setParams({
         section: '',
@@ -176,6 +191,18 @@ export default function LibraryScreen() {
     ]),
   )
   const showAll = searching || favoriteOnly
+  const initialScrollOffset =
+    !showAll && previous?.section === section ? previous.offset : undefined
+  useEffect(() => {
+    const x = positions.current.get(section)
+    if (x !== undefined)
+      filterRail.current?.scrollTo({
+        x,
+        animated: false,
+      })
+  }, [
+    section,
+  ])
   const layouts = useViewPreferences((state) => state.libraryLayouts)
   const setLayout = useViewPreferences((state) => state.setLibraryLayout)
   const songLayout = useViewPreferences((state) => state.librarySongLayout)
@@ -533,6 +560,7 @@ export default function LibraryScreen() {
       setSearching(false)
     }
     closeOptions()
+    if (!favoriteOnly) setPrevious(undefined)
     setSection(nextSection)
   }
 
@@ -541,8 +569,9 @@ export default function LibraryScreen() {
       Keyboard.dismiss()
       setQuery('')
       setSearching(false)
-      if (section === 'all' && !favoriteOnly) setSection('playlists')
+      if (!favoriteOnly) setSection(previous?.section ?? 'playlists')
     } else {
+      if (!favoriteOnly) rememberSection()
       setSearching(true)
       setSection('all')
     }
@@ -551,8 +580,9 @@ export default function LibraryScreen() {
   function toggleFavorites() {
     if (favoriteOnly) {
       setFavoriteOnly(false)
-      if (section === 'all' && !searching) setSection('playlists')
+      if (!searching) setSection(previous?.section ?? 'playlists')
     } else {
+      if (!searching) rememberSection()
       setFavoriteOnly(true)
       setSection('all')
     }
@@ -576,6 +606,9 @@ export default function LibraryScreen() {
         {section === 'songs' ? (
           showSongList && (
             <MusicList
+              listRef={listRef}
+              initialScrollOffset={initialScrollOffset}
+              key={section + showAll}
               topInset={headerHeight}
               items={sortedSongs}
               emptyContent={
@@ -611,6 +644,10 @@ export default function LibraryScreen() {
           </View>
         ) : section === 'downloads' ? (
           <DownloadList
+            listRef={listRef}
+            initialScrollOffset={initialScrollOffset}
+            key={section + showAll}
+            filtered={!!query.trim() || favoriteOnly}
             topInset={headerHeight}
             pending={pendingDownloads}
             ready={readyDownloads}
@@ -627,8 +664,10 @@ export default function LibraryScreen() {
           />
         ) : section === 'all' ? (
           <MusicList
+            listRef={listRef}
+            initialScrollOffset={initialScrollOffset}
+            key={section + showAll}
             topInset={headerHeight}
-            key='all'
             items={allItems}
             emptyContent={
               <LibraryEmptyState
@@ -646,8 +685,10 @@ export default function LibraryScreen() {
           />
         ) : section === 'artists' ? (
           <MusicList
+            listRef={listRef}
+            initialScrollOffset={initialScrollOffset}
+            key={section + showAll}
             topInset={headerHeight}
-            key='artists'
             items={sortedArtists}
             emptyContent={
               <LibraryEmptyState
@@ -665,7 +706,9 @@ export default function LibraryScreen() {
           />
         ) : (
           <TabLegendList
-            key={`${section}-${collectionColumns}-${gridSize ?? 'list'}`}
+            ref={listRef}
+            initialScrollOffset={initialScrollOffset}
+            key={`${showAll}-${section}-${collectionColumns}-${gridSize ?? 'list'}`}
             topInset={
               headerHeight +
               (gridSize !== undefined && collectionRows.length > 0 ? LIBRARY_LIST_TOP_SPACING : 0)
@@ -819,6 +862,7 @@ export default function LibraryScreen() {
             </View>
           )}
           <ScrollView
+            ref={filterRail}
             horizontal
             showsHorizontalScrollIndicator={false}
             className='grow-0'
@@ -863,6 +907,15 @@ export default function LibraryScreen() {
               return (
                 <Pressable
                   key={item.key}
+                  onLayout={({ nativeEvent: { layout } }) => {
+                    const x = Math.max(0, layout.x - 130)
+                    positions.current.set(item.key, x)
+                    if (selected)
+                      filterRail.current?.scrollTo({
+                        x,
+                        animated: false,
+                      })
+                  }}
                   className='rounded-full px-[15px] py-[9px] items-center justify-center'
                   style={selected ? accent.styles.selectedFilter : FilterStyles.button}
                   accessibilityRole='button'
