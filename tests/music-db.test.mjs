@@ -2704,3 +2704,141 @@ test('imports continue without a screen, save complete matches once and retain i
   expect(repository.readPlaylists().playlists).toHaveLength(2)
   expect(restored.getState().drafts).toHaveLength(0)
 })
+
+test('Home and Library reuse one recording index, bounded SQL reads and release credits', async () => {
+  const { repository, adapter } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const {
+    getLibraryRecordingIndex,
+    getLibraryAlbums,
+    recentLibraryAlbums,
+    playlistSummary,
+    getPlaylistTracks,
+  } = await import('../src/lib/musicData')
+  const { homeReleaseAudience } = await import('../src/lib/homeReleaseAudience')
+  const songs = Array.from(
+    {
+      length: 1000,
+    },
+    (_, i) => ({
+      ...remoteTrack,
+      id: `song-${i}`,
+      title: `Song ${i}`,
+      artworkUri: `https://example.com/${i}.jpg`,
+      album: {
+        id: `a${Math.floor(i / 100)}`,
+        title: `Album ${Math.floor(i / 100)}`,
+      },
+    }),
+  )
+  repository.rememberCatalogItems(songs)
+  repository.writePlaylists(
+    {
+      playlists: Array.from(
+        {
+          length: 10,
+        },
+        (_, i) => ({
+          id: `local:${i}`,
+          title: `List ${i}`,
+          addedAt: i + 1,
+          updatedAt: i + 1,
+          lastPlayedAt: 0,
+          trackIds: songs.slice(i * 100, i * 100 + 100).map((song) => `youtube-music:${song.id}`),
+        }),
+      ),
+    },
+    repository.readPlaylists(),
+  )
+  const playlists = repository.readPlaylists().playlists
+  const library = repository.readTrackLibrary()
+  const dates = repository.readAlbumLibrary().addedAtById
+  const all = spyOn(adapter, 'getAllSync')
+  const first = spyOn(adapter, 'getFirstSync')
+  const reads = () => all.mock.calls.length + first.mock.calls.length
+  const downloads = new Set(
+    repository
+      .readDownloads()
+      .filter((record) => record.status === 'ready')
+      .map((record) => record.trackId),
+  )
+  expect(reads()).toBe(2)
+  const albums = () => getLibraryAlbums(dates, library, playlists, downloads)
+  const initial = albums()
+  expect(initial).toHaveLength(10)
+  expect(reads()).toBe(5)
+  const recent = recentLibraryAlbums(initial)
+  expect(recent).toHaveLength(6)
+  expect(recentLibraryAlbums(albums())).toBe(recent)
+  all.mockClear()
+  first.mockClear()
+  expect(albums()).toBe(initial)
+  const index = getLibraryRecordingIndex(dates, library, playlists, downloads)
+  for (const playlist of playlists.slice(0, 3)) {
+    const summary = playlistSummary(index, playlist)
+    expect(playlistSummary(index, playlist)).toBe(summary)
+    expect(summary.count).toBe(100)
+    expect(summary.artworks).toHaveLength(3)
+  }
+  const inputs = {
+    addedArtists: {},
+    addedAlbums: {},
+    favoriteArtists: [],
+    favoriteAlbums: [],
+    history: [],
+    catalogRecent: [],
+  }
+  const audience = homeReleaseAudience(index, inputs)
+  expect(audience.artistIds).toEqual([
+    remoteArtist.id,
+  ])
+  expect(audience.unresolvedArtistNames).toEqual([])
+  expect(reads()).toBe(0)
+  const withHistory = homeReleaseAudience(index, {
+    ...inputs,
+    history: [
+      {
+        kind: 'artist',
+        id: 'missing',
+      },
+    ],
+  })
+  expect(withHistory.unresolvedArtistIds).toEqual([
+    'missing',
+  ])
+  expect(reads()).toBe(1)
+  const ids = playlists.flatMap((list) => list.trackIds)
+  const list = {
+    trackIds: [
+      'youtube-music:missing',
+      ids[9],
+      ids[9],
+      ...ids,
+    ],
+  }
+  const summary = playlistSummary(index, list)
+  expect(summary.count).toBe(1002)
+  expect(summary.artworks.map((art) => art.uri)).toEqual([
+    songs[9].artworkUri,
+    songs[9].artworkUri,
+    songs[0].artworkUri,
+  ])
+  expect(getPlaylistTracks(list).map((track) => track.id)).toEqual(list.trackIds.slice(1))
+  expect(reads()).toBe(4)
+  all.mockClear()
+  first.mockClear()
+  const changed = getLibraryAlbums(
+    dates,
+    library,
+    playlists,
+    new Set([
+      ids[0],
+    ]),
+  )
+  expect(changed).not.toBe(initial)
+  expect(reads()).toBe(5)
+  all.mockRestore()
+  first.mockRestore()
+})
