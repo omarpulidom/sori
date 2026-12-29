@@ -78,6 +78,13 @@ type NativeSabrMode = 'full' | 'initialBuffer' | 'waitAfterBuffer'
 type NativeRegistry = {
   supportsSabrBufferReadyEvent?(): boolean
   supportsResumeFileSavedEvent?(): boolean
+  downloadNetworkConnected?(): boolean | null
+  addListener?(
+    event: 'onDownloadNetworkChanged',
+    listener: (payload: { connected: boolean }) => void,
+  ): {
+    remove(): void
+  }
   addListener?(
     event: 'onSabrBufferReady',
     listener: (payload: { jobId: string }) => void,
@@ -90,6 +97,16 @@ type NativeRegistry = {
   ): {
     remove(): void
   }
+  planDownload?(pending: string[], deferred: string[], blocked: boolean): Promise<string | null>
+  persistDownload?(
+    trackId: string,
+    sourceId: string,
+    fileName: string,
+  ): Promise<{
+    byteSize: number
+    checksum: string
+    durationMs: number
+  }>
   configureAudioRegistry(root: string): void
   lookupAudioFile(trackId: string): string | null
   invalidateAudioFile(trackId: string, uri: string): void

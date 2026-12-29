@@ -188,6 +188,9 @@ public final class SoriAudioRegistry {
   private var resumeRoot: URL?
   private var resumeTrackId: String?
   private var resumeSourceId: String?
+  private var downloadId: String?
+  private var downloadSourceId: String?
+  private var downloadFolders: Set<String>?
   private var sessionTracks: Set<String> = []
   private var entries: [String: Entry] = [:]
   private var formats: [SoriAudioFormat: String] = [:]
@@ -350,14 +353,73 @@ public final class SoriAudioRegistry {
     resumeSourceId = nil
   }
 
+  private var downloadsRoot: URL? {
+    resumeRoot?.deletingLastPathComponent().appendingPathComponent("sori-download-resume", isDirectory: true)
+  }
+
+  private func folderName(_ id: String) -> String {
+    id.utf8.map { String(format: "%02x", $0) }.joined()
+  }
+
+  // SQLite owns requests. Only the current transfer writes new links, while
+  // interrupted jobs retain their own independent sets of confirmed fragments.
+  func planDownload(pending: [String], deferred: [String], blocked: Bool) -> String? {
+    queue.sync {
+      guard let downloadsRoot else { return nil }
+      let prefix = "youtube-music:"
+      let ids = pending.filter { $0.hasPrefix(prefix) && $0.count > prefix.count }
+      let folders = Set(ids.map { folderName(String($0.dropFirst(prefix.count))) })
+      let old = downloadFolders ?? Set((try? files.contentsOfDirectory(atPath: downloadsRoot.path)) ?? [])
+      for folder in old.subtracting(folders) {
+        try? files.removeItem(at: downloadsRoot.appendingPathComponent(folder))
+      }
+      downloadFolders = folders
+      // Playback and prefetch can already be producing a compatible file.
+      // Give their session time to publish it before opening another producer.
+      let busy = Set(sessions.values.filter { $0.transferOpen }.map { prefix + $0.trackId })
+      let waiting = Set(deferred).union(busy)
+      let next = blocked ? nil : ids.first { !waiting.contains($0) }
+      let id = next.map { String($0.dropFirst(prefix.count)) }
+      if downloadId != id {
+        if let previous = downloadId {
+          diagnostics.record("downloads", "job_released", fields: [
+            "trackId": previous, "reason": blocked ? "paused" : "queue_changed"
+          ])
+        }
+        downloadId = id
+        downloadSourceId = nil
+      }
+      guard let id else { return nil }
+      let directory = downloadsRoot.appendingPathComponent(folderName(id))
+      if aliases[id] == nil && files.fileExists(atPath: directory.path) {
+        restoreResumeCheckpoint(trackId: id, download: directory)
+      }
+      if let source = aliases[id], let entry = entries[source], source != downloadSourceId {
+        saveCheckpoint(entry, trackId: id, directory: directory, download: true)
+      }
+      diagnostics.record("downloads", "job_selected", fields: ["trackId": id, "priority": "download"])
+      return next
+    }
+  }
+
+  private func saveResumeCheckpoint(_ entry: Entry) {
+    if let id = downloadId, aliases[id] == entry.id, let downloadsRoot {
+      saveCheckpoint(entry, trackId: id, directory: downloadsRoot.appendingPathComponent(folderName(id)), download: true)
+    }
+    if let id = resumeTrackId, aliases[id] == entry.id, let resumeRoot {
+      saveCheckpoint(entry, trackId: id, directory: resumeRoot, download: false)
+    }
+  }
+
   // The checkpoint links immutable, verified files. It survives clearing the
   // session directory without copying every segment on the transfer queue.
-  private func saveResumeCheckpoint(_ entry: Entry) {
-    guard let resumeRoot, let trackId = resumeTrackId, aliases[trackId] == entry.id,
-          !entry.invalidated else { return }
+  private func saveCheckpoint(_ entry: Entry, trackId: String, directory resumeRoot: URL, download: Bool) {
+    guard !entry.invalidated else { return }
     let complete = validComplete(entry)
     guard complete != nil || (entry.initialization != nil && !entry.segments.isEmpty) else { return }
-    if resumeSourceId != entry.id { discardResumeCheckpoint() }
+    if (download ? downloadSourceId : resumeSourceId) != entry.id {
+      try? files.removeItem(at: resumeRoot)
+    }
     do {
       try files.createDirectory(at: resumeRoot, withIntermediateDirectories: true)
       #if os(iOS)
@@ -388,12 +450,23 @@ public final class SoriAudioRegistry {
         completeBytes: complete?.byteSize, initializationBytes: entry.initializationBytes, fragments: fragments)
       try JSONEncoder().encode(checkpoint).write(
         to: resumeRoot.appendingPathComponent("checkpoint.json"), options: .atomic)
-      resumeSourceId = entry.id
+      if download {
+        downloadSourceId = entry.id
+        if fragments.count == 1 || fragments.count.isMultiple(of: 10) {
+          diagnostics.record("downloads", "checkpoint_saved", fields: [
+            "trackId": trackId, "segmentCount": fragments.count, "bytes": entry.bytes
+          ])
+        }
+      } else { resumeSourceId = entry.id }
       if let complete {
         try? files.removeItem(at: resumeRoot.appendingPathComponent("init.mp4"))
         for url in (try? files.contentsOfDirectory(at: resumeRoot, includingPropertiesForKeys: nil)) ?? []
           where url.pathExtension == "m4s" {
           try? files.removeItem(at: url)
+        }
+        if download {
+          diagnostics.record("downloads", "file_checkpoint", fields: ["trackId": trackId, "bytes": complete.byteSize])
+          return
         }
         diagnostics.record("audio_cache", "resume_file_saved", fields: [
           "trackId": trackId, "providerId": complete.providerId, "sourceId": entry.id,
@@ -415,16 +488,20 @@ public final class SoriAudioRegistry {
     }
   }
 
-  private func restoreResumeCheckpoint(trackId: String) {
-    guard let resumeRoot, let root else {
+  private func restoreResumeCheckpoint(trackId: String, download: URL? = nil) {
+    guard let resumeRoot = download ?? self.resumeRoot, let root else {
       diagnostics.record("audio_cache", "resume_checkpoint_miss", fields: [
         "trackId": trackId, "reason": "registry_unconfigured"
       ])
       return
     }
+    func discard() {
+      if download != nil { try? files.removeItem(at: resumeRoot); downloadSourceId = nil }
+      else { discardResumeCheckpoint() }
+    }
     let metadata = resumeRoot.appendingPathComponent("checkpoint.json")
     guard files.fileExists(atPath: metadata.path) else {
-      discardResumeCheckpoint()
+      discard()
       diagnostics.record("audio_cache", "resume_checkpoint_miss", fields: [
         "trackId": trackId, "reason": "checkpoint_absent"
       ])
@@ -433,17 +510,21 @@ public final class SoriAudioRegistry {
     guard let data = try? Data(contentsOf: metadata),
           let checkpoint = try? JSONDecoder().decode(ResumeCheckpoint.self, from: data),
           checkpoint.durationMs > 0, (6...3600).contains(checkpoint.targetDuration) else {
-      discardResumeCheckpoint()
+      discard()
       diagnostics.record("audio_cache", "resume_checkpoint_invalid", level: "warn", fields: [
         "trackId": trackId, "reason": "checkpoint_metadata"
       ])
       return
     }
     guard checkpoint.trackId == trackId else {
-      discardResumeCheckpoint()
+      discard()
       diagnostics.record("audio_cache", "resume_checkpoint_miss", fields: [
         "trackId": trackId, "reason": "different_track"
       ])
+      return
+    }
+    if let existing = formats[checkpoint.format], let entry = entries[existing], !entry.invalidated {
+      aliases[trackId] = existing
       return
     }
     let id = "source-\(UUID().uuidString)"
@@ -477,7 +558,7 @@ public final class SoriAudioRegistry {
       entries[id] = entry
       formats[entry.format] = id
       aliases[trackId] = id
-      resumeSourceId = id
+      if download != nil { downloadSourceId = id } else { resumeSourceId = id }
       diagnostics.record("audio_cache", "resume_checkpoint_restored", fields: [
         "trackId": trackId, "providerId": entry.format.providerId, "sourceId": id,
         "complete": entry.complete != nil, "segmentCount": entry.segments.count,
@@ -485,7 +566,7 @@ public final class SoriAudioRegistry {
       ])
     } catch {
       try? files.removeItem(at: directory)
-      discardResumeCheckpoint()
+      discard()
       let failure = error as NSError
       diagnostics.record("audio_cache", "resume_checkpoint_invalid", level: "warn", fields: [
         "trackId": trackId, "reason": "checkpoint_file",
@@ -1074,6 +1155,10 @@ public final class SoriAudioRegistry {
   }
 
   private func markInvalid(_ entry: Entry) {
+    if downloadSourceId == entry.id, let downloadId, let downloadsRoot {
+      try? files.removeItem(at: downloadsRoot.appendingPathComponent(folderName(downloadId)))
+      downloadSourceId = nil
+    }
     if resumeSourceId == entry.id { discardResumeCheckpoint() }
     entry.invalidated = true
     if formats[entry.format] == entry.id { formats.removeValue(forKey: entry.format) }

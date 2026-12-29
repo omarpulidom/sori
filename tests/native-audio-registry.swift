@@ -239,6 +239,51 @@ private func runResumeRegression(root: URL, checkpoint: URL) throws {
     "the journal did not distinguish restored fragments from a restored M4A")
 }
 
+private func runDownloadRegression(root: URL, checkpoint: URL) throws {
+  let ids = ["youtube-music:first", "youtube-music:second"]
+  let registry = SoriAudioRegistry()
+  try registry.configure(root: root, resumeDirectory: checkpoint)
+  try expect(registry.planDownload(pending: ids, deferred: [], blocked: true) == nil, "playback has priority")
+  for (index, trackId) in ids.enumerated() {
+    let id = String(trackId.dropFirst("youtube-music:".count))
+    try expect(registry.planDownload(pending: ids, deferred: Array(ids.prefix(index)), blocked: false) == trackId,
+      "scheduler must skip retries")
+    let session = try registry.open(trackId: id, positionMs: 0, address: nil, generation: 0, publish: false)
+    let format = SoriAudioFormat(providerId: id, itag: 140, version: "1")
+    _ = try registry.bind(sessionId: session.sessionId, format: format, durationMs: 40000, targetDuration: 10)
+    let raw = initialization(normalized: false)
+    _ = try registry.commitInitialization(sessionId: session.sessionId,
+      uri: stage(registry, session.sessionId, raw), bytes: Int64(raw.count))
+    for number in 0...index { _ = try commit(registry, session.sessionId, number) }
+    try expect(registry.planDownload(pending: ids, deferred: ids.filter { $0 != trackId }, blocked: false) == nil,
+      "an active transfer must not be duplicated")
+    registry.closeTransfer(sessionId: session.sessionId)
+  }
+  let cold = SoriAudioRegistry()
+  try cold.configure(root: root, resumeDirectory: checkpoint)
+  cold.selectResumeTrack("other-song")
+  for (index, trackId) in ids.enumerated() {
+    _ = cold.planDownload(pending: Array(ids.dropFirst(index)), deferred: [], blocked: false)
+    let id = String(trackId.dropFirst("youtube-music:".count))
+    let session = try cold.open(trackId: id, positionMs: 0, address: nil, generation: 0, publish: false)
+    try expect(session.bufferedUntilMs == Double(index + 1) * 10000 && session.completeFile == nil,
+      "restart must restore only confirmed fragments of this download")
+    for number in (index + 1)...3 { _ = try commit(cold, session.sessionId, number) }
+    guard let assembly = try cold.prepareAssembly(sessionId: session.sessionId) else {
+      throw RegressionError.assertion("resumed file could not be assembled")
+    }
+    try expect(try cold.confirmAssembly(assembly, actualDurationMs: 40000) != nil, "verified download missing")
+    cold.closeTransfer(sessionId: session.sessionId)
+  }
+  let last = SoriAudioRegistry()
+  try last.configure(root: root, resumeDirectory: checkpoint)
+  _ = last.planDownload(pending: [ids[1]], deferred: [], blocked: false)
+  try expect(last.lookup(trackId: "second") != nil, "completed download lost before SQLite commit")
+  _ = last.planDownload(pending: [], deferred: [], blocked: false)
+  let directory = checkpoint.deletingLastPathComponent().appendingPathComponent("sori-download-resume")
+  try expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty, "orphaned download")
+}
+
 @main
 struct NativeAudioRegistryRegression {
   static func main() throws {
@@ -249,6 +294,8 @@ struct NativeAudioRegistryRegression {
     try SoriDiagnostics.shared.configure(directory: temporary.appendingPathComponent("journal", isDirectory: true),
       sessionId: "resume-regression", enabled: true)
     try runResumeRegression(root: temporary.appendingPathComponent("sori-playback", isDirectory: true),
+      checkpoint: temporary.appendingPathComponent("resume", isDirectory: true))
+    try runDownloadRegression(root: temporary.appendingPathComponent("sori-playback", isDirectory: true),
       checkpoint: temporary.appendingPathComponent("resume", isDirectory: true))
     let result = "Native registry: restart checkpoints and atomic commits, MP4 byte equivalence, disjoint ranges, manifest generations, assembly and reference ownership verified"
     if CommandLine.arguments.count > 1 {

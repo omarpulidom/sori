@@ -1,3 +1,4 @@
+import CryptoKit
 import ExpoModulesCore
 import Foundation
 import Network
@@ -18,7 +19,8 @@ public final class SoriStreamingModule: Module {
   private let registry = SoriAudioRegistry.shared
   private let sabrJobs = SoriSabrJobRegistry()
   private var ownedSupplies: Set<String> = []
-  private var networkMonitor: NWPathMonitor?
+  private let networkMonitor = NWPathMonitor()
+  private var networkConnected: Bool?
   private var memoryObserver: NSObjectProtocol?
   #if DEBUG
   private var resumeFileObserver: NSObjectProtocol?
@@ -28,17 +30,52 @@ public final class SoriStreamingModule: Module {
   private let webPoProbe = SoriWebPoProbe()
   #endif
 
+  private func startNetworkMonitor() {
+    var previous: [Bool]?
+    var offlineAt: Double?
+    networkMonitor.pathUpdateHandler = { [weak self] path in
+      guard let self else { return }
+      let connected = path.status == .satisfied
+      let wifi = path.usesInterfaceType(.wifi)
+      let cellular = path.usesInterfaceType(.cellular)
+      let flags = [connected, wifi, cellular, path.isExpensive, path.isConstrained]
+      guard flags != previous else { return }
+      let wasConnected = previous?.first
+      previous = flags
+      if self.networkConnected != connected {
+        self.networkConnected = connected
+        self.sendEvent("onDownloadNetworkChanged", ["connected": connected])
+      }
+      let now = ProcessInfo.processInfo.systemUptime
+      var fields: [String: Any] = [
+        "connected": connected, "wifi": wifi, "cellular": cellular,
+        "expensive": path.isExpensive, "constrained": path.isConstrained
+      ]
+      if connected, let start = offlineAt {
+        fields["offlineMs"] = (now - start) * 1000
+        offlineAt = nil
+      } else if !connected && offlineAt == nil {
+        offlineAt = now
+      }
+      self.diagnostics.record("system", "network_changed", level: wasConnected == true && !connected ? "warn" : "info", fields: fields)
+    }
+    networkMonitor.start(queue: queue)
+  }
+
   public func definition() -> ModuleDefinition {
     Name("SoriStreaming")
     #if os(iOS)
     Function("startupPulse") { SoriStartup.shared.pulse() }
     #endif
     #if DEBUG
-    Events("onResumeFileSaved", "onSabrBufferReady")
+    Events("onResumeFileSaved", "onSabrBufferReady", "onDownloadNetworkChanged")
     Function("supportsResumeFileSavedEvent") { true }
     #else
-    Events("onSabrBufferReady")
+    Events("onSabrBufferReady", "onDownloadNetworkChanged")
     #endif
+    Function("downloadNetworkConnected") { () -> Bool? in
+      self.queue.sync { self.networkConnected }
+    }
     Function("supportsSabrBufferReadyEvent") { true }
 
     AsyncFunction("configureDiagnostics") { (directory: String, sessionId: String, enabled: Bool) in
@@ -63,38 +100,6 @@ public final class SoriStreamingModule: Module {
         "buildVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
       ])
       #endif
-      self.queue.async {
-        self.networkMonitor?.cancel()
-        self.networkMonitor = nil
-        if enabled {
-          let monitor = NWPathMonitor()
-          var previous: [Bool]?
-          var offlineAt: Double?
-          monitor.pathUpdateHandler = { path in
-            let connected = path.status == .satisfied
-            let wifi = path.usesInterfaceType(.wifi)
-            let cellular = path.usesInterfaceType(.cellular)
-            let flags = [connected, wifi, cellular, path.isExpensive, path.isConstrained]
-            guard flags != previous else { return }
-            let wasConnected = previous?.first
-            previous = flags
-            let now = ProcessInfo.processInfo.systemUptime
-            var fields: [String: Any] = [
-              "connected": connected, "wifi": wifi, "cellular": cellular,
-              "expensive": path.isExpensive, "constrained": path.isConstrained
-            ]
-            if connected, let start = offlineAt {
-              fields["offlineMs"] = (now - start) * 1000
-              offlineAt = nil
-            } else if !connected && offlineAt == nil {
-              offlineAt = now
-            }
-            self.diagnostics.record("system", "network_changed", level: wasConnected == true && !connected ? "warn" : "info", fields: fields)
-          }
-          monitor.start(queue: self.queue)
-          self.networkMonitor = monitor
-        }
-      }
     }
 
     Function("recordDiagnostics") { (component: String, event: String, level: String, json: String) in
@@ -112,6 +117,7 @@ public final class SoriStreamingModule: Module {
     AsyncFunction("clearDiagnostics") { try self.diagnostics.clear() }
 
     OnCreate {
+      self.startNetworkMonitor()
       #if os(iOS)
       SoriStartup.shared.mark("streaming_module")
       #endif
@@ -172,6 +178,40 @@ public final class SoriStreamingModule: Module {
       let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
       try self.registry.configure(root: self.cacheRoot(directory),
         resumeDirectory: support?.appendingPathComponent("sori-playback-resume", isDirectory: true))
+    }
+
+    AsyncFunction("planDownload") { (pending: [String], deferred: [String], blocked: Bool) -> String? in
+      self.registry.planDownload(pending: pending, deferred: deferred, blocked: blocked)
+    }
+
+    AsyncFunction("persistDownload") { (trackId: String, sourceId: String, name: String) async throws -> [String: Any] in
+      guard let file = self.registry.lookup(trackId: trackId), file.sourceId == sourceId,
+            let source = URL(string: file.fileUri),
+            name.range(of: #"^sori-[a-z0-9-]+\.m4a$"#, options: .regularExpression) != nil else {
+        throw SoriAudioCacheError.incompleteFile
+      }
+      let manager = FileManager.default
+      let directory = try manager.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil,
+        create: true).appendingPathComponent("track-downloads", isDirectory: true)
+      try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+      let destination = directory.appendingPathComponent(name)
+      let part = destination.deletingPathExtension().appendingPathExtension("part.m4a")
+      defer { try? manager.removeItem(at: part) }
+      try manager.copyItem(at: source, to: part)
+      let asset = AVURLAsset(url: part)
+      let duration = try await asset.load(.duration).seconds * 1000
+      guard duration.isFinite, duration > 0, abs(duration - file.durationMs) <= 2000,
+            try await !asset.loadTracks(withMediaType: .audio).isEmpty else {
+        throw SoriAudioCacheError.incompleteFile
+      }
+      let data = try Data(contentsOf: part, options: .mappedIfSafe)
+      guard data.count == file.byteSize, !data.isEmpty else { throw SoriAudioCacheError.incompleteFile }
+      // Match the existing SQLite checksum used by verifyDownloadedFiles.
+      let checksum = Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined()
+      try Task.checkCancellation()
+      try manager.moveItem(at: part, to: destination)
+      self.diagnostics.record("downloads", "file_verified", fields: ["trackId": trackId, "bytes": file.byteSize])
+      return ["durationMs": duration.rounded(), "byteSize": data.count, "checksum": checksum]
     }
 
     Function("lookupAudioFile") { (trackId: String) -> String? in
@@ -348,8 +388,7 @@ public final class SoriStreamingModule: Module {
       if let observer = self.memoryObserver { NotificationCenter.default.removeObserver(observer) }
       self.sabrJobs.cancelAll()
       self.queue.async {
-        self.networkMonitor?.cancel()
-        self.networkMonitor = nil
+        self.networkMonitor.cancel()
         self.registry.closeSupplies(self.ownedSupplies)
         self.ownedSupplies.removeAll()
         self.stopServer()
