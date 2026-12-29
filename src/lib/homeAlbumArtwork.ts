@@ -1,7 +1,10 @@
 import type { ImageSourcePropType } from 'react-native'
 import { preloadArtworkSource } from '@/components/Elements/Artwork/Artwork'
-import { getInitialVinylIndex, savedHomeAlbums } from '@/lib/musicData'
-import { getMusicRepository } from '@/lib/musicDb/database'
+import { getInitialVinylIndex, getLibraryAlbums, recentLibraryAlbums } from '@/lib/musicData'
+import { useAlbumLibrary } from '@/store/albumLibrary'
+import { usePlaylistStore } from '@/store/playlists'
+import { useTrackDownloads } from '@/store/trackDownloads'
+import { useTrackLibrary } from '@/store/trackLibrary'
 
 export type HomeAlbum = {
   id: string
@@ -11,7 +14,14 @@ export type HomeAlbum = {
 }
 
 export function initialHomeAlbum() {
-  const albums = savedHomeAlbums(getMusicRepository().readAlbumLibrary().addedAtById)
+  const albums = recentLibraryAlbums(
+    getLibraryAlbums(
+      useAlbumLibrary.getState().addedAtById,
+      useTrackLibrary.getState(),
+      usePlaylistStore.getState().playlists,
+      useTrackDownloads.getState().trackIds,
+    ),
+  )
   return albums[getInitialVinylIndex(albums.length)]
 }
 const attemptedArtwork = new Set<string>()
@@ -32,6 +42,8 @@ export function preloadHomeArtwork(album: HomeAlbum) {
 }
 
 export function preloadInitialHomeAlbumArtwork() {
+  // PlaybackProvider may not have mounted yet. Include offline-only albums.
+  useTrackDownloads.getState().refresh()
   const album = initialHomeAlbum()
   if (album && !hasRequestedHomeArtwork(album.id)) {
     void preloadHomeArtwork(album)

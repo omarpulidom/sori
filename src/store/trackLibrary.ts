@@ -253,15 +253,10 @@ export function useTracksOutsideLibrary(
 
 export function useLibraryAlbums(downloadedIds: ReadonlySet<string>) {
   const { index, albums, playlists } = useRecordingIndex(downloadedIds)
-  return useMemo(
-    () => libraryAlbumsFromIndex(albums, index, playlists, downloadedIds),
-    [
-      albums,
-      index,
-      playlists,
-      downloadedIds,
-    ],
-  )
+  return {
+    index,
+    libraryAlbums: libraryAlbumsFromIndex(albums, index, playlists, downloadedIds),
+  }
 }
 
 export function useLibraryAlbumTracks(

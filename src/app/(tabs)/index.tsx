@@ -65,7 +65,7 @@ function HomeContent() {
   const [headerContentHeight, setHeaderContentHeight] = useState(88)
   const headerHeight = top + headerContentHeight
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
-  const libraryAlbums = useLibraryAlbums(downloadedIds)
+  const { libraryAlbums, index } = useLibraryAlbums(downloadedIds)
   const albums = useMemo(
     () => recentLibraryAlbums(libraryAlbums),
     [
@@ -77,7 +77,7 @@ function HomeContent() {
     'recently-added': <RecentVinyls key='recently-added' albums={albums} />,
     'recently-played': <RecentlyPlayed key='recently-played' />,
     'last-releases': <LastRelease key='last-releases' />,
-    playlists: <RecentPlaylists key='playlists' />,
+    playlists: <RecentPlaylists index={index} key='playlists' />,
   }
   const { refresh } = useHomeAlbumVisibility()
   return (

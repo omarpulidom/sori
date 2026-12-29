@@ -34,14 +34,8 @@ import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { FilterStyles, GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
-import {
-  catalogAlbum,
-  getLibraryTracks,
-  getPlaylistTracks,
-  readAlbumItem,
-  readArtistItem,
-  readTrackItem,
-} from '@/lib/musicData'
+import { catalogAlbum, getLibraryTracks, playlistSummary } from '@/lib/musicData'
+import { getMusicRepository } from '@/lib/musicDb/database'
 import { type SortSection, sortMusic, sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
 import { useAlbumLibrary } from '@/store/albumLibrary'
@@ -211,17 +205,21 @@ export default function LibraryScreen() {
   const downloadedTrackIds = useTrackDownloads((state) => state.trackIds)
   const downloadRecords = useTrackDownloads((state) => state.records)
   const requestDownloads = useTrackDownloads((state) => state.request)
-  const pendingDownloads = useMemo(
-    () =>
-      downloadRecords.filter((record) => {
-        const item = readTrackItem(record.trackId)
-        return record.status !== 'ready' && matchesLibrarySearch(query, item?.title, item?.subtitle)
-      }),
-    [
-      downloadRecords,
-      query,
-    ],
-  )
+  const pendingDownloads = useMemo(() => {
+    const pending = downloadRecords.filter((record) => record.status !== 'ready')
+    if (!query) return pending
+    const items = getMusicRepository().readCatalogByIds(
+      'song',
+      pending.map((record) => record.trackId),
+    )
+    return pending.filter((record) => {
+      const item = items.get(record.trackId)
+      return matchesLibrarySearch(query, item?.title, item?.subtitle)
+    })
+  }, [
+    downloadRecords,
+    query,
+  ])
   const allPlaylists = useMemo(
     () =>
       sortMusic(
@@ -250,7 +248,7 @@ export default function LibraryScreen() {
       favoriteOnly,
     ],
   )
-  const libraryAlbums = useLibraryAlbums(downloadedTrackIds)
+  const { libraryAlbums, index: recordingIndex } = useLibraryAlbums(downloadedTrackIds)
   const allAlbums = useMemo(() => {
     const dates = new Map(
       libraryAlbums.map((album) => [
@@ -258,14 +256,29 @@ export default function LibraryScreen() {
         album.addedAt,
       ]),
     )
+    const savedById = new Map(
+      libraryAlbums.flatMap((album) =>
+        album.equivalentAlbumIds.map(
+          (id) =>
+            [
+              id,
+              album,
+            ] as const,
+        ),
+      ),
+    )
+    const missing = getMusicRepository().readCatalogByIds(
+      'album',
+      favoriteOnly ? favoriteAlbums.filter((id) => !savedById.has(id)) : [],
+    )
     const albums = favoriteOnly
       ? favoriteAlbums.flatMap((id) => {
-          const saved = libraryAlbums.find((album) => album.equivalentAlbumIds.includes(id))
+          const saved = savedById.get(id)
           if (saved)
             return [
               saved,
             ]
-          const item = readAlbumItem(id)
+          const item = missing.get(id)
           return item
             ? [
                 catalogAlbum(item),
@@ -301,38 +314,37 @@ export default function LibraryScreen() {
     favoriteAlbums,
     favoriteOnly,
   ])
-  const allArtists = useMemo(
-    () =>
-      sortMusic(
-        (favoriteOnly
-          ? artistFavorites
-          : [
-              ...new Set([
-                ...Object.keys(artistMembership),
-                ...artistFavorites,
-              ]),
+  const allArtists = useMemo(() => {
+    const ids = favoriteOnly
+      ? artistFavorites
+      : Array.from(
+          new Set([
+            ...Object.keys(artistMembership),
+            ...artistFavorites,
+          ]),
+        )
+    const items = getMusicRepository().readCatalogByIds('artist', ids)
+    return sortMusic(
+      ids.flatMap((id) => {
+        const item = items.get(id)
+        return item
+          ? [
+              {
+                ...catalogAlbum(item),
+                collectionKind: 'artist' as const,
+              },
             ]
-        ).flatMap((id) => {
-          const item = readArtistItem(id)
-          return item
-            ? [
-                {
-                  ...catalogAlbum(item),
-                  collectionKind: 'artist' as const,
-                },
-              ]
-            : []
-        }),
-        librarySorts.artists,
-        (artist) => artist.title,
-      ),
-    [
+          : []
+      }),
       librarySorts.artists,
-      artistMembership,
-      artistFavorites,
-      favoriteOnly,
-    ],
-  )
+      (artist) => artist.title,
+    )
+  }, [
+    librarySorts.artists,
+    artistMembership,
+    artistFavorites,
+    favoriteOnly,
+  ])
   const catalogVersion = useCatalogVersion()
   // biome-ignore lint/correctness/useExhaustiveDependencies: Catalog updates can change recording equivalence without changing saved IDs.
   const allSongs = useMemo(
@@ -402,14 +414,14 @@ export default function LibraryScreen() {
             ...sortedArtists,
             ...sortedAlbums,
             ...sortedPlaylists.map((playlist) => {
-              const tracks = getPlaylistTracks(playlist)
+              const { count, artworks } = playlistSummary(recordingIndex, playlist)
               return {
                 id: playlist.id,
                 title: playlist.title,
-                artist: `${tracks.length} ${tracks.length === 1 ? t('canción') : t('canciones')}`,
+                artist: `${count} ${count === 1 ? t('canción') : t('canciones')}`,
                 artwork:
                   playlistArtwork(playlist.artworkUri) ??
-                  tracks[0]?.artwork ??
+                  artworks[0] ??
                   require('../../assets/images/vinyl-record.png'),
                 collectionKind: 'playlist' as const,
               }
@@ -422,6 +434,7 @@ export default function LibraryScreen() {
       sortedArtists,
       sortedAlbums,
       sortedPlaylists,
+      recordingIndex,
       sortedSongs,
       t,
     ],
@@ -497,7 +510,7 @@ export default function LibraryScreen() {
   function renderCollection(item: (typeof collections)[number]) {
     if (!('trackIds' in item)) return <AlbumRow key={item.id} album={item} gridSize={gridSize} />
 
-    const tracks = getPlaylistTracks(item)
+    const { count, artworks } = playlistSummary(recordingIndex, item)
     const artwork = playlistArtwork(item.artworkUri)
     return (
       <CollectionRow
@@ -507,9 +520,9 @@ export default function LibraryScreen() {
           id: item.id,
         }}
         title={item.title}
-        subtitle={`${tracks.length} ${tracks.length === 1 ? t('canción') : t('canciones')}`}
+        subtitle={`${count} ${count === 1 ? t('canción') : t('canciones')}`}
         artwork={artwork}
-        playlistArtworks={artwork ? undefined : tracks.slice(0, 3).map((track) => track.artwork)}
+        playlistArtworks={artwork ? undefined : artworks}
         gridSize={gridSize}
       />
     )

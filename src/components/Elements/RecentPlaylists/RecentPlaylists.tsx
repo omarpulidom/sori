@@ -13,7 +13,7 @@ import { PlaylistOptions } from '@/components/Elements/OptionsMenu/PlaylistOptio
 import { usePlaylistCreation } from '@/components/Elements/PlaylistCreation/PlaylistCreationSheet'
 import { homeArtworkRailHeight, recentHomePlaylists } from '@/lib/homeSections'
 import { useTranslation } from '@/lib/i18n'
-import { getPlaylistTracks } from '@/lib/musicData'
+import { getPlaylistTracks, type LibraryRecordingIndex, playlistSummary } from '@/lib/musicData'
 import { sortSongs } from '@/lib/musicSorting'
 import { playlistArtwork } from '@/lib/playlistArtwork'
 import { usePlayerStore } from '@/store/player'
@@ -21,7 +21,7 @@ import { usePlaylistStore } from '@/store/playlists'
 import { useViewPreferences } from '@/store/viewPreferences'
 import { PlaylistCover, playlistCoverRadius } from './PlaylistCover'
 
-export function RecentPlaylists() {
+export function RecentPlaylists({ index }: { index: LibraryRecordingIndex }) {
   const t = useTranslation()
 
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
@@ -93,8 +93,7 @@ export function RecentPlaylists() {
         }}
       >
         {recent.map((playlist) => {
-          const tracks = getPlaylistTracks(playlist)
-          const artworks = tracks.slice(0, 3).map((track) => track.artwork)
+          const { count, artworks } = playlistSummary(index, playlist)
           const customArtwork = playlistArtwork(playlist.artworkUri)
           const source = customArtwork ?? artworks[0]
           const radius = customArtwork ? 14 : playlistCoverRadius(cardWidth)
@@ -154,7 +153,7 @@ export function RecentPlaylists() {
                     </Text>
                   </Pressable>
                   <Text className='font-inter-regular text-[11px] text-muted' numberOfLines={1}>
-                    {tracks.length} {tracks.length === 1 ? t('canción') : t('canciones')}
+                    {count} {count === 1 ? t('canción') : t('canciones')}
                   </Text>
                 </View>
                 <Pressable

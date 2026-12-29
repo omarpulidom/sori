@@ -155,6 +155,13 @@ function buildRecordingIndex(
   downloadedIds: ReadonlySet<string>,
 ) {
   const entries = new Map<string, RecordingEntry>()
+  const summaries = new WeakMap<
+    string[],
+    {
+      count: number
+      artworks: PlayerTrack['artwork'][]
+    }
+  >()
   const favorites = new Set(library.favoriteIds)
   const playlistIds = new Set(
     playlists
@@ -303,6 +310,8 @@ function buildRecordingIndex(
 
   return {
     groups,
+    entries,
+    summaries,
     find,
   }
 }
@@ -468,7 +477,29 @@ export type LibraryAlbum = ReturnType<typeof catalogAlbum> & {
   addedAt?: number
 }
 
-type LibraryRecordingIndex = ReturnType<typeof getLibraryRecordingIndex>
+export type LibraryRecordingIndex = ReturnType<typeof getLibraryRecordingIndex>
+
+export function playlistSummary(
+  index: LibraryRecordingIndex,
+  playlist: Pick<MusicPlaylist, 'trackIds'>,
+) {
+  const cached = index.summaries.get(playlist.trackIds)
+  if (cached) return cached
+  const artworks: PlayerTrack['artwork'][] = []
+  let count = 0
+  for (const id of playlist.trackIds) {
+    const item = index.entries.get(id)?.item
+    if (!item) continue
+    count++
+    if (artworks.length < 3) artworks.push(catalogAlbum(item).artwork)
+  }
+  const summary = {
+    count,
+    artworks,
+  }
+  index.summaries.set(playlist.trackIds, summary)
+  return summary
+}
 
 function primarilySaved(entry: RecordingEntry, group: RecordingGroup) {
   return (
@@ -636,12 +667,15 @@ function libraryAlbumGroups(albumDates: Record<string, number>, index: LibraryRe
   return result
 }
 
+const albumsByIndex = new WeakMap<LibraryRecordingIndex, LibraryAlbum[]>()
 export function libraryAlbumsFromIndex(
   albumDates: Record<string, number>,
   index: LibraryRecordingIndex,
   playlists: readonly MusicPlaylist[],
   downloadedIds: ReadonlySet<string>,
 ): LibraryAlbum[] {
+  const cached = albumsByIndex.get(index)
+  if (cached) return cached
   const datesByAlbum = new Map<string, number>()
   const playlistDates = new Map<string, number>()
   for (const playlist of playlists) {
@@ -683,23 +717,27 @@ export function libraryAlbumsFromIndex(
       for (const album of librarySongReleases(entry.item)) addDate(album.id, date)
     }
   }
-  return libraryAlbumGroups(albumDates, index).map(({ items, representative }) => {
-    const equivalentAlbumIds = items.map((item) => item.id)
-    const dates = equivalentAlbumIds.flatMap((id) => {
-      const date = datesByAlbum.get(id)
-      return date === undefined
-        ? []
-        : [
-            date,
-          ]
-    })
-    return {
-      ...catalogAlbum(representative),
-      collectionView: 'library',
-      equivalentAlbumIds,
-      addedAt: dates.length ? Math.max(...dates) : undefined,
-    }
-  })
+  const albums: LibraryAlbum[] = libraryAlbumGroups(albumDates, index).map(
+    ({ items, representative }) => {
+      const equivalentAlbumIds = items.map((item) => item.id)
+      const dates = equivalentAlbumIds.flatMap((id) => {
+        const date = datesByAlbum.get(id)
+        return date === undefined
+          ? []
+          : [
+              date,
+            ]
+      })
+      return {
+        ...catalogAlbum(representative),
+        collectionView: 'library',
+        equivalentAlbumIds,
+        addedAt: dates.length ? Math.max(...dates) : undefined,
+      }
+    },
+  )
+  albumsByIndex.set(index, albums)
+  return albums
 }
 
 export function getLibraryAlbums(
@@ -768,28 +806,15 @@ export function libraryAlbumTracksFromIndex(
   return tracks
 }
 
+const recentByAlbums = new WeakMap<LibraryAlbum[], LibraryAlbum[]>()
 export function recentLibraryAlbums(albums: LibraryAlbum[]) {
-  return [
+  const cached = recentByAlbums.get(albums)
+  if (cached) return cached
+  const recent = [
     ...albums,
   ]
     .sort((a, b) => (b.addedAt ?? -1) - (a.addedAt ?? -1))
     .slice(0, 6)
-}
-
-export function savedHomeAlbums(addedAtById: Record<string, number>) {
-  const repository = getMusicRepository()
-  const downloadedIds = new Set(
-    repository
-      .readDownloads()
-      .filter((record) => record.status === 'ready')
-      .map((record) => record.trackId),
-  )
-  return recentLibraryAlbums(
-    getLibraryAlbums(
-      addedAtById,
-      repository.readTrackLibrary(),
-      repository.readPlaylists().playlists,
-      downloadedIds,
-    ),
-  )
+  recentByAlbums.set(albums, recent)
+  return recent
 }
