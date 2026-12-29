@@ -72,7 +72,7 @@ export default function DownloadPreferences() {
                 ? t('{size} · total parcial', {
                     size,
                   })
-                : t('Calculando espacio')
+                : t('Tamaño no disponible')
               : size}
         </Text>
         {count > 0 && (

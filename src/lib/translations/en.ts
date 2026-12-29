@@ -17,6 +17,7 @@ export const english = {
   'Consultando registros…': 'Reading logs…',
   'Se descargarán las nuevas canciones que guardes, incluidas las de favoritos, álbumes y listas importadas. Las canciones anteriores no cambian.':
     'New songs you save will download, including favorites, albums and imported playlists. Existing songs are unaffected.',
+  'Tamaño no disponible': 'Size unavailable',
   'Descargas pendientes': 'Downloads pending',
   Preparando: 'Preparing',
   'Se conservan los cambios de canciones. Revisa el nombre y la portada.':
