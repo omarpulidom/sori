@@ -22,6 +22,7 @@ export const english = {
     'The playlist changed. Select the song again.',
   'Se quitará solo esta aparición de «{title}».':
     'Only this occurrence of “{title}” will be removed.',
+  'La canción anterior ya no está disponible': 'Previous song unavailable',
   'Vista previa': 'Preview',
   'Pegar enlace': 'Paste link',
   'El portapapeles está vacío.': 'The clipboard is empty.',
