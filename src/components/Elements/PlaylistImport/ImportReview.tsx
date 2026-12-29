@@ -223,7 +223,8 @@ export function ImportReview({ draft, onBack }: { draft: ImportDraft; onBack: ()
             </Text>
             <Text className='font-inter-regular text-muted text-[13px]'>
               {busy
-                ? t('{count} de {total} canciones', {
+                ? t('{count} de {total} procesadas · {matched} encontradas', {
+                    matched,
                     count: processed,
                     total,
                   })

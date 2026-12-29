@@ -5,6 +5,8 @@ export const english = {
   'Actualizando resultados…': 'Updating results…',
   'Resultados para «{query}»': 'Results for “{query}”',
   'Pulsa Buscar para actualizar las coincidencias': 'Tap Search to update matches',
+  '{count} de {total} procesadas · {matched} encontradas':
+    '{count} of {total} processed · {matched} found',
   'Las canciones nuevas se descargarán automáticamente. Puedes cambiarlo en Preferencias.':
     'New songs will download automatically. You can change this in Preferences.',
   'La importación terminó. Encontrarás la lista en Biblioteca.':
