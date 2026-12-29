@@ -203,6 +203,7 @@ export function AddToPlaylistOptions({
   const destinations = playlists.filter(
     (playlist) => playlist.id !== sourcePlaylistId && !playlist.removedFromLibrary,
   )
+  const ids = Array.from(new Set(tracks.map((track) => track.id)))
   const addTracks = usePlaylistStore((state) => state.addTracks)
   const openPlaylistCreation = usePlaylistCreation()
 
@@ -233,8 +234,16 @@ export function AddToPlaylistOptions({
         renderItem={({ item: playlist }) => (
           <MenuAction
             icon='musical-notes-outline'
-            label={playlist.title}
+            label={
+              ids.length === 1 && playlist.trackIds.includes(ids[0])
+                ? t('{title} · Ya agregada', {
+                    title: playlist.title,
+                  })
+                : playlist.title
+            }
+            disabled={ids.length === 1 && playlist.trackIds.includes(ids[0])}
             onPress={() => {
+              const before = playlist.trackIds.length
               addTracks(
                 playlist.id,
                 tracks.map((track) => track.id),
@@ -246,7 +255,18 @@ export function AddToPlaylistOptions({
                     : [],
                 ),
               )
+              const added =
+                (usePlaylistStore.getState().playlists.find((p) => p.id === playlist.id)?.trackIds
+                  .length ?? before) - before
               onClose()
+              if (tracks.length > 1)
+                Alert.alert(
+                  playlist.title,
+                  t('Se agregaron {added} de {count} canciones.', {
+                    added,
+                    count: tracks.length,
+                  }),
+                )
             }}
           />
         )}
