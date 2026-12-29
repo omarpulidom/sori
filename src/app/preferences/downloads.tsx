@@ -119,6 +119,13 @@ export default function DownloadPreferences() {
             ios_backgroundColor={Colors.selected}
           />
         </View>
+        <Text className='font-inter-regular text-muted text-[13px] pb-3'>
+          {t(
+            autoDownload
+              ? 'Se descargarán las nuevas canciones que guardes, incluidas las de favoritos, álbumes y listas importadas. Las canciones anteriores no cambian.'
+              : 'Al activarlo se descargarán las nuevas canciones de favoritos, álbumes y listas. Las canciones anteriores no cambian.',
+          )}
+        </Text>
       </PreferenceGroup>
       <PreferenceGroup>
         {preparing > 0 && (

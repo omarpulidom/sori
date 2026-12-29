@@ -1,12 +1,18 @@
 export const english = {
+  'Al activarlo se descargarán las nuevas canciones de favoritos, álbumes y listas. Las canciones anteriores no cambian.':
+    'When enabled, new songs from favorites, albums and playlists will download. Existing songs are unaffected.',
   'Buscando canciones disponibles solo en video…': 'Checking for songs available only as videos…',
   'Actualizando resultados…': 'Updating results…',
   'Resultados para «{query}»': 'Results for “{query}”',
   'Pulsa Buscar para actualizar las coincidencias': 'Tap Search to update matches',
+  'Las canciones nuevas se descargarán automáticamente. Puedes cambiarlo en Preferencias.':
+    'New songs will download automatically. You can change this in Preferences.',
   'La importación terminó. Encontrarás la lista en Biblioteca.':
     'Import complete. Find the playlist in Library.',
   'Lista guardada': 'Playlist saved',
   Abrir: 'Open',
+  'Se descargarán las nuevas canciones que guardes, incluidas las de favoritos, álbumes y listas importadas. Las canciones anteriores no cambian.':
+    'New songs you save will download, including favorites, albums and imported playlists. Existing songs are unaffected.',
   'Descargas pendientes': 'Downloads pending',
   Preparando: 'Preparing',
   'Se conservan los cambios de canciones. Revisa el nombre y la portada.':

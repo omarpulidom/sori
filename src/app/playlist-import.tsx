@@ -33,6 +33,7 @@ import { GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
 import { knownMessage, type Message, useTranslation } from '@/lib/i18n'
 import { usePlaylistImports } from '@/store/playlistImports'
+import { useViewPreferences } from '@/store/viewPreferences'
 
 function Preview({
   draft,
@@ -51,6 +52,7 @@ function Preview({
   const failure = usePlaylistImports((s) => s.failure)
   const [title, setTitle] = useState(draft.title)
   const [edit, setEdit] = useState<string>()
+  const autoDownload = useViewPreferences((s) => s.autoDownloadLibrary)
   const close = () => setEdit(undefined)
   function rename() {
     if (edit?.trim()) {
@@ -107,6 +109,13 @@ function Preview({
               count: draft.tracks.length,
             })}
           </Text>
+          {autoDownload && (
+            <Text className='text-center font-inter-regular text-muted text-[13px]'>
+              {t(
+                'Las canciones nuevas se descargarán automáticamente. Puedes cambiarlo en Preferencias.',
+              )}
+            </Text>
+          )}
           {!!draft.warning && (
             <Text className='text-center font-inter-regular text-[13px] text-muted mt-[10px]'>
               {t(
