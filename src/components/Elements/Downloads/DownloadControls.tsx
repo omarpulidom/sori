@@ -5,7 +5,13 @@ import { Colors } from '@/components/colors'
 import { TrackOptionsMenu } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { TabLegendList } from '@/components/Elements/TabDock/DockContext'
 import { LibraryEmptyState } from '@/components/Elements/TabDock/LibraryEmptyState'
-import { TrackFavoriteButton, TrackRowDetails } from '@/components/Elements/TrackRowDetails'
+import {
+  TRACK_ACTIONS_CLASS,
+  TRACK_DETAILS_CLASS,
+  TRACK_ROW_CLASS,
+  TrackFavoriteButton,
+  TrackRowDetails,
+} from '@/components/Elements/TrackRowDetails'
 import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
 import { knownMessage, useTranslation } from '@/lib/i18n'
 import { catalogTrack, type PlayerTrack, readTrackItem } from '@/lib/musicData'
@@ -239,37 +245,41 @@ function TransferRow({ record }: { record: DownloadRecord }) {
   return (
     <View className='py-[8px] border-b-hairline border-border gap-[4px]'>
       <View className='flex-row items-center gap-[8px]'>
-        <TrackRowDetails track={track} />
-        <DownloadFavorite track={track} />
-        {record.status === 'downloading' && (
-          <View className='w-[36px] h-[44px] items-center justify-center'>
-            <DownloadProgress progress={progress} />
-          </View>
-        )}
-        {!offline && (record.status === 'failed' || record.status === 'waiting') && (
+        <View className={TRACK_DETAILS_CLASS}>
+          <TrackRowDetails track={track} />
+        </View>
+        <View className={TRACK_ACTIONS_CLASS}>
+          <DownloadFavorite track={track} />
+          {record.status === 'downloading' && (
+            <View className='w-[36px] h-[44px] items-center justify-center'>
+              <DownloadProgress progress={progress} />
+            </View>
+          )}
+          {!offline && (record.status === 'failed' || record.status === 'waiting') && (
+            <Pressable
+              className='w-[36px] h-[44px] items-center justify-center'
+              accessibilityRole='button'
+              accessibilityLabel={t('Reintentar {title}', {
+                title: track.title,
+              })}
+              onPress={() => retry(record.trackId)}
+            >
+              <Ionicons name='refresh-outline' size={22} color={Colors.primary} />
+            </Pressable>
+          )}
           <Pressable
             className='w-[36px] h-[44px] items-center justify-center'
             accessibilityRole='button'
-            accessibilityLabel={t('Reintentar {title}', {
+            accessibilityLabel={t('Cancelar descarga de {title}', {
               title: track.title,
             })}
-            onPress={() => retry(record.trackId)}
+            onPress={() => remove('track', record.trackId)}
           >
-            <Ionicons name='refresh-outline' size={22} color={Colors.primary} />
+            <Ionicons name='close' size={22} color={Colors.muted} />
           </Pressable>
-        )}
-        <Pressable
-          className='w-[36px] h-[44px] items-center justify-center'
-          accessibilityRole='button'
-          accessibilityLabel={t('Cancelar descarga de {title}', {
-            title: track.title,
-          })}
-          onPress={() => remove('track', record.trackId)}
-        >
-          <Ionicons name='close' size={22} color={Colors.muted} />
-        </Pressable>
+        </View>
       </View>
-      <Text className='font-inter-regular text-[11px] text-muted ml-[44px]' numberOfLines={2}>
+      <Text className='font-inter-regular text-[11px] text-muted ml-[46px]' numberOfLines={2}>
         {label}
       </Text>
     </View>
@@ -342,9 +352,9 @@ export function DownloadList({
           'record' in item ? (
             <TransferRow record={item.record} />
           ) : (
-            <View className='flex-row items-center gap-[8px] min-h-[62px] py-[8px] border-b-hairline border-border'>
+            <View className={TRACK_ROW_CLASS}>
               <Pressable
-                className='flex-1 flex-row items-center gap-[8px] min-w-0'
+                className={TRACK_DETAILS_CLASS}
                 accessibilityRole='button'
                 accessibilityLabel={t('Reproducir {title}', {
                   title: item.track.title,
@@ -361,17 +371,19 @@ export function DownloadList({
               >
                 <TrackRowDetails track={item.track} />
               </Pressable>
-              <DownloadFavorite track={item.track} />
-              <Pressable
-                className='w-[36px] h-[44px] items-center justify-center'
-                accessibilityRole='button'
-                accessibilityLabel={t('Opciones de {title}', {
-                  title: item.track.title,
-                })}
-                onPress={() => setMenuTrack(item.track)}
-              >
-                <Ionicons name='ellipsis-horizontal' size={23} color={Colors.muted} />
-              </Pressable>
+              <View className={TRACK_ACTIONS_CLASS}>
+                <DownloadFavorite track={item.track} />
+                <Pressable
+                  className='w-[36px] h-[44px] items-center justify-center'
+                  accessibilityRole='button'
+                  accessibilityLabel={t('Opciones de {title}', {
+                    title: item.track.title,
+                  })}
+                  onPress={() => setMenuTrack(item.track)}
+                >
+                  <Ionicons name='ellipsis-horizontal' size={23} color={Colors.muted} />
+                </Pressable>
+              </View>
             </View>
           )
         }

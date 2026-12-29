@@ -10,6 +10,8 @@ export const TRACK_ROW_HEIGHT = 62
 export const TRACK_ROW_INSET = 22
 export const TRACK_ROW_CLASS =
   'flex-row items-center gap-[8px] min-h-[62px] py-[8px] border-b-hairline border-border'
+export const TRACK_DETAILS_CLASS = 'flex-1 min-w-0 flex-row items-center gap-[10px]'
+export const TRACK_ACTIONS_CLASS = 'flex-row items-center gap-[2px]'
 export const QUEUE_ROW_HEIGHT = 64
 export const QUEUE_SECONDARY_COLOR = 'rgba(255, 255, 255, 0.76)'
 

@@ -25,6 +25,8 @@ import {
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import {
+  TRACK_ACTIONS_CLASS,
+  TRACK_DETAILS_CLASS,
   TRACK_ROW_CLASS,
   TRACK_ROW_HEIGHT,
   TRACK_ROW_INSET,
@@ -127,9 +129,7 @@ const MusicRow = memo(function MusicRow({
     >
       <Pressable
         className={
-          isAlbum
-            ? 'flex-1 min-w-0 flex-row items-center gap-[12px]'
-            : 'flex-1 min-w-0 flex-row items-center gap-[10px]'
+          isAlbum ? 'flex-1 min-w-0 flex-row items-center gap-[12px]' : TRACK_DETAILS_CLASS
         }
         accessibilityRole='button'
         accessibilityLabel={`${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}`}
@@ -178,7 +178,7 @@ const MusicRow = memo(function MusicRow({
           />
         </Pressable>
       ) : (
-        <View className='flex-row items-center gap-[2px]'>
+        <View className={TRACK_ACTIONS_CLASS}>
           {!isAlbum && (
             <>
               {!downloaded &&
