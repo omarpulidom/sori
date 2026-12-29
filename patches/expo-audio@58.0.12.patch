@@ -1052,7 +1052,31 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
      }
      info[MPNowPlayingInfoPropertyPlaybackRate] = playable.isPlaying ? playable.lockScreenPlayer.rate : 0.0
      info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
-@@ -301,7 +307,13 @@
+@@ -191,6 +197,7 @@
+     }
+
+     if currentArtworkUrl != artworkUrl {
++      info.removeValue(forKey: MPMediaItemPropertyArtwork)
+       currentArtworkUrl = artworkUrl
+       cachedArtwork = nil
+       artworkLoadToken = nil
+@@ -256,6 +263,15 @@
+   }
+
+   private func loadArtworkFromURL(url: URL, completion: @escaping (MPMediaItemArtwork?) -> Void) {
++    if url.isFileURL {
++      DispatchQueue.global(qos: .userInitiated).async {
++        let image = UIImage(contentsOfFile: url.path)
++        DispatchQueue.main.async {
++          completion(image.map { cover in MPMediaItemArtwork(boundsSize: cover.size) { _ in cover } })
++        }
++      }
++      return
++    }
+     URLSession.shared.dataTask(with: url) { data, _, error in
+       if error != nil {
+         self.performOnMain {
+@@ -301,7 +317,13 @@
          return .commandFailed
        }
 
@@ -1067,7 +1091,7 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
        return .success
      }
      remoteCommandTargets.append((remoteCommandCenter.playCommand, playTarget))
-@@ -311,7 +323,13 @@
+@@ -311,7 +333,13 @@
          return .commandFailed
        }
 
@@ -1082,7 +1106,7 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
        return .success
      }
      remoteCommandTargets.append((remoteCommandCenter.pauseCommand, pauseTarget))
-@@ -321,7 +339,11 @@
+@@ -321,7 +349,11 @@
          return .commandFailed
        }
 
@@ -1095,7 +1119,7 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
          playable.pause()
        } else {
          playable.play(at: Float(playable.currentRate > 0 ? playable.currentRate : 1.0))
-@@ -336,6 +358,15 @@
+@@ -336,6 +368,15 @@
          return .commandFailed
        }
 
@@ -1111,7 +1135,7 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
        let seekTime = MediaController.cmTime(seconds: event.positionTime)
        playable.lockScreenPlayer.seek(to: seekTime)
 
-@@ -352,6 +383,15 @@
+@@ -352,6 +393,15 @@
        }
 
        let currentTime = playable.lockScreenPlayer.currentTime()
@@ -1127,7 +1151,7 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
        let seekTime = currentTime + MediaController.cmTime(seconds: event.interval)
        playable.lockScreenPlayer.seek(to: seekTime, toleranceBefore: .zero, toleranceAfter: .zero)
 
-@@ -368,6 +408,15 @@
+@@ -368,6 +418,15 @@
        }
 
        let currentTime = playable.lockScreenPlayer.currentTime()
@@ -1143,7 +1167,7 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
        let seekTime = currentTime - MediaController.cmTime(seconds: event.interval)
        playable.lockScreenPlayer.seek(to: seekTime, toleranceBefore: .zero, toleranceAfter: .zero)
 
-@@ -381,7 +430,11 @@
+@@ -381,7 +440,11 @@
          return .commandFailed
        }
 
@@ -1156,7 +1180,7 @@ diff --git a/ios/MediaController.swift b/ios/MediaController.swift
        return .success
      }
      remoteCommandTargets.append((remoteCommandCenter.nextTrackCommand, nextTrackTarget))
-@@ -392,7 +445,11 @@
+@@ -392,7 +455,11 @@
          return .commandFailed
        }
 
@@ -1288,7 +1312,17 @@ index 38e158f..45a23ea 100644
      previous()
    }
  
-@@ -413,6 +451,10 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -258,7 +296,8 @@
+   }
+
+   func setActiveForLockScreen(_ active: Bool = true, metadata: Metadata? = nil, options: LockScreenOptions?) {
+-    self.metadata = metadata
++    // The queue selects its restored occurrence before JS activates Now Playing.
++    if !active || soriQueue == nil || metadata != nil { self.metadata = metadata }
+     self.isActiveForLockScreen = active
+     self.lockScreenOptions = active ? options : nil
+     if active {
+@@ -413,6 +452,10 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
    }
  
    public override func sharedObjectWillRelease() {
@@ -1299,7 +1333,7 @@ index 38e158f..45a23ea 100644
      ref.currentItem?.cancelPendingSeeks()
      owningRegistry?.remove(self)
      cancellables.removeAll()
-@@ -433,3 +475,1149 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -433,3 +476,1150 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
      ref.removeAllItems()
    }
  }
@@ -1593,6 +1627,7 @@ index 38e158f..45a23ea 100644
 +        state = "idle"
 +      }
 +    } else {
++      metadata()
 +      rebuildFuture()
 +    }
 +    log("queue_applied", fields: queueDiagnosticFields())
