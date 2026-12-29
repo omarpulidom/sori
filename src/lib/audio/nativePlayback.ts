@@ -12,7 +12,9 @@ import { albumFromSong } from '@/lib/recentMusic'
 import {
   flushPlayerProgress,
   getQueueOccurrenceIds,
+  occurrenceIndex,
   queueOrder,
+  queuePosition,
   setNativeQueueCommandSink,
   usePlayerStore,
 } from '@/store/player'
@@ -81,6 +83,7 @@ type NativeQueue = {
   soriOfferPromotion(occurrence: string, generation: number, json: string): Promise<boolean>
   soriSourceFailed(occurrence: string, request: number, sourceId: string): Promise<void>
   soriQueueCommand(json: string): Promise<string>
+  soriProgress?(): Promise<string>
   soriSnapshot(): Promise<string>
   soriAcknowledge(through: number): Promise<void>
   soriClose(): Promise<void>
@@ -180,15 +183,16 @@ export function upcomingNativeOccurrences(
   order: readonly string[],
   current: string,
   repeatMode: State['repeatMode'],
+  limit = order.length,
+  index = order.indexOf(current),
 ) {
   if (repeatMode === 'one') return []
-  const index = order.indexOf(current)
   if (index < 0) return []
-  const upcoming = order.slice(index + 1)
+  const upcoming = order.slice(index + 1, index + 1 + limit)
   return repeatMode === 'all'
     ? [
         ...upcoming,
-        ...order.slice(0, index),
+        ...order.slice(0, Math.min(index, limit - upcoming.length)),
       ]
     : upcoming
 }
@@ -302,12 +306,36 @@ export function startNativePlayback(options: Options) {
 
   function trackFor(occurrenceId: string) {
     const state = usePlayerStore.getState()
-    return state.queue[state.queueOccurrenceIds.indexOf(occurrenceId)]
+    const index = occurrenceIndex(state.queueOccurrenceIds).get(occurrenceId)
+    return index === undefined ? undefined : state.queue[index]
   }
 
-  function orderedOccurrences() {
+  let orderCache:
+    | {
+        ids: string[]
+        shuffle: State['shuffleOrder']
+        ordered: string[]
+      }
+    | undefined
+  function upcomingFor(current: string, scan = false) {
     const state = usePlayerStore.getState()
-    return queueOrder(state).map((index) => state.queueOccurrenceIds[index])
+    const ids = state.queueOccurrenceIds
+    if (orderCache?.ids !== ids || orderCache.shuffle !== state.shuffleOrder) {
+      const ordered = state.shuffleOrder?.map((i) => ids[i]) ?? ids
+      orderCache = {
+        ids,
+        shuffle: state.shuffleOrder,
+        ordered,
+      }
+    }
+    const order = orderCache.ordered
+    return upcomingNativeOccurrences(
+      order,
+      current,
+      state.repeatMode,
+      scan ? order.length : 6,
+      queuePosition(state, occurrenceIndex(ids).get(current) ?? -1),
+    )
   }
 
   function reserve(upcoming: readonly string[]) {
@@ -433,20 +461,43 @@ export function startNativePlayback(options: Options) {
       .catch(() => undefined)
   }
 
-  function consume(raw: string) {
+  let recoveringOrder = false
+  function consume(raw: string, parsed?: Snapshot) {
     if (stopped || (__DEV__ && Date.now() < diagnosticProjectionPausedUntil)) return
-    const next = JSON.parse(raw) as Snapshot
+    const next = parsed ?? (JSON.parse(raw) as Snapshot)
     if (
       !Number.isFinite(next.sequence) ||
       !Number.isFinite(next.positionMs) ||
       !Number.isFinite(next.durationMs)
     )
       return
-    if (next.revision !== revision || next.sequence <= sequence) return
+    if (
+      next.revision !== revision ||
+      next.sequence <= sequence ||
+      next.generation < projectedGeneration
+    )
+      return
+    let state = usePlayerStore.getState()
+    // A compact event can overtake the edit response or be the first event
+    // after suspension. Keep the old track map until the full order arrives.
+    if (
+      next.occurrenceId &&
+      !occurrenceIndex(state.queueOccurrenceIds).has(next.occurrenceId) &&
+      !next.order
+    ) {
+      if (!recoveringOrder) {
+        recoveringOrder = true
+        void enqueue(async () => consume(await native.soriSnapshot()))
+          .catch(() => undefined)
+          .finally(() => {
+            recoveringOrder = false
+          })
+      }
+      return
+    }
     sequence = next.sequence
     const previous = snapshot
     snapshot = next
-    let state = usePlayerStore.getState()
     const navigation = next.navigation
     if (navigation && navigation.sequence > lastNavigation) {
       lastNavigation = navigation.sequence
@@ -484,7 +535,7 @@ export function startNativePlayback(options: Options) {
         }
       }
     }
-    let index = state.queueOccurrenceIds.indexOf(next.occurrenceId)
+    let index = occurrenceIndex(state.queueOccurrenceIds).get(next.occurrenceId) ?? -1
     if (
       index >= 0 &&
       next.state === 'ended' &&
@@ -527,16 +578,23 @@ export function startNativePlayback(options: Options) {
               next.occurrenceId,
             ]
           : next.order
+        const byId = occurrenceIndex(ids)
+        if (
+          next.order.length !== ids.length ||
+          occurrenceIndex(next.order).size !== ids.length ||
+          !next.order.every((id) => byId.has(id))
+        )
+          return
         const queue = ids
           .map((id) => knownTracks.get(id))
           .filter((track): track is PlayerTrack => track !== undefined)
         usePlayerStore.setState({
           queue,
           queueOccurrenceIds: ids,
-          shuffleOrder: state.shuffleOrder ? next.order.map((id) => ids.indexOf(id)) : null,
+          shuffleOrder: state.shuffleOrder ? next.order.map((id) => byId.get(id) as number) : null,
         })
         state = usePlayerStore.getState()
-        index = ids.indexOf(next.occurrenceId)
+        index = occurrenceIndex(ids).get(next.occurrenceId) ?? -1
       }
       updateRecents(next)
       if (next.playing && selectedRecents.has(next.occurrenceId)) {
@@ -551,11 +609,14 @@ export function startNativePlayback(options: Options) {
           )
         selectedRecents.delete(next.occurrenceId)
       }
-      const currentIds = new Set(state.queueOccurrenceIds)
-      for (const id of knownTracks.keys()) {
-        if (!currentIds.has(id)) {
-          knownTracks.delete(id)
-          selectedRecents.delete(id)
+      if (pruneTracks) {
+        pruneTracks = false
+        const currentIds = occurrenceIndex(state.queueOccurrenceIds)
+        for (const id of knownTracks.keys()) {
+          if (!currentIds.has(id)) {
+            knownTracks.delete(id)
+            selectedRecents.delete(id)
+          }
         }
       }
       if (index >= 0) {
@@ -631,15 +692,28 @@ export function startNativePlayback(options: Options) {
     schedulePump()
   }
 
+  let confirmed:
+    | (Pick<State, 'queue' | 'queueOccurrenceIds' | 'shuffleOrder'> & {
+        revision: number
+      })
+    | undefined
+  let pruneTracks = false
+  let pendingSelection:
+    | {
+        playbackId: number
+        intent: boolean
+      }
+    | undefined
+
   function applyQueue(state: State, select: boolean) {
-    let ids = state.queueOccurrenceIds
-    if (ids.length !== state.queue.length || new Set(ids).size !== ids.length) {
-      ids = getQueueOccurrenceIds(state)
+    const ids = getQueueOccurrenceIds(state)
+    if (ids !== state.queueOccurrenceIds) {
       projecting = true
       usePlayerStore.setState({
         queueOccurrenceIds: ids,
       })
       projecting = false
+      state = usePlayerStore.getState()
     }
     select = select || selected !== undefined
     const nextRevision = ++revision
@@ -657,47 +731,107 @@ export function startNativePlayback(options: Options) {
         : undefined
       if (occurrence && state.recentEntry) selectedRecents.set(occurrence, state.recentEntry)
     }
-    const entries = queueOrder(state).map((index) => {
-      const track = state.queue[index]
-      knownTracks.set(ids[index], track)
-      const artwork = track.catalogItem?.artworkUri
-      return {
-        id: ids[index],
-        trackId: track.id,
-        title: track.title,
-        artist: track.artist,
-        albumTitle: track.albumTitle,
-        durationMs: track.durationMs,
-        artworkUrl: artwork ? (getCachedArtwork(artwork) ?? artwork) : undefined,
-      }
-    })
-    diagnostic('queue', 'queue_submitted', {
-      ...describeQueue(state),
-      playerId: native.id,
-      revision: nextRevision,
-      select,
-    })
-    const json = JSON.stringify({
-      revision: nextRevision,
-      entries,
-      selected: occurrence,
-      select,
-      positionMs: state.positionMs,
-      intent: state.playRequested,
-      repeatMode: state.repeatMode,
-    })
+    if (select) cancelJob()
+    const pending = {
+      playbackId: state.playbackId,
+      intent:
+        pendingSelection?.playbackId === state.playbackId
+          ? pendingSelection.intent
+          : state.playRequested,
+    }
+    pendingSelection = select && occurrence ? pending : undefined
     const work = beginWork('queue_select', 'selection')
     work.fields.revision = nextRevision
     work.fields.native = true
-    work.fields.chars = json.length
-    work.fields.count = entries.length
+    work.fields.count = ids.length
     void enqueue(async () => {
       if (stopped || nextRevision !== revision) {
         work.finish('cancelled')
         return
       }
-      const result = await native.soriApplyQueue(json)
-      work.finish(stopped || nextRevision !== revision ? 'cancelled' : 'ok')
+      pendingSelection = undefined
+      const base = confirmed
+      const reuse =
+        typeof native.soriProgress === 'function' &&
+        occurrence &&
+        base &&
+        base.queue === state.queue &&
+        base.queueOccurrenceIds === ids &&
+        base.shuffleOrder === state.shuffleOrder
+      const build = (baseRevision?: number) => {
+        const start = performance.now()
+        const order = queueOrder(state)
+        const description = describeQueue(state)
+        const orderedAt = performance.now()
+        const entries =
+          baseRevision === undefined
+            ? order.map((index) => {
+                const track = state.queue[index]
+                knownTracks.set(ids[index], track)
+                const artwork = track.catalogItem?.artworkUri
+                return {
+                  id: ids[index],
+                  trackId: track.id,
+                  title: track.title,
+                  artist: track.artist,
+                  albumTitle: track.albumTitle,
+                  durationMs: track.durationMs,
+                  artworkUrl: artwork ? (getCachedArtwork(artwork) ?? artwork) : undefined,
+                }
+              })
+            : undefined
+        if (entries) pruneTracks = true
+        const json = JSON.stringify({
+          revision: nextRevision,
+          baseRevision,
+          entries,
+          selected: occurrence,
+          select,
+          positionMs: state.positionMs,
+          intent: pending.intent,
+          repeatMode: state.repeatMode,
+        })
+        work.fields.chars = json.length
+        work.fields.cacheHit = !entries
+        diagnostic('queue', 'queue_submitted', {
+          ...description,
+          playerId: native.id,
+          playbackId: state.playbackId,
+          revision: nextRevision,
+          select,
+          cacheHit: !entries,
+          chars: json.length,
+          orderMs: orderedAt - start,
+          buildMs: performance.now() - orderedAt,
+        })
+        return json
+      }
+      const json = build(reuse ? base.revision : undefined)
+      const sent = performance.now()
+      let result = await native.soriApplyQueue(json)
+      if (result === 'resync' && reuse && nextRevision === revision && !stopped) {
+        confirmed = undefined
+        result = await native.soriApplyQueue(build())
+      }
+      if (stopped || nextRevision !== revision) {
+        work.finish('cancelled')
+        return
+      }
+      const ack = JSON.parse(result) as Snapshot
+      if (ack.revision !== nextRevision) throw Error('Unexpected queue revision')
+      confirmed = {
+        queue: state.queue,
+        queueOccurrenceIds: ids,
+        shuffleOrder: state.shuffleOrder,
+        revision: nextRevision,
+      }
+      diagnostic('queue', 'queue_confirmed', {
+        revision: nextRevision,
+        playbackId: state.playbackId,
+        occurrenceId: ack.occurrenceId,
+        elapsedMs: performance.now() - sent,
+      })
+      work.finish('ok')
       if (state.queue.length && !lockScreenActive) {
         native.setActiveForLockScreen(true, undefined, {
           showNextTrack: true,
@@ -709,7 +843,7 @@ export function startNativePlayback(options: Options) {
         native.setActiveForLockScreen(false)
         lockScreenActive = false
       }
-      consume(result)
+      consume(result, ack)
     }).catch(() => work.finish('error'))
   }
 
@@ -725,6 +859,12 @@ export function startNativePlayback(options: Options) {
       origin,
       targetMs: positionMs,
     })
+    // A toggle before dispatch belongs to the latest selection. Include its
+    // intent in the same message so a local file cannot start before pause.
+    if (pendingSelection && command === 'toggle') {
+      pendingSelection.intent = !pendingSelection.intent
+      return Promise.resolve()
+    }
     return enqueue(async () => {
       if (stopped) return
       consume(
@@ -862,14 +1002,7 @@ export function startNativePlayback(options: Options) {
           (latest.occurrenceId !== occurrenceId ||
             latest.request !== request ||
             !needsSource(latest))) ||
-        (!current &&
-          !reserve(
-            upcomingNativeOccurrences(
-              orderedOccurrences(),
-              latest.occurrenceId,
-              usePlayerStore.getState().repeatMode,
-            ),
-          ).includes(occurrenceId))
+        (!current && !reserve(upcomingFor(latest.occurrenceId)).includes(occurrenceId))
       )
         return
       const lease = createLease(
@@ -893,7 +1026,11 @@ export function startNativePlayback(options: Options) {
       outcome = (await supply(lease, current, request)) ? 'accepted' : 'rejected'
     } catch (error) {
       outcome = timedOut ? 'timeout' : controller.signal.aborted ? 'cancelled' : 'failed'
-      if (job === work && (!controller.signal.aborted || timedOut)) {
+      if (
+        job === work &&
+        snapshot?.revision === revision &&
+        (!controller.signal.aborted || timedOut)
+      ) {
         diagnosticFailure(
           'queue',
           'source_preparation_failed',
@@ -989,12 +1126,7 @@ export function startNativePlayback(options: Options) {
   async function pump() {
     const next = snapshot
     if (!next || stopped || next.revision !== revision || !next.occurrenceId) return
-    const state = usePlayerStore.getState()
-    const upcoming = upcomingNativeOccurrences(
-      orderedOccurrences(),
-      next.occurrenceId,
-      state.repeatMode,
-    )
+    const upcoming = upcomingFor(next.occurrenceId)
     const reserved = reserve(upcoming)
     const waiting = needsSource(next)
     if (
@@ -1008,7 +1140,6 @@ export function startNativePlayback(options: Options) {
     await updateActiveStream(next)
     if (stopped || snapshot?.revision !== revision || snapshot.request !== next.request) return
     if (waiting !== needsSource(snapshot)) return
-    const prepared = new Set(snapshot.preparedOccurrenceIds)
     if (waiting && !job) {
       const track = trackFor(next.occurrenceId)
       if (!track) return
@@ -1032,26 +1163,32 @@ export function startNativePlayback(options: Options) {
         void prepareRemote(next.occurrenceId, track, true, next.request, next.positionMs)
       return
     }
+    if (!scanNeeded && (job || !snapshot.intent || snapshot.interrupted || waiting)) return
+    const prepared = new Set(snapshot.preparedOccurrenceIds)
     // Files already present can be queued without the network, including beyond the remote reserve.
     if (scanNeeded) {
       scanNeeded = false
-      for (const id of upcoming) {
+      const leased = new Set(Array.from(leases.values(), (lease) => lease.occurrenceId))
+      for (const id of upcomingFor(next.occurrenceId, true)) {
         if (stopped || snapshot?.revision !== revision || snapshot.generation !== next.generation)
           break
-        if (
-          prepared.has(id) ||
-          [
-            ...leases.values(),
-          ].some((lease) => lease.occurrenceId === id)
-        )
-          continue
+        if (prepared.has(id) || leased.has(id)) continue
         const track = trackFor(id)
         if (!track) continue
         const source = acquireDownloadedAudio(track) ?? options.cached(track.id)
         if (source && (await supply(createLease(id, track, source), false, -1))) prepared.add(id)
       }
     }
-    if (job || !next.intent || next.interrupted || waiting) return
+    if (
+      stopped ||
+      snapshot?.revision !== revision ||
+      snapshot.generation !== next.generation ||
+      job ||
+      !snapshot.intent ||
+      snapshot.interrupted ||
+      waiting
+    )
+      return
     const active = leases.get(next.sourceId)
     if (active && streaming(active.source) && !active.source.complete) return
     const readyCount = reserved.filter((id) => prepared.has(id)).length
@@ -1107,7 +1244,7 @@ export function startNativePlayback(options: Options) {
   const poll = setInterval(() => {
     if (!stopped && !(__DEV__ && Date.now() < diagnosticProjectionPausedUntil))
       void enqueue(async () => {
-        consume(await native.soriSnapshot())
+        consume(await (native.soriProgress?.() ?? native.soriSnapshot()))
         schedulePump()
       }).catch(() => undefined)
   }, 1000)

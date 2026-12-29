@@ -270,7 +270,7 @@ index 0d63c9b..04ad241 100644
      audioSampleUpdate(data: AudioSample): void;
  };
 diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
-index 6d26c72..b549a3c 100644
+index 6d26c72..1539173 100644
 --- a/ios/AudioModule.swift
 +++ b/ios/AudioModule.swift
 @@ -1,4 +1,6 @@
@@ -331,7 +331,7 @@ index 6d26c72..b549a3c 100644
        Function("remove") { player in
          self.registry.remove(player)
          self.unregisterAudioSessionActivityKeeper(player.id)
-@@ -317,6 +335,84 @@ public class AudioModule: Module {
+@@ -317,6 +335,88 @@ public class AudioModule: Module {
          return playlist
        }
  
@@ -346,8 +346,8 @@ index 6d26c72..b549a3c 100644
 +
 +      AsyncFunction("soriApplyQueue") { (playlist: AudioPlaylist, json: String) -> String in
 +        let configuration = try JSONDecoder().decode(SoriQueueConfiguration.self, from: Data(json.utf8))
-+        playlist.soriQueue?.apply(configuration)
-+        return playlist.soriQueue?.snapshot() ?? "{}"
++        guard playlist.soriQueue?.apply(configuration) == true else { return "resync" }
++        return playlist.soriQueue?.appliedSnapshot() ?? "{}"
 +      }.runOnQueue(.main)
 +
 +      AsyncFunction("soriSupplySource") { (playlist: AudioPlaylist, occurrence: String, revision: Int, request: Int, json: String) async throws -> String in
@@ -394,8 +394,12 @@ index 6d26c72..b549a3c 100644
 +        return playlist.soriQueue?.snapshot() ?? "{}"
 +      }.runOnQueue(.main)
 +
-+      AsyncFunction("soriSnapshot") { (playlist: AudioPlaylist) -> String in
++      AsyncFunction("soriProgress") { (playlist: AudioPlaylist) -> String in
 +        playlist.soriQueue?.snapshot() ?? "{}"
++      }.runOnQueue(.main)
++
++      AsyncFunction("soriSnapshot") { (playlist: AudioPlaylist) -> String in
++        playlist.soriQueue?.snapshot(full: true) ?? "{}"
 +      }.runOnQueue(.main)
 +
 +      AsyncFunction("soriAcknowledge") { (playlist: AudioPlaylist, through: Int) in
@@ -416,7 +420,7 @@ index 6d26c72..b549a3c 100644
        Property("id") { playlist in
          playlist.id
        }
-@@ -620,12 +716,22 @@ public class AudioModule: Module {
+@@ -620,12 +720,22 @@ public class AudioModule: Module {
  
    private func setupInterruptionHandling() {
      let session = AVAudioSession.sharedInstance()
@@ -445,7 +449,7 @@ index 6d26c72..b549a3c 100644
  
      NotificationCenter.default.addObserver(
        self,
-@@ -644,6 +750,57 @@ public class AudioModule: Module {
+@@ -644,6 +754,57 @@ public class AudioModule: Module {
      #endif
    }
  
@@ -503,7 +507,7 @@ index 6d26c72..b549a3c 100644
    @objc private func handleAudioSessionInterruption(_ notification: Notification) {
      guard let userInfo = notification.userInfo,
        let interruptionTypeRaw = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
-@@ -651,16 +808,21 @@ public class AudioModule: Module {
+@@ -651,16 +812,21 @@ public class AudioModule: Module {
        return
      }
  
@@ -531,7 +535,7 @@ index 6d26c72..b549a3c 100644
        }
  
      @unknown default:
-@@ -669,10 +831,24 @@ public class AudioModule: Module {
+@@ -669,10 +835,24 @@ public class AudioModule: Module {
    }
  
    private func handleInterruptionBegan() {
@@ -556,7 +560,7 @@ index 6d26c72..b549a3c 100644
        if playable.isPlaying {
          interruptedPlayers.insert(playable.id)
          switch interruptionMode {
-@@ -691,17 +867,49 @@ public class AudioModule: Module {
+@@ -691,17 +871,49 @@ public class AudioModule: Module {
      }
  #endif
  
@@ -612,7 +616,7 @@ index 6d26c72..b549a3c 100644
      }
    }
  
-@@ -712,6 +920,11 @@ public class AudioModule: Module {
+@@ -712,6 +924,11 @@ public class AudioModule: Module {
        return
      }
  
@@ -624,7 +628,7 @@ index 6d26c72..b549a3c 100644
      switch reason {
      case .oldDeviceUnavailable:
        pauseAllPlayers()
-@@ -722,42 +935,44 @@ public class AudioModule: Module {
+@@ -722,42 +939,44 @@ public class AudioModule: Module {
  
    #if os(iOS)
    @objc private func handleMediaServicesReset(_ notification: Notification) {
@@ -698,7 +702,7 @@ index 6d26c72..b549a3c 100644
    private func resumeInterruptedPlayers() {
      registry.allPlayables.forEach { playable in
        if interruptedPlayers.contains(playable.id) {
-@@ -784,7 +999,13 @@ public class AudioModule: Module {
+@@ -784,7 +1003,13 @@ public class AudioModule: Module {
  
    private func pauseAllPlayers() {
      registry.allPlayables.forEach { playable in
@@ -713,7 +717,7 @@ index 6d26c72..b549a3c 100644
          playable.wasPlaying = true
          playable.pause()
        }
-@@ -930,6 +1151,20 @@ public class AudioModule: Module {
+@@ -930,6 +1155,20 @@ public class AudioModule: Module {
      }
    }
  
@@ -734,7 +738,7 @@ index 6d26c72..b549a3c 100644
    private func activateSession(for player: AudioPlayer) {
      let playerId = player.id
      let shouldKeepSessionActive = player.keepAudioSessionActive
-@@ -983,11 +1218,16 @@ public class AudioModule: Module {
+@@ -983,11 +1222,16 @@ public class AudioModule: Module {
  
    @discardableResult
    private func applySessionActive(_ isActive: Bool) -> Bool {
@@ -1207,7 +1211,7 @@ index 3194a8e..f75d662 100644
    audioSampleUpdate(data: AudioSample): void;
  };
 diff --git a/ios/AudioPlaylist.swift b/ios/AudioPlaylist.swift
-index 38e158f..45a23ea 100644
+index 38e158f..dc2c247 100644
 --- a/ios/AudioPlaylist.swift
 +++ b/ios/AudioPlaylist.swift
 @@ -1,14 +1,45 @@
@@ -1333,7 +1337,7 @@ index 38e158f..45a23ea 100644
      ref.currentItem?.cancelPendingSeeks()
      owningRegistry?.remove(self)
      cancellables.removeAll()
-@@ -433,3 +476,1150 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
+@@ -433,3 +476,1181 @@ public class AudioPlaylist: SharedRef<AVQueuePlayer>, Playable, LockScreenPlayab
      ref.removeAllItems()
    }
  }
@@ -1351,12 +1355,49 @@ index 38e158f..45a23ea 100644
 +
 +struct SoriQueueConfiguration: Codable {
 +  let revision: Int
-+  let entries: [SoriQueueEntry]
++  let entries: [SoriQueueEntry]?
++  let baseRevision: Int?
 +  let selected: String?
 +  let select: Bool
 +  let positionMs: Double
 +  let intent: Bool
 +  let repeatMode: String
++}
++
++// Keep the queue index and revision atomic. A rejected delta leaves the
++// original order intact so the bridge can retry with a complete snapshot.
++struct SoriQueueOrder {
++  private(set) var revision = 0
++  private(set) var entries: [SoriQueueEntry] = []
++  private(set) var indices: [String: Int] = [:]
++  private(set) var retainedAcrossEdit = false
++
++  mutating func apply(_ configuration: SoriQueueConfiguration, audible: String?) -> Bool {
++    guard configuration.revision > revision else { return false }
++    if var incoming = configuration.entries {
++      var positions: [String: Int] = [:]
++      positions.reserveCapacity(incoming.count)
++      for (i, item) in incoming.enumerated() {
++        guard positions.updateValue(i, forKey: item.id) == nil else { return false }
++      }
++      retainedAcrossEdit = false
++      if !configuration.select, let audible, positions[audible] == nil,
++         let oldIndex = indices[audible] {
++        let preceding = entries.prefix(oldIndex).reversed().first { positions[$0.id] != nil }
++        let insertion = preceding.flatMap { positions[$0.id] }.map { $0 + 1 } ?? 0
++        incoming.insert(entries[oldIndex], at: insertion)
++        for i in insertion..<incoming.count { positions[incoming[i].id] = i }
++        retainedAcrossEdit = true
++      }
++      entries = incoming
++      indices = positions
++    } else {
++      guard configuration.baseRevision == revision, !retainedAcrossEdit,
++            let selected = configuration.selected, indices[selected] != nil else { return false }
++    }
++    revision = configuration.revision
++    return true
++  }
 +}
 +
 +struct SoriQueueSource: Codable {
@@ -1395,7 +1436,12 @@ index 38e158f..45a23ea 100644
 +final class SoriQueueCoordinator {
 +  private weak var playlist: AudioPlaylist?
 +  private var player: AVQueuePlayer
-+  private var entries: [SoriQueueEntry] = []
++  private var order = SoriQueueOrder()
++  private var entries: [SoriQueueEntry] { order.entries }
++  private var indices: [String: Int] { order.indices }
++  private var revision: Int { order.revision }
++  private var currentIndex: Int? { occurrenceId.flatMap { indices[$0] } }
++  private var currentEntry: SoriQueueEntry? { currentIndex.map { entries[$0] } }
 +  private var descriptors: [String: SoriQueueSource] = [:]
 +  private let registryReferencePrefix = UUID().uuidString
 +  private var registryReferences: Set<String> = []
@@ -1411,7 +1457,6 @@ index 38e158f..45a23ea 100644
 +  private var playingObservation: NSKeyValueObservation?
 +  private var progressBoundary: Any?
 +  private var endObserver: NSObjectProtocol?
-+  private var revision = 0
 +  private var sequence = 0
 +  private var commandSequence = 0
 +  private var navigation: [String: Any]?
@@ -1478,7 +1523,7 @@ index 38e158f..45a23ea 100644
 +  }
 +
 +  var durationMs: Double {
-+    currentSource?.durationMs ?? entries.first { $0.id == occurrenceId }?.durationMs ?? 0
++    currentSource?.durationMs ?? currentEntry?.durationMs ?? 0
 +  }
 +
 +  private var playing: Bool {
@@ -1503,7 +1548,7 @@ index 38e158f..45a23ea 100644
 +    SoriDiagnostics.shared.record("queue_native", event, level: level, fields: values)
 +  }
 +
-+  func snapshot() -> String {
++  func snapshot(full: Bool = false) -> String {
 +    var retained = Set(descriptors.values.map(\.id))
 +    if let source = currentSource { retained.insert(source.id) }
 +    if let promotionPreviousSourceId { retained.insert(promotionPreviousSourceId) }
@@ -1516,9 +1561,9 @@ index 38e158f..45a23ea 100644
 +      "sourceId": currentSource?.id ?? "", "providerId": currentSource?.providerId ?? "",
 +      "sourceKind": currentSource?.kind ?? "",
 +      "retainedSourceIds": Array(retained), "preparedOccurrenceIds": Array(descriptors.keys),
-+      "order": entries.map(\.id),
 +      "starts": history
 +    ]
++    if full { data["order"] = entries.map(\.id) }
 +    if let navigation { data["navigation"] = navigation }
 +    guard let bytes = try? JSONSerialization.data(withJSONObject: data),
 +          let result = String(data: bytes, encoding: .utf8) else { return "{}" }
@@ -1574,43 +1619,30 @@ index 38e158f..45a23ea 100644
 +    }
 +  }
 +
-+  private func publish() {
++  private func publish(full: Bool = false) {
 +    guard !detached else { return }
 +    releaseUnusedRegisteredSources()
 +    sequence += 1
 +    lastPublishedAt = ProcessInfo.processInfo.systemUptime
-+    playlist?.soriPublish(snapshot())
++    playlist?.soriPublish(snapshot(full: full))
 +  }
 +
 +  func acknowledge(_ through: Int) {
 +    starts.removeAll { $0.generation <= through }
 +  }
 +
-+  func apply(_ configuration: SoriQueueConfiguration) {
-+    guard configuration.revision > revision, !detached else { return }
-+    revision = configuration.revision
-+    let previousEntries = entries
-+    entries = configuration.entries
-+    // A future item can become audible while a queue edit is crossing the bridge.
-+    // Preserve that item and apply the remainder of the requested order.
-+    if !configuration.select, let occurrenceId,
-+       !entries.contains(where: { $0.id == occurrenceId }),
-+       let oldIndex = previousEntries.firstIndex(where: { $0.id == occurrenceId }) {
-+      let preceding = previousEntries.prefix(oldIndex).reversed().first { previous in
-+        entries.contains(where: { $0.id == previous.id })
++  func apply(_ configuration: SoriQueueConfiguration) -> Bool {
++    guard !detached, order.apply(configuration, audible: occurrenceId) else { return false }
++    if configuration.entries != nil {
++      for id in Array(descriptors.keys) where indices[id] == nil {
++        descriptors.removeValue(forKey: id)
 +      }
-+      let insertion = preceding.flatMap { previous in entries.firstIndex(where: { $0.id == previous.id }) }.map { $0 + 1 } ?? 0
-+      entries.insert(previousEntries[oldIndex], at: insertion)
-+      log("audible_item_retained")
 +    }
++    if order.retainedAcrossEdit { log("audible_item_retained") }
 +    repeatMode = configuration.repeatMode
-+    let ids = Set(entries.map(\.id))
-+    for id in Array(descriptors.keys) where !ids.contains(id) {
-+      descriptors.removeValue(forKey: id)
-+    }
-+    if configuration.select || occurrenceId.map({ !ids.contains($0) }) != false {
++    if configuration.select || currentIndex == nil {
 +      intent = configuration.intent
-+      if let selected = configuration.selected, ids.contains(selected) {
++      if let selected = configuration.selected, indices[selected] != nil {
 +        select(selected, position: configuration.positionMs, cause: "selection")
 +        if intent {
 +          if mediaResetPending {
@@ -1631,11 +1663,14 @@ index 38e158f..45a23ea 100644
 +      rebuildFuture()
 +    }
 +    log("queue_applied", fields: queueDiagnosticFields())
-+    publish()
++    publish(full: order.retainedAcrossEdit)
++    return true
 +  }
 +
++  func appliedSnapshot() -> String { snapshot(full: order.retainedAcrossEdit) }
++
 +  private func metadata() {
-+    guard let entry = entries.first(where: { $0.id == occurrenceId }) else {
++    guard let entry = currentEntry else {
 +      playlist?.metadata = nil
 +      return
 +    }
@@ -1648,7 +1683,7 @@ index 38e158f..45a23ea 100644
 +  }
 +
 +  private func queueDiagnosticFields() -> [String: Any] {
-+    let index = entries.firstIndex { $0.id == occurrenceId }
++    let index = currentIndex
 +    let pending = index.map { entries.dropFirst($0 + 1) } ?? entries.suffix(0)
 +    return [
 +      "trackCount": entries.count, "queueIndex": index ?? -1, "pendingCount": pending.count,
@@ -1658,7 +1693,7 @@ index 38e158f..45a23ea 100644
 +  }
 +
 +  private func nextId(_ direction: Int, natural: Bool = false) -> String? {
-+    guard let index = entries.firstIndex(where: { $0.id == occurrenceId }), !entries.isEmpty else { return nil }
++    guard let index = currentIndex, !entries.isEmpty else { return nil }
 +    if natural && repeatMode == "one" { return entries[index].id }
 +    let next = index + direction
 +    if entries.indices.contains(next) { return entries[next].id }
@@ -1717,9 +1752,9 @@ index 38e158f..45a23ea 100644
 +    guard !mediaResetPending else { return }
 +    removeFutureItems()
 +    guard repeatMode != "one", let currentItem,
-+          let index = entries.firstIndex(where: { $0.id == occurrenceId }) else { return }
-+    var upcoming = Array(entries.dropFirst(index + 1))
-+    if repeatMode == "all" { upcoming += Array(entries.prefix(index)) }
++          let index = currentIndex else { return }
++    var upcoming = Array(entries.dropFirst(index + 1).prefix(4))
++    if repeatMode == "all" { upcoming += entries.prefix(min(index, 4 - upcoming.count)) }
 +    var last = currentItem
 +    for entry in upcoming.prefix(4) {
 +      guard let source = descriptors[entry.id], source.kind != "hls",
@@ -1752,7 +1787,7 @@ index 38e158f..45a23ea 100644
 +      descriptors.removeValue(forKey: previousId)
 +    }
 +    occurrenceId = id
-+    SoriAudioRegistry.shared.selectResumeTrack(entries.first(where: { $0.id == id })?.trackId)
++    SoriAudioRegistry.shared.selectResumeTrack(indices[id].map { entries[$0].trackId })
 +    generation += 1
 +    request += 1
 +    retryCount = 0
@@ -1862,7 +1897,7 @@ index 38e158f..45a23ea 100644
 +  }
 +
 +  func supply(_ source: SoriQueueSource, occurrence: String, revision suppliedRevision: Int, request suppliedRequest: Int) -> Bool {
-+    guard !detached, suppliedRevision == revision, entries.contains(where: { $0.id == occurrence }),
++    guard !detached, suppliedRevision == revision, indices[occurrence] != nil,
 +          source.durationMs > 0, createItem(source) != nil else { return false }
 +    if occurrence == occurrenceId {
 +      guard request == suppliedRequest, state == "waitingSource" else { return false }
@@ -2105,7 +2140,7 @@ index 38e158f..45a23ea 100644
 +        select(id, position: 0, cause: command)
 +        result = state == "waitingSource" ? "waiting_source" : "selected"
 +      } else {
-+        result = from.isEmpty || !entries.contains { $0.id == from } ? "current_missing" : "no_destination"
++        result = from.isEmpty || indices[from] == nil ? "current_missing" : "no_destination"
 +      }
 +    case "seek":
 +      guard let position, position.isFinite else { result = "invalid_position"; return }
@@ -2372,13 +2407,13 @@ index 38e158f..45a23ea 100644
 +    var fields = queueDiagnosticFields()
 +    fields["transitionId"] = "\(generation)-\(request)"
 +    fields["fromOccurrenceId"] = occurrenceId
-+    fields["mediaTitle"] = entries.first { $0.id == occurrenceId }.map { String($0.title.prefix(160)) }
++    fields["mediaTitle"] = currentEntry.map { String($0.title.prefix(160)) }
 +    fields["nativePositionMs"] = finishedPositionMs
 +    fields["fromDurationMs"] = durationMs
 +    fields["recoveries"] = recoveryCount
 +    fields["destinationOccurrenceId"] = next
 +    if let next {
-+      fields["mediaTitle1"] = entries.first { $0.id == next }.map { String($0.title.prefix(160)) }
++      fields["mediaTitle1"] = indices[next].map { String(entries[$0].title.prefix(160)) }
 +      let source = descriptors[next]
 +      fields["nextSourceType"] = source?.kind
 +      fields["nextFileReady"] = source.map { $0.complete && $0.kind != "hls" } ?? false
@@ -2473,7 +2508,7 @@ index 38e158f..45a23ea 100644
 +    endObserver = nil
 +    detachItems()
 +    descriptors.removeAll()
-+    entries.removeAll()
++    order = SoriQueueOrder()
 +    releaseUnusedRegisteredSources()
 +  }
 +

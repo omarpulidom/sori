@@ -1,5 +1,5 @@
 import type { DiagnosticFields } from '@/lib/diagnostics/events'
-import { queueOrder, type usePlayerStore } from '@/store/player'
+import { queueOrder, queuePosition, type usePlayerStore } from '@/store/player'
 
 type QueueState = ReturnType<typeof usePlayerStore.getState>
 
@@ -10,7 +10,7 @@ export function describeQueue(
   >,
 ): DiagnosticFields {
   const order = queueOrder(state)
-  const index = order.indexOf(state.trackIndex)
+  const index = queuePosition(state)
   const [first, second, third] = index < 0 ? [] : order.slice(index + 1, index + 4)
   return {
     occurrenceId: state.queueOccurrenceIds[state.trackIndex],

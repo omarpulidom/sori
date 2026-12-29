@@ -476,7 +476,16 @@ function createProducer(
     while (true) {
       signal.throwIfAborted()
       enterStage('descriptor')
+      const parallel = !!pendingDescriptor
       const resolution = await (pendingDescriptor ?? resolveDescriptor(signal))
+      diagnostic('sabr', 'descriptor_ready', {
+        ...attempt,
+        transferId: sessionId,
+        providerId: resolution.descriptor.providerId,
+        parallel,
+        waitMs: performance.now() - stageStartedAt,
+        elapsedMs: performance.now() - startedAt,
+      })
       pendingDescriptor = undefined
       signal.throwIfAborted()
       rememberResolution(resolution)
@@ -555,6 +564,12 @@ function createProducer(
       // A failed descriptor is observed by produce after the registry opens.
       void descriptor?.catch(() => undefined)
       applySnapshot(await supply)
+      diagnostic('sabr', 'registry_opened', {
+        ...attempt,
+        transferId: snapshot?.sessionId,
+        parallel: !!descriptor,
+        elapsedMs: performance.now() - startedAt,
+      })
       signal.throwIfAborted()
       if (!snapshot) throw new Error('Sesión de audio no disponible')
       const sessionId = snapshot.sessionId

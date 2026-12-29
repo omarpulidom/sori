@@ -409,8 +409,12 @@ final class SoriSabrJob: @unchecked Sendable {
         request.httpBody = machine.requestBody(positionMs: position, elapsedMs: elapsed, bandwidth: bandwidth, ranges: ranges)
         let decoder = SoriUMPDecoder()
         let stopAtBuffer = !gateHandled
+        let requestStarted = ProcessInfo.processInfo.systemUptime
         let transaction = SoriSabrHTTPRequest(configuration: configuration, response: { [weak self] status in
-          self?.log("http_response", fields: ["requestNumber": number, "status": status])
+          self?.log("http_response", fields: [
+            "requestNumber": number, "status": status,
+            "elapsedMs": (ProcessInfo.processInfo.systemUptime - requestStarted) * 1000
+          ])
         }, receive: { [weak self] chunk in
           guard let self else { throw SoriSabrFault.cancelled }
           try self.checkCancellation()

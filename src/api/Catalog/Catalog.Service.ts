@@ -2311,6 +2311,7 @@ export class CatalogService {
         info: await catalog.music.getInfo(pinned),
       }
     }
+    const variantReady = Date.now()
     const { id: providerId, info: track } = selected
     const recentAlbum =
       albumFromSong(metadata) ??
@@ -2351,7 +2352,14 @@ export class CatalogService {
     if (!selectedFormat) throw new Error('No se pudo seleccionar el formato SABR')
     const uri = CatalogMediaUriSchema.parse(await catalog.session.player.decipher(streamingUrl))
     const accreditationStarted = Date.now()
-    const mintedToken = await mintPoToken?.(providerId, signal)
+    const mintedToken = await mintPoToken?.(providerId, signal).catch((error: unknown) => {
+      diagnostic('catalog', 'accreditation_finished', {
+        providerId,
+        outcome: signal.aborted ? 'cancelled' : 'failed',
+        elapsedMs: Date.now() - accreditationStarted,
+      })
+      throw error
+    })
     const accreditedAt = Date.now()
     const poToken = mintedToken
       ? btoa(String.fromCharCode(...mintedToken))
@@ -2387,6 +2395,8 @@ export class CatalogService {
       descriptor,
       timing: {
         sessionMs: sessionReady - resolutionStarted,
+        variantMs: variantReady - sessionReady,
+        formatMs: accreditationStarted - variantReady,
         catalogAndDecipherMs: accreditationStarted - sessionReady,
         accreditationMs: accreditedAt - accreditationStarted,
         resolutionMs: accreditedAt - resolutionStarted,

@@ -86,20 +86,54 @@ export function setNativeQueueCommandSink(sink?: typeof commandSink) {
   commandSink = sink
 }
 
+// Queue arrays are immutable. A transport update changes only the cursor.
+const occurrenceIndices = new WeakMap<string[], Map<string, number>>()
+const naturalOrders = new WeakMap<PlayerTrack[], number[]>()
+
+export function occurrenceIndex(ids: string[]): ReadonlyMap<string, number> {
+  let index = occurrenceIndices.get(ids)
+  if (!index) {
+    index = new Map()
+    for (const [i, id] of ids.entries()) index.set(id, i)
+    occurrenceIndices.set(ids, index)
+  }
+  return index
+}
+
 export function getQueueOccurrenceIds(state: Pick<PlayerState, 'queue' | 'queueOccurrenceIds'>) {
   return state.queueOccurrenceIds.length === state.queue.length &&
-    new Set(state.queueOccurrenceIds).size === state.queue.length
+    occurrenceIndex(state.queueOccurrenceIds).size === state.queue.length
     ? state.queueOccurrenceIds
     : newOccurrenceIds(state.queue.length)
 }
 
 export function queueOrder(state: QueueState) {
-  return state.shuffleOrder ?? state.queue.map((_, index) => index)
+  if (state.shuffleOrder) return state.shuffleOrder
+  let order = naturalOrders.get(state.queue)
+  if (!order) {
+    order = state.queue.map((_, index) => index)
+    naturalOrders.set(state.queue, order)
+  }
+  return order
+}
+
+const shufflePositions = new WeakMap<number[], number[]>()
+export function queuePosition(state: QueueState, index = state.trackIndex) {
+  if (index < 0 || index >= state.queue.length) return -1
+  const order = state.shuffleOrder
+  if (!order) return index
+  let positions = shufflePositions.get(order)
+  if (!positions) {
+    positions = new Array<number>(order.length)
+    for (const [i, trackIndex] of order.entries()) positions[trackIndex] = i
+    shufflePositions.set(order, positions)
+  }
+  return positions[index] ?? -1
 }
 
 export function getUpcomingQueueIndices(state: QueueState) {
   const order = queueOrder(state)
-  const currentPosition = order.indexOf(state.trackIndex)
+  const currentPosition = queuePosition(state)
   return currentPosition < 0 ? [] : order.slice(currentPosition + 1)
 }
 
@@ -223,7 +257,7 @@ export const usePlayerStore = create<PlayerState>()(
       function moveTrack(direction: number, finished = false) {
         set((state) => {
           const order = queueOrder(state)
-          const position = order.indexOf(state.trackIndex)
+          const position = queuePosition(state)
           if (position < 0) return state
           if (finished && state.repeatMode === 'one') return selectTrack(state, state.trackIndex)
           const nextPosition = position + direction
@@ -263,17 +297,25 @@ export const usePlayerStore = create<PlayerState>()(
             fields.count = tracks.length
             fields.cacheHit = tracks === get().queue
             const startedAt = performance.now()
+            const requestedId = get().playbackId + 1
+            diagnostic('playback', 'selection_requested', {
+              playbackId: requestedId,
+              queueCount: tracks.length,
+              queueIndex: index,
+            })
             startupOnce('selection_begin')
             if (tracks !== get().queue) rememberTracks(tracks)
-            if (firstSelection && diagnosticsAvailable) {
+            if (diagnosticsAvailable) {
+              const first = firstSelection
               firstSelection = false
-              const playbackId = get().playbackId + 1
+              const playbackId = requestedId
               const seekRevision = get().seekRevision
               const rememberMs = performance.now() - startedAt
-              diagnostic('playback', 'first_selection', {
-                playbackId,
-                rememberMs,
-              })
+              if (first)
+                diagnostic('playback', 'first_selection', {
+                  playbackId,
+                  rememberMs,
+                })
               const unsubscribe = usePlayerStore.subscribe((state) => {
                 const cancelled =
                   state.playbackId !== playbackId ||
@@ -281,10 +323,11 @@ export const usePlayerStore = create<PlayerState>()(
                   state.seekRevision !== seekRevision
                 if (!cancelled && (!state.isPlaying || state.positionMs <= 0)) return
                 unsubscribe()
-                startupOnce('selection_finished', {
-                  cancelled,
-                })
-                diagnostic('playback', 'first_selection_finished', {
+                if (first)
+                  startupOnce('selection_finished', {
+                    cancelled,
+                  })
+                diagnostic('playback', first ? 'first_selection_finished' : 'selection_finished', {
                   playbackId,
                   outcome: cancelled ? 'interrupted' : 'advanced',
                   elapsedMs: performance.now() - startedAt,
@@ -305,6 +348,11 @@ export const usePlayerStore = create<PlayerState>()(
               recentEntry,
             }))
             fields.playbackId = get().playbackId
+            diagnostic('playback', 'selection_published', {
+              playbackId: requestedId,
+              occurrenceId: get().queueOccurrenceIds[index],
+              elapsedMs: performance.now() - startedAt,
+            })
             return index
           },
           'selection',
@@ -378,7 +426,7 @@ export const usePlayerStore = create<PlayerState>()(
           }),
         rememberPlayedOccurrence: (occurrenceId, resolvedAlbum, trackOverride, recentEntry) =>
           set((state) => {
-            const index = state.queueOccurrenceIds.indexOf(occurrenceId)
+            const index = occurrenceIndex(state.queueOccurrenceIds).get(occurrenceId) ?? -1
             const track = state.queue[index] ?? trackOverride
             if (!track) return state
             const album = recentAlbumEntry(track, resolvedAlbum)
@@ -465,7 +513,7 @@ export const usePlayerStore = create<PlayerState>()(
                 queueOccurrenceIds,
               }
 
-            const nextPosition = state.shuffleOrder.indexOf(state.trackIndex) + 1
+            const nextPosition = queuePosition(state) + 1
             const shuffleOrder = state.shuffleOrder.map((index) =>
               index >= insertAt ? index + tracks.length : index,
             )
@@ -518,7 +566,7 @@ export const usePlayerStore = create<PlayerState>()(
             if (from === to || upcoming[from] === undefined || upcoming[to] === undefined)
               return state
             const order = queueOrder(state)
-            const currentPosition = order.indexOf(state.trackIndex)
+            const currentPosition = queuePosition(state)
             const [moved] = upcoming.splice(from, 1)
             upcoming.splice(to, 0, moved)
             const nextOrder = [
@@ -538,7 +586,7 @@ export const usePlayerStore = create<PlayerState>()(
         toggleShuffle: () =>
           set((state) => {
             const order = queueOrder(state)
-            const currentPosition = order.indexOf(state.trackIndex)
+            const currentPosition = queuePosition(state)
             if (currentPosition < 0) return state
             const played = order.slice(0, currentPosition + 1)
             const upcoming = order.slice(currentPosition + 1)

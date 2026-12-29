@@ -90,7 +90,7 @@ export function useWebPo() {
           if (finish()) {
             diagnosticFailure(
               'webpo',
-              'job_failed',
+              signal.aborted ? 'job_cancelled' : 'job_failed',
               error,
               {
                 jobId: id,
@@ -98,6 +98,7 @@ export function useWebPo() {
                 elapsedMs: Date.now() - startedAt,
                 afterChallengeMs:
                   challengeStartedAt === undefined ? undefined : Date.now() - challengeStartedAt,
+                purpose: purpose ?? 'other',
                 cancelled: signal.aborted,
               },
               signal.aborted ? 'info' : 'error',
