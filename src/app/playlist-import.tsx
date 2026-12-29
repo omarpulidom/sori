@@ -15,7 +15,7 @@ import {
   View,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { detectLink } from '@/api/PlaylistImport/PlaylistImport.Link'
+import { playlistUrlService } from '@/api/PlaylistImport/PlaylistImport.Link'
 import { importCounts } from '@/api/PlaylistImport/PlaylistImport.Progress'
 import type { ImportDraft } from '@/api/PlaylistImport/PlaylistImport.Schemas'
 import { PlaylistImportService } from '@/api/PlaylistImport/PlaylistImport.Service'
@@ -200,7 +200,7 @@ function LinkEntry({
   const failure = usePlaylistImports((s) => s.failure)
   const remove = usePlaylistImports((s) => s.remove)
   const input = useRef<ComponentRef<typeof TextInput>>(null)
-  const source = detectLink(link)
+  const source = playlistUrlService(link)
   const [attempt, setAttempt] = useState(0)
   const focused = useIsFocused()
   useEffect(() => {

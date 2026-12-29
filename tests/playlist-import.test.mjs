@@ -348,3 +348,24 @@ test('P08 UTF-8 checkpoint payloads grow linearly with duplicate multibyte CSV a
   ])
     expect((await size(1000, format)) / (await size(500, format))).toBeLessThanOrEqual(2.5)
 })
+
+test('automatic preview requires an HTTPS playlist URL, not a raw ID or a track', async () => {
+  const { playlistUrlService } = await import('../src/api/PlaylistImport/PlaylistImport.Link')
+  for (const invalid of [
+    '',
+    '  ',
+    'PL1234567890',
+    'spotify:playlist:abc',
+    'https://spotify.link/',
+    'https://open.spotify.com/track/abc',
+    'https://music.youtube.com/playlist?list=',
+    'https://open.spotify.com.evil/playlist/abc',
+    'http://open.spotify.com/playlist/abc',
+    'https://spoti.fi/abc def',
+    'https://user@spoti.fi/abc',
+  ])
+    expect(playlistUrlService(invalid)).toBeUndefined()
+  expect(playlistUrlService(' https://music.youtube.com/playlist?list=PLabc ')).toBe('youtube')
+  expect(playlistUrlService('https://open.spotify.com/playlist/abc123?si=abc')).toBe('spotify')
+  expect(playlistUrlService('https://spotify.link/abc')).toBe('spotify')
+})

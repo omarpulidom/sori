@@ -58,3 +58,14 @@ export function normalizeLink(input: string, source: LinkService) {
   }
   throw new Error('El enlace no corresponde a una playlist compatible.')
 }
+
+// Public import accepts playlist URLs only. Internal identifiers are not URLs.
+export function playlistUrlService(input: string) {
+  const text = input.trim()
+  if (!/^https:\/\/[^\s\\]+$/i.test(text)) return
+  const service = detectLink(text)
+  if (!service) return
+  const url = new URL(text)
+  if (url.port || (isSpotifyShortLink(url) && !/^\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname))) return
+  return service
+}
