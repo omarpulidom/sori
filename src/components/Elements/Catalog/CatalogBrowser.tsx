@@ -3,8 +3,9 @@ import { type ReactElement, useEffect, useMemo, useState } from 'react'
 import { Keyboard, Pressable, TextInput, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { CatalogHooks, mergeCatalogItems } from '@/api/Catalog/Catalog.Hooks'
+import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
+import { appendSearchResults } from '@/api/Catalog/Catalog.VideoFallback'
 import { Colors } from '@/components/colors'
 import {
   MUSIC_LIST_HEADER_FADE_HEIGHT,
@@ -16,6 +17,7 @@ import { useTranslation } from '@/lib/i18n'
 import { catalogTrack } from '@/lib/musicData'
 import { useSearchHistory } from '@/store/searchHistory'
 import { CatalogStatus } from './CatalogStatus'
+import { VideoSearchToggle } from './VideoSearchToggle'
 
 const searchTransition = LinearTransition.duration(180)
 
@@ -39,7 +41,29 @@ export function CatalogBrowser({
   const recent = useSearchHistory((state) => state.catalogRecent)
   const term = query.trim()
   const waiting = term !== debounced
-  const results = CatalogHooks.useSearchPages(waiting ? '' : debounced, 'song')
+  const [videos, setVideos] = useState(false)
+  const {
+    results,
+    incoming,
+    searchFailed,
+    retrySearch,
+    videosPending,
+    canLoadMore,
+    canLoadMoreVideos,
+    fetchingMore,
+    loadMore,
+  } = CatalogHooks.useSearchWithVideos(waiting ? '' : debounced, 'song', videos)
+  const [ordered, setOrdered] = useState(() => ({
+    term,
+    incoming,
+    items: appendSearchResults([], incoming),
+  }))
+  if (ordered.term !== term || ordered.incoming !== incoming)
+    setOrdered({
+      term,
+      incoming,
+      items: appendSearchResults(ordered.term === term ? ordered.items : [], incoming),
+    })
   function submitSearch() {
     setDebounced(term)
     Keyboard.dismiss()
@@ -53,14 +77,12 @@ export function CatalogBrowser({
   const items = useMemo(() => {
     if (!term) return recent.filter((item) => item.kind === 'song').map(catalogTrack)
     if (waiting) return []
-    return mergeCatalogItems(results.data?.pages.flatMap((page) => page.items) ?? []).map(
-      catalogTrack,
-    )
+    return ordered.items.map(catalogTrack)
   }, [
     term,
     waiting,
     recent,
-    results.data,
+    ordered.items,
   ])
   return (
     <View className='flex-1'>
@@ -76,53 +98,40 @@ export function CatalogBrowser({
         items={items}
         recycleItems={!!term}
         emptyContent={
-          term && !waiting && results.isError ? (
-            <CatalogStatus
-              message={'No se pudieron cargar los resultados'}
-              onRetry={() => void results.refetch()}
-            />
+          term && !waiting && searchFailed ? (
+            <CatalogStatus message={'No se pudieron cargar los resultados'} onRetry={retrySearch} />
           ) : undefined
         }
         footer={
-          term && !waiting && results.isFetchNextPageError ? (
-            <CatalogStatus
-              message='No se pudieron cargar más resultados'
-              onRetry={() =>
-                void results.fetchNextPage({
-                  cancelRefetch: false,
-                })
-              }
-            />
-          ) : term && !waiting && results.isRefetchError && items.length > 0 ? (
-            <CatalogStatus
-              message='No se pudo actualizar la búsqueda'
-              onRetry={() => void results.refetch()}
-            />
-          ) : term && !waiting && results.isFetchingNextPage ? (
-            <CatalogStatus message='Cargando más resultados…' />
+          term && !waiting && items.length ? (
+            searchFailed ? (
+              <CatalogStatus
+                message='No se pudieron cargar algunos resultados'
+                onRetry={retrySearch}
+              />
+            ) : fetchingMore || videosPending ? (
+              <CatalogStatus
+                message={
+                  fetchingMore
+                    ? 'Cargando más resultados…'
+                    : 'Buscando canciones disponibles solo en video…'
+                }
+              />
+            ) : undefined
           ) : undefined
         }
         onChooseCatalogSong={onChooseSong}
         addedCatalogIds={addedIds}
         emptyMessage={
           term
-            ? waiting || results.isPending
+            ? waiting || results.isPending || videosPending
               ? t('Buscando…')
               : results.isError
                 ? t('No se pudieron cargar los resultados')
                 : t('Sin resultados')
             : t('Busca una canción para agregarla')
         }
-        onEndReached={
-          term && !waiting && results.hasNextPage && !results.isFetchNextPageError
-            ? () => {
-                if (!results.isFetching)
-                  void results.fetchNextPage({
-                    cancelRefetch: false,
-                  })
-              }
-            : undefined
-        }
+        onEndReached={term && !waiting && (canLoadMore || canLoadMoreVideos) ? loadMore : undefined}
       />
       <ScrollEdgeBackdrop edge='top' height={headerHeight + MUSIC_LIST_HEADER_FADE_HEIGHT} />
       <View
@@ -154,6 +163,7 @@ export function CatalogBrowser({
                 returnKeyType='search'
                 className='flex-1 min-h-[30px] font-inter-regular text-[15px] text-primary'
               />
+              <VideoSearchToggle enabled={videos} onPress={() => setVideos((v) => !v)} />
             </Animated.View>
             {searching && (
               <Animated.View

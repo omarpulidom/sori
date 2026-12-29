@@ -238,6 +238,14 @@ export default function SearchScreen() {
                 </Pressable>
               </Animated.View>
             </Animated.View>
+            {videoToggleActive && (
+              <Text
+                accessibilityLiveRegion='polite'
+                className='mt-2 text-muted font-inter-regular text-[12px]'
+              >
+                {t('Incluir canciones disponibles solo en video')}
+              </Text>
+            )}
             {!!term && (
               <ScrollView
                 horizontal
