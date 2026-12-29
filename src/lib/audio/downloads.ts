@@ -2,6 +2,7 @@ import { createAudioPlayer } from 'expo-audio'
 import { File, Paths } from 'expo-file-system'
 import { AppState } from 'react-native'
 import { diagnostic, diagnosticFailure } from '@/lib/diagnostics'
+import { storageMMKV } from '@/lib/mmkv/stores'
 import { readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import type { DownloadRecord } from '@/lib/musicDb/models'
@@ -14,8 +15,21 @@ import {
   useTrackDownloads,
   verifyDownloadedFiles,
 } from '@/store/trackDownloads'
+import { createDownloadTask } from './downloadTask'
+import { configureNativeAudioRegistry, nativeAudioRegistry } from './nativeAudioRegistry'
 import { getActiveProgressiveAudio, getCachedPlaybackAudio } from './playback'
 import { resolveSabrAudio } from './sabrAudio'
+
+const batchKey = 'downloads.continued.ids.v1'
+
+function readBatch(): string[] {
+  try {
+    const value: unknown = JSON.parse(storageMMKV.getString(batchKey) ?? '[]')
+    return Array.isArray(value) ? value.filter((id) => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 type MintToken = (
   id: string,
@@ -116,13 +130,75 @@ export function startDownloads(mintToken: MintToken) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let sequence = 0
 
+  let interrupted = false
+  let planning = false
   initializeDownloads()
+  store.setState({
+    offline: nativeAudioRegistry?.downloadNetworkConnected?.() === false,
+  })
+  let activityUpdates = Promise.resolve()
+  const task = createDownloadTask(
+    store.getState,
+    () => {
+      interrupted = true
+      current?.controller.abort()
+    },
+    undefined,
+    {
+      load: readBatch,
+      activity: (state) => {
+        if (!nativeAudioRegistry?.syncDownloadActivity) return
+        const payload = state ? JSON.stringify(state) : null
+        activityUpdates = activityUpdates
+          .then(() => nativeAudioRegistry?.syncDownloadActivity?.(payload))
+          .catch(() => diagnostic('downloads', 'recovery_activity_sync_failed'))
+      },
+      save: (ids) => {
+        try {
+          if (ids.length) storageMMKV.set(batchKey, JSON.stringify(ids))
+          else storageMMKV.remove(batchKey)
+        } catch {
+          diagnostic('downloads', 'continued_batch_save_failed')
+        }
+      },
+    },
+  )
+
+  function setConnectivity(connected: boolean) {
+    if (stopped || store.getState().offline === !connected) return
+    store.setState({
+      offline: !connected,
+    })
+    task.update()
+    if (connected) {
+      retryAt.clear()
+      schedule()
+    } else {
+      clearTimeout(timer)
+      if (current && !getCachedPlaybackAudio(current.id)) current.controller.abort()
+    }
+    diagnostic('downloads', connected ? 'network_resumed' : 'network_paused')
+  }
+
+  const network = nativeAudioRegistry?.downloadNetworkConnected
+    ? nativeAudioRegistry.addListener?.('onDownloadNetworkChanged', ({ connected }) =>
+        setConnectivity(connected),
+      )
+    : undefined
+  const recoveryStop = nativeAudioRegistry?.syncDownloadActivity
+    ? nativeAudioRegistry.addListener?.('onStopRestoredDownload', task.stopRecovery)
+    : undefined
   const stopVerification = verifyDownloadedFiles()
 
   function schedule(delay = 0) {
     if (stopped || current) return
     clearTimeout(timer)
-    timer = setTimeout(pump, delay)
+    timer = setTimeout(() => {
+      void pump().catch(() => {
+        diagnostic('downloads', 'schedule_failed')
+        schedule(1000)
+      })
+    }, delay)
   }
 
   function playbackLoading() {
@@ -195,18 +271,36 @@ export function startDownloads(mintToken: MintToken) {
       }
       if (Paths.availableDiskSpace < source.file.size)
         throw new Error('Espacio de almacenamiento insuficiente')
-      downloadDirectory.create({
-        idempotent: true,
-        intermediates: true,
-      })
-      await source.file.copy(part)
-      signal.throwIfAborted()
-      const durationMs = await verifyDuration(part.uri, source.durationMs, signal)
-      const checksum = part.md5
-      if (!checksum || !part.size || part.size !== source.file.size)
-        throw new Error('Archivo de audio incompleto')
-      const byteSize = part.size
-      await part.move(destination)
+      let verified: {
+        durationMs: number
+        checksum: string
+        byteSize: number
+      }
+      if (nativeAudioRegistry?.persistDownload && source.registrySourceId) {
+        verified = await nativeAudioRegistry.persistDownload(
+          item.id,
+          source.registrySourceId,
+          fileName,
+        )
+      } else {
+        downloadDirectory.create({
+          idempotent: true,
+          intermediates: true,
+        })
+        await source.file.copy(part)
+        signal.throwIfAborted()
+        const durationMs = await verifyDuration(part.uri, source.durationMs, signal)
+        const checksum = part.md5
+        if (!checksum || !part.size || part.size !== source.file.size)
+          throw new Error('Archivo de audio incompleto')
+        verified = {
+          durationMs,
+          checksum,
+          byteSize: part.size,
+        }
+        await part.move(destination)
+      }
+      const { durationMs, checksum, byteSize } = verified
       signal.throwIfAborted()
       if (!store.getState().records.some((entry) => entry.trackId === record.trackId)) return
       repository.completeDownload(record.trackId, {
@@ -237,7 +331,9 @@ export function startDownloads(mintToken: MintToken) {
       )
       if (!store.getState().records.some((entry) => entry.trackId === record.trackId)) return
       const message = error instanceof Error ? error.message : 'No se pudo descargar'
-      if (signal.aborted) repository.updateDownloadStatus(record.trackId, 'queued')
+      if (store.getState().offline)
+        repository.updateDownloadStatus(record.trackId, 'waiting', 'Esperando conexión')
+      else if (signal.aborted) repository.updateDownloadStatus(record.trackId, 'queued')
       else if (
         /network|fetch|conexi[oó]n|timeout|tiempo de espera|http 5\d\d|http 429|webpo|contexto|int[eé]rprete/i.test(
           message,
@@ -270,19 +366,44 @@ export function startDownloads(mintToken: MintToken) {
     }
   }
 
-  function pump() {
-    if (stopped || current) return
-    const pending = store
-      .getState()
-      .records.filter((record) => record.status === 'queued' || record.status === 'waiting')
-    if (!pending.length) return
-    if (playbackLoading()) {
-      schedule(1000)
-      return
-    }
-    const record = pending.find(
-      (entry) => entry.status === 'queued' || (retryAt.get(entry.trackId) ?? 0) <= Date.now(),
+  async function pump() {
+    if (stopped || current || planning || store.getState().offline) return
+    const records = store.getState().records
+    const pending = records.filter(
+      (record) => record.status === 'queued' || record.status === 'waiting',
     )
+    const blocked = interrupted || (pending.length > 0 && playbackLoading())
+    const deferred = pending
+      .filter(
+        (record) => record.status === 'waiting' && (retryAt.get(record.trackId) ?? 0) > Date.now(),
+      )
+      .map((record) => record.trackId)
+    let record: DownloadRecord | undefined
+    if (nativeAudioRegistry?.planDownload) {
+      planning = true
+      try {
+        configureNativeAudioRegistry()
+        const next = await nativeAudioRegistry.planDownload(
+          pending.map((item) => item.trackId),
+          deferred,
+          blocked,
+        )
+        record = pending.find((item) => item.trackId === next)
+      } finally {
+        planning = false
+      }
+      if (stopped || store.getState().offline) return
+      if (
+        records !== store.getState().records ||
+        (!blocked && pending.length && playbackLoading())
+      ) {
+        schedule()
+        return
+      }
+    } else if (!blocked) {
+      record = pending.find((item) => !deferred.includes(item.trackId))
+    }
+    if (interrupted || !pending.length) return
     if (!record) {
       schedule(1000)
       return
@@ -305,6 +426,11 @@ export function startDownloads(mintToken: MintToken) {
   }
 
   const unsubscribe = store.subscribe((state, previous) => {
+    if (state.requestedIds !== previous.requestedIds && state.requestedIds.length) {
+      interrupted = false
+      void task.request(state.requestedIds)
+    }
+    if (state.records !== previous.records || state.progress !== previous.progress) task.update()
     if (state.records === previous.records) return
     if (current && !state.records.some((record) => record.trackId === current?.id))
       current.controller.abort()
@@ -326,6 +452,10 @@ export function startDownloads(mintToken: MintToken) {
   })
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') {
+      task.foreground()
+      const connected = nativeAudioRegistry?.downloadNetworkConnected?.()
+      if (connected != null) setConnectivity(connected)
+      interrupted = false
       retryAt.clear()
       schedule()
     }
@@ -333,6 +463,9 @@ export function startDownloads(mintToken: MintToken) {
   schedule()
   return () => {
     stopped = true
+    recoveryStop?.remove()
+    network?.remove()
+    task.dispose()
     stopVerification()
     clearTimeout(timer)
     current?.controller.abort()

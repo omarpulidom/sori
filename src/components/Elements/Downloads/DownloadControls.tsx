@@ -221,6 +221,7 @@ function DownloadFavorite({ track }: { track: PlayerTrack }) {
 function TransferRow({ record }: { record: DownloadRecord }) {
   const t = useTranslation()
 
+  const offline = useTrackDownloads((state) => state.offline)
   const item = readTrackItem(record.trackId)
   const progress = useTrackDownloads((state) => state.progress[record.trackId])
   const retry = useTrackDownloads((state) => state.retry)
@@ -230,7 +231,7 @@ function TransferRow({ record }: { record: DownloadRecord }) {
   const label =
     record.status === 'failed'
       ? t(knownMessage(record.error, 'Error de descarga'))
-      : record.status === 'waiting'
+      : offline || record.status === 'waiting'
         ? t('Esperando conexión')
         : record.status === 'queued'
           ? t('En cola')
@@ -245,7 +246,7 @@ function TransferRow({ record }: { record: DownloadRecord }) {
             <DownloadProgress progress={progress} />
           </View>
         )}
-        {(record.status === 'failed' || record.status === 'waiting') && (
+        {!offline && (record.status === 'failed' || record.status === 'waiting') && (
           <Pressable
             className='w-[36px] h-[44px] items-center justify-center'
             accessibilityRole='button'

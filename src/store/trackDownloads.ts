@@ -107,6 +107,8 @@ function refreshState(previous?: ReadonlySet<string>) {
 }
 
 export const useTrackDownloads = create<{
+  offline: boolean
+  requestedIds: string[]
   records: DownloadRecord[]
   readyRecords: DownloadRecord[]
   trackIds: ReadonlySet<string>
@@ -117,6 +119,8 @@ export const useTrackDownloads = create<{
   retry: (id: string) => void
   remove: (kind: 'track' | 'album' | 'playlist' | 'songs', id: string) => void
 }>((set, get) => ({
+  offline: false,
+  requestedIds: [],
   records: [],
   readyRecords: [],
   trackIds: new Set(),
@@ -163,7 +167,17 @@ export const useTrackDownloads = create<{
             ],
             `track:${song.id}`,
           )
-      get().refresh()
+      const state = refreshState(get().trackIds)
+      const requestedIds = state.records
+        .filter(
+          (record) =>
+            record.status !== 'ready' && songs.has(record.trackId.replace(/^youtube-music:/, '')),
+        )
+        .map((record) => record.trackId)
+      set({
+        ...state,
+        requestedIds,
+      })
     } catch (error) {
       Alert.alert(
         translateNow('No se pudo iniciar la descarga'),
@@ -174,7 +188,12 @@ export const useTrackDownloads = create<{
   retry: (id) => {
     getMusicRepository().updateDownloadStatus(id, 'queued')
     get().setProgress(id)
-    get().refresh()
+    set({
+      ...refreshState(get().trackIds),
+      requestedIds: [
+        id,
+      ],
+    })
   },
   remove: (kind, id) => {
     try {

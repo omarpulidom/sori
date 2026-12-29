@@ -84,6 +84,7 @@
       "bundleIdentifier": "com.pm.sori",
       "infoPlist": {
         "NSSupportsLiveActivities": true,
+        "BGTaskSchedulerPermittedIdentifiers": ["com.pm.sori.downloads.*"],
         "ITSAppUsesNonExemptEncryption": false,
         "CFBundleAllowMixedLocalizations": true
       },
