@@ -243,18 +243,12 @@ export const usePlaylistStore = create<PlaylistState>()(
               : playlist,
           ),
         })),
-      removeTrack: (id, trackId) =>
-        set((state) => ({
-          playlists: state.playlists.map((playlist) =>
-            playlist.id === id && playlist.trackIds.includes(trackId)
-              ? {
-                  ...playlist,
-                  trackIds: playlist.trackIds.filter((item) => item !== trackId),
-                  updatedAt: Date.now(),
-                }
-              : playlist,
-          ),
-        })),
+      removeTrack: (id, trackId) => {
+        const index = get()
+          .playlists.find((list) => list.id === id)
+          ?.trackIds.indexOf(trackId)
+        if (index !== undefined && index >= 0) get().removeTrackAt(id, index)
+      },
       markPlayed: (id) =>
         set((state) => ({
           playlists: state.playlists.map((playlist) =>

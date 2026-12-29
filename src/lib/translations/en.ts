@@ -1,4 +1,8 @@
 export const english = {
+  'La lista cambió. Vuelve a seleccionar la canción.':
+    'The playlist changed. Select the song again.',
+  'Se quitará solo esta aparición de «{title}».':
+    'Only this occurrence of “{title}” will be removed.',
   'Vista previa': 'Preview',
   'Pegar enlace': 'Paste link',
   'El portapapeles está vacío.': 'The clipboard is empty.',

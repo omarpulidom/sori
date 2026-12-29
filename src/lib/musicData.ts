@@ -17,6 +17,7 @@ import { albumFromSong } from '@/lib/recentMusic'
 import { recordingTitle, sameRecording } from '@/lib/recordingIdentity'
 
 export type PlayerTrack = VinylAlbum & {
+  playlistPosition?: number
   albumId: string
   albumTitle: string
   durationMs: number
@@ -738,11 +739,14 @@ export function getPlaylistEditRows(id: string, tracks: readonly PlayerTrack[]) 
 export function getPlaylistTracks(playlist?: Pick<MusicPlaylist, 'trackIds'>): PlayerTrack[] {
   if (!playlist?.trackIds.length) return []
   const songs = getMusicRepository().readCatalogByIds('song', playlist.trackIds)
-  return playlist.trackIds.flatMap((id) => {
+  return playlist.trackIds.flatMap((id, playlistPosition) => {
     const item = songs.get(id)
     return item
       ? [
-          catalogTrack(item),
+          {
+            ...catalogTrack(item),
+            playlistPosition,
+          },
         ]
       : []
   })

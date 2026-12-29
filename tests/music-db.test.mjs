@@ -2853,7 +2853,12 @@ test('Home and Library reuse one recording index, bounded SQL reads and release 
     songs[9].artworkUri,
     songs[0].artworkUri,
   ])
-  expect(getPlaylistTracks(list).map((track) => track.id)).toEqual(list.trackIds.slice(1))
+  const visibleTracks = getPlaylistTracks(list)
+  expect(visibleTracks.map((track) => track.id)).toEqual(list.trackIds.slice(1))
+  expect(visibleTracks.slice(0, 2).map((t) => t.playlistPosition)).toEqual([
+    1,
+    2,
+  ])
   expect(reads()).toBe(4)
   all.mockClear()
   first.mockClear()

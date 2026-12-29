@@ -4,6 +4,7 @@ import { router } from 'expo-router'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   ScrollView,
   Text,
@@ -87,12 +88,44 @@ function TrackOptions({
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   const setMembership = useTrackLibrary((state) => state.setMembership)
   const playlistId = source?.kind === 'playlist' ? source.id : undefined
-  const inSourcePlaylist = usePlaylistStore(
-    (state) =>
-      playlistId !== undefined &&
-      !!state.playlists.find((playlist) => playlist.id === playlistId)?.trackIds.includes(track.id),
+  const originalIds = usePlaylistStore((s) =>
+    playlistId
+      ? s.playlists.find((p) => p.id === playlistId && !p.removedFromLibrary)?.trackIds
+      : undefined,
   )
-  const removeTrack = usePlaylistStore((state) => state.removeTrack)
+  const position = track.playlistPosition
+  const inSourcePlaylist = position !== undefined && originalIds?.[position] === track.id
+  function removeCopy() {
+    if (!playlistId || position === undefined || !originalIds) return
+    Alert.alert(
+      t('Eliminar de la playlist'),
+      t('Se quitará solo esta aparición de «{title}».', {
+        title: track.title,
+      }),
+      [
+        {
+          text: t('Cancelar'),
+          style: 'cancel',
+        },
+        {
+          text: t('Eliminar'),
+          style: 'destructive',
+          onPress: () => {
+            const store = usePlaylistStore.getState()
+            const current = store.playlists.find(
+              (p) => p.id === playlistId && !p.removedFromLibrary,
+            )
+            onClose()
+            if (current?.trackIds !== originalIds || current.trackIds[position] !== track.id) {
+              Alert.alert(t('La lista cambió. Vuelve a seleccionar la canción.'))
+              return
+            }
+            store.removeTrackAt(playlistId, position)
+          },
+        },
+      ],
+    )
+  }
   const artist = track.catalogItem?.artists?.[0]
   const albumId =
     album && (source?.kind !== 'album' || source.id !== album.id) ? album.id : undefined
@@ -202,10 +235,7 @@ function TrackOptions({
           destructive
           icon='remove-circle-outline'
           label={t('Eliminar de la playlist')}
-          onPress={() => {
-            onClose()
-            removeTrack(playlistId, track.id)
-          }}
+          onPress={removeCopy}
         />
       )}
       {!downloaded && inLibrary && (
