@@ -1113,7 +1113,29 @@ function CollectionContent({
     <Text className='font-inter-regular text-[13px] text-muted'>{t('Playlist')}</Text>
   ) : null
   const collectionExtra =
-    album?.year !== undefined ? (
+    libraryAlbumView && remoteItem ? (
+      <Pressable
+        accessibilityRole='link'
+        hitSlop={8}
+        onPress={() =>
+          router.push({
+            pathname: '/collection',
+            params: {
+              kind: 'album',
+              id: album.id,
+              catalogItem: JSON.stringify(remoteItem),
+            },
+          })
+        }
+      >
+        <Text numberOfLines={2} className='font-inter-medium text-[13px] text-muted'>
+          {album.year ? `${album.year} · ` : ''}
+          {t('{count} en Biblioteca · Ver álbum completo', {
+            count: baseTracks.length,
+          })}
+        </Text>
+      </Pressable>
+    ) : album?.year !== undefined ? (
       <Text className='font-inter-regular text-[13px] text-muted'>{album.year}</Text>
     ) : null
   const wheelMetadata = (expanded: boolean) =>
