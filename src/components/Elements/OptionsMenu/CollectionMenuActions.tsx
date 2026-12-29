@@ -67,9 +67,7 @@ export function CollectionDownloadAction({
     tracks.length > 0 &&
     tracks.every((track) => {
       const record = findDownload(records, track.id, track.catalogItem)
-      return (
-        record?.scopes.includes(scope) && record.status !== 'failed' && record.status !== 'waiting'
-      )
+      return record?.scopes.includes(scope) && record.status !== 'failed'
     })
   if (preparing || requested || !tracks.length) return null
   return (

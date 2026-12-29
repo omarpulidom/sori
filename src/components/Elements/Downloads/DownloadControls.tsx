@@ -190,14 +190,17 @@ export function DownloadTrackControl({
   const preparing = useTrackDownloads((state) =>
     state.preparing.some((job) => job.tracks.length === 1 && job.tracks[0].id === track.id),
   )
+  const offline = useTrackDownloads((s) => s.offline)
+  const waiting = record?.status === 'waiting' || (offline && record?.status === 'queued')
+  const pending =
+    preparing || waiting || record?.status === 'queued' || record?.status === 'downloading'
   if (record?.status === 'ready') return null
-  const pending = preparing || record?.status === 'queued' || record?.status === 'downloading'
-  const failed = record?.status === 'failed' || record?.status === 'waiting'
+  const failed = record?.status === 'failed'
   return (
     <Pressable
       className='w-[36px] h-[44px] items-center justify-center'
       accessibilityRole='button'
-      accessibilityLabel={`${pending ? t('Descargando') : failed ? t('Reintentar descarga de') : t('Descargar')} ${track.title}`}
+      accessibilityLabel={`${waiting ? t('Esperando conexión') : pending ? t('Descargando') : failed ? t('Reintentar descarga de') : t('Descargar')} ${track.title}`}
       accessibilityState={{
         busy: pending,
         disabled: pending,
@@ -220,7 +223,9 @@ export function DownloadTrackControl({
             ])
       }
     >
-      {pending ? (
+      {waiting ? (
+        <Ionicons name='cloud-offline-outline' color={color} size={22} />
+      ) : pending ? (
         <DownloadProgress progress={progress} color={color} />
       ) : (
         <Ionicons name={failed ? 'refresh-outline' : 'arrow-down'} size={23} color={color} />
@@ -271,7 +276,7 @@ function TransferRow({ row: { record, item } }: { row: TransferRowData }) {
               <DownloadProgress progress={progress} />
             </View>
           )}
-          {!offline && (record.status === 'failed' || record.status === 'waiting') && (
+          {!offline && record.status === 'failed' && (
             <Pressable
               className='w-[36px] h-[44px] items-center justify-center'
               accessibilityRole='button'

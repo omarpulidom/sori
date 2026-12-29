@@ -25,7 +25,7 @@ import { getMusicRepository } from '@/lib/musicDb/database'
 import { songArtworkChoices, trackMenuReleases } from '@/lib/songArtworkChoices'
 import { usePlaylistStore } from '@/store/playlists'
 import { setSongArtwork, trackArtworkIds, useSongArtworkUri } from '@/store/songArtwork'
-import { useTrackDownloads } from '@/store/trackDownloads'
+import { findDownload, useTrackDownloads } from '@/store/trackDownloads'
 import {
   rememberTrackReleases,
   useCatalogVersion,
@@ -76,6 +76,11 @@ function TrackOptions({
   const t = useTranslation()
 
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
+  const transfer = useTrackDownloads((s) => findDownload(s.records, track.id, track.catalogItem))
+  const preparing = useTrackDownloads((s) =>
+    s.preparing.some((batch) => batch.tracks.some((item) => item.id === track.id)),
+  )
+  const retry = useTrackDownloads((s) => s.retry)
   const requestDownload = useTrackDownloads((state) => state.request)
   const {
     inLibrary,
@@ -238,14 +243,16 @@ function TrackOptions({
           onPress={removeCopy}
         />
       )}
-      {!downloaded && inLibrary && (
+      {!downloaded && inLibrary && !preparing && (!transfer || transfer.status === 'failed') && (
         <MenuAction
           icon='arrow-down'
-          label={t('Descargar')}
+          label={transfer ? t('Reintentar') : t('Descargar')}
           onPress={() => {
-            requestDownload([
-              track,
-            ])
+            if (transfer) retry(transfer.trackId)
+            else
+              requestDownload([
+                track,
+              ])
             onClose()
           }}
         />
