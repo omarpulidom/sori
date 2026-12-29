@@ -1,15 +1,22 @@
 import { Ionicons } from '@expo/vector-icons'
+import type { AnimatedLegendListProps } from '@legendapp/list/reanimated'
 import { router, useIsFocused } from 'expo-router'
 import { useEffect, useMemo } from 'react'
 import {
   ActivityIndicator,
   Pressable,
+  type ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native'
-import { useAnimatedReaction, useSharedValue } from 'react-native-reanimated'
+import {
+  scrollTo,
+  useAnimatedReaction,
+  useAnimatedRef,
+  useSharedValue,
+} from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem, CatalogKind } from '@/api/Catalog/Catalog.Schemas'
@@ -165,12 +172,14 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
     topInset: insets.top,
   })
   const scrollOffset = motion.scrollOffset
+  const scrollRef = useAnimatedRef<ScrollView>()
   const nativeScrollOffset = useSharedValue(0)
   useAnimatedReaction(
     () => nativeScrollOffset.value,
     (offset) => {
       if (!focused) return
       scrollOffset.value = Math.max(0, offset)
+      if (offset < 0) scrollTo(scrollRef, 0, 0, false)
     },
   )
   const saveCatalogPlaylist = usePlaylistStore((state) => state.saveCatalogPlaylist)
@@ -223,6 +232,10 @@ export function CatalogCollection({ item }: { item: CatalogItem }) {
           }
           keyExtractor={(entry, index) => `${entry.kind}:${entry.id}:${index}`}
           contentInsetAdjustmentBehavior='never'
+          maintainVisibleContentPosition={false}
+          refScrollView={
+            scrollRef as unknown as AnimatedLegendListProps<CatalogItem>['refScrollView']
+          }
           scrollOffset={nativeScrollOffset}
           ListHeaderComponent={
             song ? (
