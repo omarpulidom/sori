@@ -21,6 +21,7 @@ public final class SoriStreamingModule: Module {
   private var ownedSupplies: Set<String> = []
   private let networkMonitor = NWPathMonitor()
   private var networkConnected: Bool?
+  private var stopDownloadObserver: NSObjectProtocol?
   private var memoryObserver: NSObjectProtocol?
   #if DEBUG
   private var resumeFileObserver: NSObjectProtocol?
@@ -68,11 +69,16 @@ public final class SoriStreamingModule: Module {
     Function("startupPulse") { SoriStartup.shared.pulse() }
     #endif
     #if DEBUG
-    Events("onResumeFileSaved", "onSabrBufferReady", "onDownloadNetworkChanged")
+    Events("onResumeFileSaved", "onSabrBufferReady", "onDownloadNetworkChanged", "onStopRestoredDownload")
     Function("supportsResumeFileSavedEvent") { true }
     #else
-    Events("onSabrBufferReady", "onDownloadNetworkChanged")
+    Events("onSabrBufferReady", "onDownloadNetworkChanged", "onStopRestoredDownload")
     #endif
+    AsyncFunction("syncDownloadActivity") { (json: String?) async throws in
+      let state = try json.map { try JSONDecoder().decode(SoriDownloadAttributes.ContentState.self, from: Data($0.utf8)) }
+      await SoriDownloadActivity.shared.sync(state)
+    }
+
     Function("downloadNetworkConnected") { () -> Bool? in
       self.queue.sync { self.networkConnected }
     }
@@ -117,6 +123,11 @@ public final class SoriStreamingModule: Module {
     AsyncFunction("clearDiagnostics") { try self.diagnostics.clear() }
 
     OnCreate {
+      self.stopDownloadObserver = NotificationCenter.default.addObserver(
+        forName: .stopRestoredDownload, object: nil, queue: .main
+      ) { [weak self] _ in
+        self?.sendEvent("onStopRestoredDownload", [:])
+      }
       self.startNetworkMonitor()
       #if os(iOS)
       SoriStartup.shared.mark("streaming_module")
@@ -379,6 +390,7 @@ public final class SoriStreamingModule: Module {
     }
 
     OnDestroy {
+      if let observer = self.stopDownloadObserver { NotificationCenter.default.removeObserver(observer) }
       #if DEBUG
       if let observer = self.resumeFileObserver { NotificationCenter.default.removeObserver(observer) }
       #endif

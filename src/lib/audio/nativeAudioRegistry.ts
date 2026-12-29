@@ -78,7 +78,14 @@ type NativeSabrMode = 'full' | 'initialBuffer' | 'waitAfterBuffer'
 type NativeRegistry = {
   supportsSabrBufferReadyEvent?(): boolean
   supportsResumeFileSavedEvent?(): boolean
+  syncDownloadActivity?(state: string | null): Promise<void>
   downloadNetworkConnected?(): boolean | null
+  addListener?(
+    event: 'onStopRestoredDownload',
+    listener: () => void,
+  ): {
+    remove(): void
+  }
   addListener?(
     event: 'onDownloadNetworkChanged',
     listener: (payload: { connected: boolean }) => void,
