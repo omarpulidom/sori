@@ -23,7 +23,6 @@ import {
   useState,
 } from 'react'
 import {
-  ActivityIndicator,
   BackHandler,
   Platform,
   Pressable,
@@ -58,7 +57,6 @@ import {
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
-import { useAudioLoading } from '@/components/Elements/Player/useAudioLoading'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
@@ -320,7 +318,7 @@ function PlayerSheetContent({
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const playRequested = usePlayerStore((state) => state.playRequested)
   const playbackId = usePlayerStore((state) => state.playbackId)
-  const { showLoading, isLoading } = useAudioLoading(playbackId)
+  const isLoading = playRequested === true && !isPlaying
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
   const previous = usePlayerStore((state) => state.previousOrRestart)
   const next = usePlayerStore((state) => state.next)
@@ -579,11 +577,7 @@ function PlayerSheetContent({
         }
         onPress={togglePlaying}
       >
-        {showLoading ? (
-          <ActivityIndicator size='large' color={controlColor} />
-        ) : (
-          <Ionicons name={playRequested ? 'pause' : 'play'} size={46} color={controlColor} />
-        )}
+        <Ionicons name={playRequested ? 'pause' : 'play'} size={46} color={controlColor} />
       </TouchableOpacity>
       <TouchableOpacity
         style={[
