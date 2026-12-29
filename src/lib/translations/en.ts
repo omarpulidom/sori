@@ -207,6 +207,8 @@ export const english = {
   Siguiente: 'Next',
   'Ir al artista': 'Go to artist',
   'Ir a la playlist': 'Go to playlist',
+  'No se encontró un lanzamiento': 'No release found',
+  'Abrir sencillo': 'Open single',
   'Ir al álbum': 'Go to album',
   'Agregada a la playlist': 'Added to playlist',
   'Agregar a playlist': 'Add to playlist',

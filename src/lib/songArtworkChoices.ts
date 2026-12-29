@@ -10,18 +10,34 @@ import type { MusicRepository } from './musicDb/repository'
 
 export function trackMenuReleases(repository: MusicRepository, song: CatalogItem) {
   const storedSong = repository.getCatalogItem('song', song.id)
-  const ids = new Set(
-    [
-      ...[
-        song.album,
-        storedSong?.album,
-      ].filter((ref) => ref !== undefined),
-      ...(song.albumAppearances ?? []),
-      ...(storedSong?.albumAppearances ?? []),
-    ].map((album) => album.id),
+  const equivalents = repository.readCatalogByIds(
+    'song',
+    new Set(
+      [
+        ...(song.equivalentSongIds ?? []),
+        ...(storedSong?.equivalentSongIds ?? []),
+      ].map(musicTrackId),
+    ),
   )
+  const recordings = [
+    ...equivalents.values(),
+    ...(storedSong
+      ? [
+          storedSong,
+        ]
+      : []),
+  ]
+  const ids = new Set<string>()
+  for (const item of [
+    song,
+    ...recordings,
+  ]) {
+    if (item.album) ids.add(item.album.id)
+    for (const ref of item.albumAppearances ?? []) ids.add(ref.id)
+  }
   return {
     storedSong,
+    recordings,
     releases: Array.from(repository.readCatalogByIds('album', ids).values()),
   }
 }

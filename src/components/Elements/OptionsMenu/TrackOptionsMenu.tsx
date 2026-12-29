@@ -11,8 +11,9 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
+import { releaseOptions, verifiedKey } from '@/api/Catalog/Catalog.ReleaseCache'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
-import { trackReleaseQuery } from '@/api/Catalog/Catalog.TrackReleases'
+import { preferredRelease } from '@/api/Catalog/Catalog.TrackReleases'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
 import type { Collection } from '@/components/Elements/CollectionTransition/CollectionTransition'
@@ -21,6 +22,7 @@ import { refreshLibraryArtwork } from '@/lib/artworkCache'
 import { measureWork } from '@/lib/diagnostics/performance'
 import { useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
+import { readTrackItem } from '@/lib/musicData'
 import { getMusicRepository } from '@/lib/musicDb/database'
 import { songArtworkChoices, trackMenuReleases } from '@/lib/songArtworkChoices'
 import { usePlaylistStore } from '@/store/playlists'
@@ -54,8 +56,9 @@ export type TrackMenuSource = {
 
 function TrackOptions({
   track,
-  album,
   albumPending,
+  onAlbum,
+  showAlbum,
   source,
   showFavorite,
   showAddToLibrary,
@@ -65,8 +68,9 @@ function TrackOptions({
   onNavigate,
 }: {
   track: PlayerTrack
-  album?: Pick<CatalogItem, 'id' | 'title'>
   albumPending: boolean
+  onAlbum: () => void
+  showAlbum: boolean
   source?: TrackMenuSource
   showFavorite: boolean
   showAddToLibrary: boolean
@@ -134,8 +138,6 @@ function TrackOptions({
     )
   }
   const artist = track.catalogItem?.artists?.[0]
-  const albumId =
-    album && (source?.kind !== 'album' || source.id !== album.id) ? album.id : undefined
   const artistId =
     artist && (source?.kind !== 'artist' || source.id !== artist.id) ? artist.id : undefined
 
@@ -149,8 +151,9 @@ function TrackOptions({
       })
   }
 
-  function goToCollection(kind: 'album' | 'artist', id: string) {
-    const ref = kind === 'album' ? album : artist
+  function goToArtist(id: string) {
+    const kind = 'artist'
+    const ref = artist
     const item =
       getMusicRepository().getCatalogItem(kind, id) ??
       (ref
@@ -217,24 +220,25 @@ function TrackOptions({
         ]}
         onClose={onClose}
       />
-      {(albumId || albumPending || artistId) && (
+      {(showAlbum || artistId) && (
         <>
           <MenuDivider />
-          {(albumId || albumPending) && (
+          {showAlbum && (
             <MenuAction
               icon='albums-outline'
               label={t('Ir al álbum')}
               disabled={albumPending}
-              onPress={() => {
-                if (!albumPending && albumId) goToCollection('album', albumId)
-              }}
+              trailing={
+                albumPending ? <ActivityIndicator size='small' color={Colors.muted} /> : undefined
+              }
+              onPress={onAlbum}
             />
           )}
           {artistId && (
             <MenuAction
               icon='person-outline'
               label={t('Ir al artista')}
-              onPress={() => goToCollection('artist', artistId)}
+              onPress={() => goToArtist(artistId)}
             />
           )}
         </>
@@ -307,7 +311,24 @@ export function TrackOptionsMenu({
 
   const [panel, setPanel] = useState<'playlist' | 'artwork'>()
   const artworkOverride = useSongArtworkUri(track)
-  const song = track?.catalogItem
+  const song = useMemo(
+    () => track?.catalogItem ?? (track && readTrackItem(track.id)),
+    [
+      track,
+    ],
+  )
+  const [requested, setRequested] = useState<string>()
+  const activeTrack = useRef<string | undefined>(undefined)
+  const { data: verified } = useQuery<CatalogItem[]>({
+    queryKey: verifiedKey(song?.id),
+    enabled: false,
+  })
+  const options = useMemo(
+    () => releaseOptions(song),
+    [
+      song,
+    ],
+  )
   const trackId = track?.id
   const catalogVersion = useCatalogVersion()
   const choosing = panel === 'artwork'
@@ -318,7 +339,7 @@ export function TrackOptionsMenu({
     isPaused: artworkPaused,
     refetch: retryArtwork,
   } = useQuery({
-    ...trackReleaseQuery(song),
+    ...options,
     enabled: !!song,
   })
   // biome-ignore lint/correctness/useExhaustiveDependencies: Re-read releases when SQLite changes.
@@ -335,10 +356,10 @@ export function TrackOptionsMenu({
       catalogVersion,
     ],
   )
-  const prepareArtwork = choosing || !loadingArtwork || remoteArtwork !== undefined
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: Include newly stored artwork.
   const localArtworkItems = useMemo(() => {
-    if (!track || !prepareArtwork) return []
+    if (!track || !choosing) return []
     const repository = getMusicRepository()
     return [
       ...repository.readCatalogItems('album'),
@@ -346,7 +367,7 @@ export function TrackOptionsMenu({
     ]
   }, [
     track,
-    prepareArtwork,
+    choosing,
     catalogVersion,
   ])
   useEffect(() => {
@@ -357,17 +378,19 @@ export function TrackOptionsMenu({
   ])
   const confirmedReleases = useMemo(
     () => [
+      ...(verified ?? []),
       ...(local?.releases ?? []),
       ...(remoteArtwork?.appearances ?? []),
     ],
     [
       local,
+      verified,
       remoteArtwork,
     ],
   )
+  const preferred = preferredRelease(confirmedReleases)
   const destinationAlbum =
-    confirmedReleases.find((item) => item.releaseType === 'album') ??
-    confirmedReleases.find((item) => item.releaseType === 'ep') ??
+    preferred ??
     local?.storedSong?.album ??
     song?.album ??
     (track?.albumId && track.albumTitle
@@ -378,10 +401,12 @@ export function TrackOptionsMenu({
       : undefined)
   const artwork = useMemo(
     () =>
-      prepareArtwork && track
+      track
         ? songArtworkChoices(
             track,
             [
+              ...confirmedReleases,
+              ...(local?.recordings ?? []),
               ...localArtworkItems,
               ...(remoteArtwork?.items ?? []),
             ],
@@ -391,7 +416,7 @@ export function TrackOptionsMenu({
           )
         : undefined,
     [
-      prepareArtwork,
+      local,
       track,
       localArtworkItems,
       remoteArtwork,
@@ -401,9 +426,94 @@ export function TrackOptionsMenu({
     ],
   )
   const canChangeArtwork =
-    !!artworkOverride ||
-    !!artwork?.choices.some((choice) => choice.uri !== artwork.defaultUri) ||
-    (!!song && (artworkFailed || artworkPaused || !!remoteArtwork?.partial))
+    !!artworkOverride || !!artwork?.choices.some((choice) => choice.uri !== artwork.defaultUri)
+  const needsLookup = !!song && preferred?.releaseType !== 'album'
+  const incomplete = needsLookup && (artworkFailed || artworkPaused || !!remoteArtwork?.partial)
+  const waiting = needsLookup && loadingArtwork
+  const sameAlbum = source?.kind === 'album' && source.id === destinationAlbum?.id
+  const showAlbum =
+    !sameAlbum && (!!destinationAlbum || waiting || incomplete || (!!song && !remoteArtwork))
+  useEffect(() => {
+    activeTrack.current = trackId
+    return () => {
+      activeTrack.current = undefined
+    }
+  }, [
+    trackId,
+  ])
+  useEffect(() => {
+    if (!requested) return
+    if (requested !== trackId || panel || sameAlbum) {
+      setRequested(undefined)
+      return
+    }
+    if (waiting) return
+    setRequested(undefined)
+    function openAlbum() {
+      if (!destinationAlbum || activeTrack.current !== requested) return
+      const item = getMusicRepository().getCatalogItem('album', destinationAlbum.id) ?? {
+        ...destinationAlbum,
+        provider: 'youtube-music',
+        kind: 'album',
+      }
+      const params = {
+        kind: 'album' as const,
+        id: item.id,
+        catalogItem: JSON.stringify(item),
+      }
+      onClose()
+      if (onNavigate) onNavigate(params)
+      else
+        router.push({
+          pathname: '/collection',
+          params,
+        })
+    }
+    if (!incomplete && destinationAlbum) {
+      openAlbum()
+      return
+    }
+    Alert.alert(
+      t(incomplete ? 'No se pudo cargar la colección' : 'No se encontró un lanzamiento'),
+      undefined,
+      [
+        {
+          text: t('Cancelar'),
+          style: 'cancel',
+        },
+        ...(destinationAlbum
+          ? [
+              {
+                text: t(preferred?.releaseType === 'single' ? 'Abrir sencillo' : 'Ir al álbum'),
+                onPress: openAlbum,
+              },
+            ]
+          : []),
+        {
+          text: t('Reintentar'),
+          onPress: () => {
+            if (activeTrack.current !== requested) return
+            void retryArtwork().then(() => {
+              if (activeTrack.current === requested) setRequested(requested)
+            })
+          },
+        },
+      ],
+    )
+  }, [
+    requested,
+    trackId,
+    panel,
+    sameAlbum,
+    waiting,
+    destinationAlbum,
+    incomplete,
+    onClose,
+    onNavigate,
+    t,
+    preferred,
+    retryArtwork,
+  ])
   const { height } = useWindowDimensions()
   const openPlaylistCreation = usePlaylistCreation()
   const pendingCreation = useRef<PlayerTrack[] | undefined>(undefined)
@@ -594,8 +704,9 @@ export function TrackOptionsMenu({
             </Text>
             <TrackOptions
               track={track}
-              album={destinationAlbum}
-              albumPending={loadingArtwork}
+              albumPending={!!requested}
+              showAlbum={showAlbum}
+              onAlbum={() => setRequested(trackId)}
               source={source}
               showFavorite={showFavorite}
               showAddToLibrary={showAddToLibrary}

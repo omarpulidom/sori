@@ -11,7 +11,7 @@ import { CatalogService } from './Catalog.Service'
 const MAX_REFERENCED_RELEASES = 4
 const MAX_DISCOVERED_RELEASES = 4
 
-export function preferredRelease(releases: readonly CatalogItem[]) {
+export function preferredRelease(releases: readonly CatalogItem[]): CatalogItem | undefined {
   return (
     releases.find((r) => r.releaseType === 'album') ??
     releases.find((r) => r.releaseType === 'ep') ??
