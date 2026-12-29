@@ -1237,6 +1237,7 @@ test('playback retries recover at the last position and stop after a bounded num
         : undefined,
   }))
   mock.module('../src/lib/i18n', () => ({
+    knownMessage: (_, fallback) => fallback,
     translateNow: (message) => message,
   }))
   mock.module('react-native', () => ({
