@@ -432,6 +432,7 @@ const SearchResults = memo(function SearchResults({
       items={items}
       searchReleases={term ? searchReleases : undefined}
       recycleItems={!!term}
+      keyboardDismissMode='on-drag'
       header={header}
       emptyContent={
         term && !waiting && !results.isPending && !videosPending && searchFailed ? (

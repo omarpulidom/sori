@@ -364,6 +364,7 @@ export function TabLegendList<Item>({
   | 'maintainVisibleContentPosition'
   | 'onEndReached'
   | 'keyboardShouldPersistTaps'
+  | 'keyboardDismissMode'
 > & {
   fadeEdges?: boolean
   topFadeHeight?: number

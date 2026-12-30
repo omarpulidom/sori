@@ -7,7 +7,14 @@ import {
 import type { AnimatedLegendListProps } from '@legendapp/list/reanimated'
 import { useIsFocused } from 'expo-router'
 import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
-import { Pressable, type ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import {
+  Pressable,
+  type ScrollView,
+  type ScrollViewProps,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import {
   type SharedValue,
   scrollTo,
@@ -282,6 +289,7 @@ export function MusicList({
   onChooseCatalogSong,
   addedCatalogIds,
   recycleItems = true,
+  keyboardDismissMode,
   searchReleases,
 }: {
   listRef?: React.Ref<LegendListRef>
@@ -299,6 +307,7 @@ export function MusicList({
   onChooseCatalogSong?: (item: CatalogItem) => void
   addedCatalogIds?: ReadonlySet<string>
   recycleItems?: boolean
+  keyboardDismissMode?: ScrollViewProps['keyboardDismissMode']
   searchReleases?: readonly CatalogItem[]
   collection?: {
     header: ReactElement
@@ -552,6 +561,7 @@ export function MusicList({
     data: items,
     onEndReached,
     keyboardShouldPersistTaps: 'handled' as const,
+    keyboardDismissMode,
     keyExtractor,
     getItemType,
     getFixedItemSize,
