@@ -75,12 +75,12 @@ function AnimatedBar({
 export function PlaybackIndicator({
   state,
   contrast = false,
-  compact = false,
+  size = 'regular',
   animate = true,
 }: {
   state: PlaybackIndicatorState
   contrast?: boolean
-  compact?: boolean
+  size?: 'regular' | 'compact' | 'thumbnail'
   animate?: boolean
 }) {
   const accent = useAppAccent()
@@ -114,7 +114,8 @@ export function PlaybackIndicator({
       importantForAccessibility='no-hide-descendants'
       style={[
         styles.waveform,
-        compact && styles.compact,
+        size === 'compact' && styles.compact,
+        size === 'thumbnail' && styles.thumbnail,
       ]}
     >
       {barHeights.map((height, index) =>
@@ -150,6 +151,13 @@ const styles = StyleSheet.create({
     transform: [
       {
         scale: 0.8,
+      },
+    ],
+  },
+  thumbnail: {
+    transform: [
+      {
+        scale: 0.68,
       },
     ],
   },

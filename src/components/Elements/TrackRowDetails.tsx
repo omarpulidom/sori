@@ -48,7 +48,7 @@ export function TrackRowDetails({
   return (
     <>
       <View pointerEvents='none' accessibilityElementsHidden={linkArtists}>
-        {playback || trackNumber !== undefined ? (
+        {trackNumber !== undefined ? (
           <View
             className='items-center justify-center'
             style={{
@@ -57,7 +57,7 @@ export function TrackRowDetails({
             }}
           >
             {playback ? (
-              <PlaybackIndicator state={playback} compact animate={animatePlayback} />
+              <PlaybackIndicator state={playback} size='compact' animate={animatePlayback} />
             ) : (
               <Text
                 className='font-inter-regular text-[12px]'
@@ -70,15 +70,33 @@ export function TrackRowDetails({
             )}
           </View>
         ) : track ? (
-          <Artwork
-            source={trackArtwork}
-            size={size}
-            className='rounded-[6px]'
-            style={{
-              width: size,
-              height: size,
-            }}
-          />
+          <>
+            <Artwork
+              source={trackArtwork}
+              size={size}
+              className='rounded-[6px]'
+              style={{
+                width: size,
+                height: size,
+              }}
+            />
+            {playback && (
+              <View
+                className='absolute inset-0 rounded-[6px] items-center justify-center'
+                style={{
+                  backgroundImage:
+                    'linear-gradient(160deg, rgba(24, 28, 39, 0.36) 0%, rgba(24, 28, 39, 0.78) 55%, rgba(24, 28, 39, 0.62) 100%)',
+                }}
+              >
+                <PlaybackIndicator
+                  state={playback}
+                  contrast
+                  size='thumbnail'
+                  animate={animatePlayback}
+                />
+              </View>
+            )}
+          </>
         ) : (
           <View
             className='rounded-[6px] bg-surface items-center justify-center'
