@@ -13,8 +13,9 @@ mock.module('../src/lib/i18n', () => ({
 const { CollectionSummary } = await import(
   '../src/components/Elements/TrackWheel/CollectionSummary'
 )
+const { CatalogLoading } = await import('../src/components/Elements/Catalog/CatalogLoading')
 
-test('partial tracks show progress or leave room for retry without computing a subtotal', () => {
+test('partial tracks leave the summary empty without computing a subtotal', () => {
   const tracks = [
     {
       get durationMs() {
@@ -22,18 +23,32 @@ test('partial tracks show progress or leave room for retry without computing a s
       },
     },
   ]
-  const loading = CollectionSummary({
-    tracks,
-    status: 'loading',
-  })
-  expect(loading.type).toBe('Spinner')
-  expect(loading.props.accessibilityRole).toBe('progressbar')
   expect(
     CollectionSummary({
       tracks,
-      status: 'error',
+      complete: false,
     }),
   ).toBeNull()
+})
+
+test('initial collection loading and fetching more songs have distinct announcements', () => {
+  for (const [moreSongs, message] of [
+    [
+      false,
+      'Cargando colección…',
+    ],
+    [
+      true,
+      'Cargando más canciones…',
+    ],
+  ]) {
+    const loading = CatalogLoading({
+      moreSongs,
+    })
+    expect(loading.type).toBe('Spinner')
+    expect(loading.props.accessibilityRole).toBe('progressbar')
+    expect(loading.props.accessibilityLabel).toBe(message)
+  }
 })
 
 test('completed pages and local collections show the full count and duration', () => {
@@ -45,13 +60,13 @@ test('completed pages and local collections show the full count and duration', (
       durationMs: 180000,
     },
   ]
-  for (const status of [
-    'ready',
+  for (const complete of [
+    true,
     undefined,
   ]) {
     const summary = CollectionSummary({
       tracks,
-      status,
+      complete,
     })
     expect(summary.props.children).toBe('2 canciones, 5 minutos')
   }

@@ -45,7 +45,7 @@ import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
-import { CollectionSummary, type SummaryStatus } from './CollectionSummary'
+import { CollectionSummary } from './CollectionSummary'
 import { useWheelMotion } from './useWheelMotion'
 import {
   TRACK_ACTION_HEIGHT,
@@ -278,7 +278,7 @@ export function TrackWheel({
   focusRequest,
   currentTrackIndex = -1,
   trackMenuSource,
-  summaryStatus,
+  summaryComplete,
   onPlay,
 }: {
   tracks: PlayerTrack[]
@@ -293,7 +293,7 @@ export function TrackWheel({
   }
   currentTrackIndex?: number
   trackMenuSource?: TrackMenuSource
-  summaryStatus?: SummaryStatus
+  summaryComplete?: boolean
   onPlay: (index: number) => void
 }) {
   const t = useTranslation()
@@ -672,12 +672,12 @@ export function TrackWheel({
                 style={[
                   {
                     top: metrics.centerY,
-                    marginTop: metrics.rowHeight / 2 + (summaryStatus === 'loading' ? 18 : 8),
+                    marginTop: metrics.rowHeight / 2 + 8,
                   },
                   summaryStyle,
                 ]}
               >
-                <CollectionSummary tracks={tracks} status={summaryStatus} />
+                <CollectionSummary tracks={tracks} complete={summaryComplete} />
               </Animated.View>
             </View>
           )}

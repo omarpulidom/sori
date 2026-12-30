@@ -38,6 +38,7 @@ import { Colors } from '@/components/colors'
 import { ArtistCredit } from '@/components/Elements/ArtistCredit'
 import { ArtistReleases } from '@/components/Elements/ArtistReleases/ArtistReleases'
 import { CatalogCollection } from '@/components/Elements/Catalog/CatalogCollection'
+import { CatalogLoading } from '@/components/Elements/Catalog/CatalogLoading'
 import { CatalogStatus } from '@/components/Elements/Catalog/CatalogStatus'
 import { PlaylistAddMusic } from '@/components/Elements/Catalog/PlaylistAddMusic'
 import {
@@ -83,10 +84,7 @@ import {
 } from '@/components/Elements/TabDock/DockContext'
 import { CollectionDock } from '@/components/Elements/TabDock/FloatingTabBar'
 import { MusicList } from '@/components/Elements/TabDock/MusicList'
-import {
-  CollectionSummary,
-  type SummaryStatus,
-} from '@/components/Elements/TrackWheel/CollectionSummary'
+import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
 import { CurveArtworkBackdrop } from '@/components/Elements/TrackWheel/CurveArtworkBackdrop'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { TrackWheel } from '@/components/Elements/TrackWheel/TrackWheel'
@@ -308,7 +306,9 @@ function RemoteCollectionContent({
     ],
   )
   const viewingSongs = item.kind === 'artist' && view === 'songs'
-  const loading = (detail.isPending && !resolvedDetail) || (viewingSongs && songs.isPending)
+  const loading = viewingSongs
+    ? !songs.data && (songs.isPending || songs.isFetching)
+    : (!resolvedDetail || isPreview) && detail.isFetching
   const error = detail.isError || (viewingSongs && songs.isError && !songs.isFetchNextPageError)
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = songs
   const loadMore = useCallback(() => {
@@ -327,19 +327,9 @@ function RemoteCollectionContent({
     if (detail.isError) void detail.refetch()
     if (viewingSongs && songs.isError) void songs.refetch()
   }
-  // Top songs can be visible before the first page. Keep totals hidden
-  // between pages as well, even when the next request hasn't started yet.
-  const summaryStatus: SummaryStatus = viewingSongs
-    ? songs.isError
-      ? 'error'
-      : songs.isPending || songs.hasNextPage || songs.isFetchingNextPage
-        ? 'loading'
-        : 'ready'
-    : detail.isError && !resolvedDetail
-      ? 'error'
-      : loading || isPreview
-        ? 'loading'
-        : 'ready'
+  const summaryComplete = viewingSongs
+    ? songs.isSuccess && !songs.hasNextPage && !songs.isFetchingNextPage
+    : !!resolvedDetail && !isPreview
   const pageStatus = songs.isFetchNextPageError ? (
     <CatalogStatus
       message='No se pudieron cargar más canciones'
@@ -365,8 +355,9 @@ function RemoteCollectionContent({
           ? loadMore
           : undefined
       }
-      remotePageStatus={pageStatus}
-      summaryStatus={summaryStatus}
+      remotePageError={pageStatus}
+      remoteLoadingPage={viewingSongs && songs.isFetchingNextPage}
+      summaryComplete={summaryComplete}
     />
   )
 }
@@ -381,8 +372,9 @@ function CollectionContent({
   remoteError,
   remoteRetry,
   remoteLoadMore,
-  remotePageStatus,
-  summaryStatus,
+  remotePageError,
+  remoteLoadingPage,
+  summaryComplete,
 }: CollectionParams & {
   remote?: CatalogDetail
   remoteReady?: boolean
@@ -390,8 +382,9 @@ function CollectionContent({
   remoteError?: boolean
   remoteRetry?: () => void
   remoteLoadMore?: () => void
-  remotePageStatus?: ReactElement
-  summaryStatus?: SummaryStatus
+  remotePageError?: ReactElement
+  remoteLoadingPage?: boolean
+  summaryComplete?: boolean
 }) {
   const t = useTranslation()
 
@@ -793,6 +786,14 @@ function CollectionContent({
   })
   const [wheelHeaderExpanded, setWheelHeaderExpanded] = useState(false)
   const hasTracks = tracks.length > 0
+  const localCollection = !!localPlaylist || libraryAlbumView
+  const initialLoading = !localCollection && remoteLoading
+  const completeSummary = localCollection || summaryComplete
+  const pageLoading = remoteLoadingPage && (
+    <View className='py-[8px]' pointerEvents='none'>
+      <CatalogLoading moreSongs />
+    </View>
+  )
   const navigation = useNavigation()
   const returnAfterDismiss = useRef(false)
   function onCollectionRemoved() {
@@ -1113,6 +1114,20 @@ function CollectionContent({
     backFromCollection()
   }
 
+  const subtitleWithLoading = (subtitle: ReactElement | null) =>
+    initialLoading && hasTracks ? (
+      <View className='min-w-0 flex-row items-center gap-[8px]' pointerEvents='box-none'>
+        {subtitle && (
+          <View className='min-w-0 shrink' pointerEvents='box-none'>
+            {subtitle}
+          </View>
+        )}
+        <CatalogLoading />
+      </View>
+    ) : (
+      subtitle
+    )
+
   const metadata = (numberOfLines?: number) => (
     <>
       <Text
@@ -1127,9 +1142,17 @@ function CollectionContent({
       >
         {title}
       </Text>
-      <Text className='font-inter-regular text-[13px] text-muted'>
-        {album ? catalogCredit(t, album) : artist ? t('Canciones') : playlist ? t('Playlist') : ''}
-      </Text>
+      {subtitleWithLoading(
+        <Text className='font-inter-regular text-[13px] text-muted'>
+          {album
+            ? catalogCredit(t, album)
+            : artist
+              ? t('Canciones')
+              : playlist
+                ? t('Playlist')
+                : ''}
+        </Text>,
+      )}
     </>
   )
   const collectionSubtitle = album ? (
@@ -1156,7 +1179,7 @@ function CollectionContent({
           align='left'
           numberOfLines={expanded ? 2 : 1}
         />
-        {collectionSubtitle}
+        {subtitleWithLoading(collectionSubtitle)}
         {expanded && collectionExtra && (
           <Animated.View style={yearStyle}>{collectionExtra}</Animated.View>
         )}
@@ -1385,7 +1408,7 @@ function CollectionContent({
         ) : undefined
       }
     >
-      {collectionSubtitle}
+      {subtitleWithLoading(collectionSubtitle)}
       {!editingPlaylist && collectionExtra}
       {artist ? (
         <CollectionActions
@@ -1613,14 +1636,11 @@ function CollectionContent({
               emptyContent={
                 remoteError ? (
                   <CatalogStatus message={'No se pudo cargar la colección'} onRetry={remoteRetry} />
+                ) : initialLoading ? (
+                  <View className='min-h-[120px] items-center justify-center'>
+                    <CatalogLoading />
+                  </View>
                 ) : undefined
-              }
-              emptyMessage={
-                remoteLoading
-                  ? t('Cargando…')
-                  : remoteError
-                    ? t('No se pudo cargar la colección')
-                    : undefined
               }
               collection={{
                 currentIndex: sameQueue ? trackIndex : undefined,
@@ -1657,14 +1677,17 @@ function CollectionContent({
                     </>
                   ) : (
                     <View className='pt-[18px] pb-[8px]'>
-                      {hasTracks && <CollectionSummary tracks={tracks} status={summaryStatus} />}
+                      {hasTracks && (
+                        <CollectionSummary tracks={tracks} complete={completeSummary} />
+                      )}
                       {remoteError && hasTracks && (
                         <CatalogStatus
                           message='No se pudo actualizar la colección'
                           onRetry={remoteRetry}
                         />
                       )}
-                      {remotePageStatus}
+                      {remotePageError}
+                      {pageLoading}
                     </View>
                   ),
               }}
@@ -1690,12 +1713,16 @@ function CollectionContent({
               focusRequest={focusRequest}
               currentTrackIndex={currentTrackRow}
               trackMenuSource={trackMenuSource}
-              summaryStatus={summaryStatus}
+              summaryComplete={completeSummary}
               onPlay={playTrack}
             />
-            {(remoteError || remotePageStatus) && (
+            {(remoteError || remotePageError || pageLoading) && (
               <View
-                className='absolute inset-x-0 bg-background'
+                className={
+                  remoteError || remotePageError
+                    ? 'absolute inset-x-0 bg-background'
+                    : 'absolute inset-x-0'
+                }
                 style={{
                   bottom: visibleDockHeight + 8,
                 }}
@@ -1707,7 +1734,8 @@ function CollectionContent({
                     onRetry={remoteRetry}
                   />
                 )}
-                {remotePageStatus}
+                {remotePageError}
+                {pageLoading}
               </View>
             )}
           </>
@@ -1715,9 +1743,11 @@ function CollectionContent({
           <View className='flex-1 items-center justify-center'>
             {remoteError ? (
               <CatalogStatus message={'No se pudo cargar la colección'} onRetry={remoteRetry} />
+            ) : initialLoading ? (
+              <CatalogLoading />
             ) : (
               <Text className='font-inter-regular text-[15px] text-muted'>
-                {remoteLoading ? t('Cargando…') : t('Sin canciones')}
+                {t('Sin canciones')}
               </Text>
             )}
             {playlist && (

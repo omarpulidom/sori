@@ -1,29 +1,17 @@
-import { ActivityIndicator, Text } from 'react-native'
-import { Colors } from '@/components/colors'
+import { Text } from 'react-native'
 import { collectionSummary, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
 
-export type SummaryStatus = 'loading' | 'error' | 'ready'
-
 export function CollectionSummary({
   tracks,
-  status = 'ready',
+  complete = true,
 }: {
   tracks: PlayerTrack[]
-  status?: SummaryStatus
+  complete?: boolean
 }) {
   const t = useTranslation()
 
-  if (status === 'error') return null
-  if (status === 'loading')
-    return (
-      <ActivityIndicator
-        size='small'
-        color={Colors.muted}
-        accessibilityRole='progressbar'
-        accessibilityLabel={t('Cargando más canciones…')}
-      />
-    )
+  if (!complete) return null
 
   const durationMs = tracks.reduce((total, track) => total + track.durationMs, 0)
 

@@ -61,6 +61,7 @@ export const english = {
     '{matched} of {total} songs · {remaining} unmatched',
   'No se pudieron cargar más canciones': 'Could not load more songs',
   'Cargando más canciones…': 'Loading more songs…',
+  'Cargando colección…': 'Loading collection…',
   'No se pudo actualizar la colección': 'Could not refresh the collection',
   'No se pudo actualizar la búsqueda': 'Could not refresh the search',
   'No se pudieron cargar más resultados': 'Could not load more results',
