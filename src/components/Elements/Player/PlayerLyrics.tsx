@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 import type { LyricsHooks } from '@/api/Lyrics/Lyrics.Hooks'
-import { activeLyricIndex } from '@/api/Lyrics/Lyrics.Parser'
+import { activeLyricIndex, lyricSeekPosition } from '@/api/Lyrics/Lyrics.Parser'
 import type { TimedLyric } from '@/api/Lyrics/Lyrics.Schemas'
 import { Colors } from '@/components/colors'
 import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
@@ -33,18 +33,20 @@ function SyncedLyrics({
   track,
   lines,
   source,
+  offsetMs,
   following,
   onFollowingChange,
 }: {
   track: PlayerTrack
   lines: TimedLyric[]
   source: string
+  offsetMs: number
   following: boolean
   onFollowingChange: (following: boolean) => void
 }) {
   const t = useTranslation()
 
-  const activeIndex = usePlayerStore((state) => activeLyricIndex(lines, state.positionMs))
+  const activeIndex = usePlayerStore((state) => activeLyricIndex(lines, state.positionMs, offsetMs))
   const playbackId = usePlayerStore((state) => state.playbackId)
   const seek = usePlayerStore((state) => state.seek)
   const durationMs = usePlayerStore((state) => state.durationMs)
@@ -84,7 +86,7 @@ function SyncedLyrics({
         estimatedItemSize={SYNCED_ROW_HEIGHT}
         experimental_hideItemsUntilMeasured
         maintainVisibleContentPosition={false}
-        extraData={`${activeIndex}:${durationMs}:${playbackId}`}
+        extraData={`${activeIndex}:${durationMs}:${playbackId}:${offsetMs}`}
         showsVerticalScrollIndicator={false}
         onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
         onScrollBeginDrag={() => onFollowingChange(false)}
@@ -103,7 +105,7 @@ function SyncedLyrics({
             }}
             disabled={!durationMs}
             onPress={() => {
-              seek(track.id, line.startMs, playbackId)
+              seek(track.id, lyricSeekPosition(line, offsetMs, durationMs), playbackId)
               onFollowingChange(true)
             }}
           >
@@ -125,11 +127,13 @@ function SyncedLyrics({
 export function PlayerLyrics({
   track,
   query,
+  offsetMs,
   following,
   onFollowingChange,
 }: {
   track: PlayerTrack
   query: ReturnType<typeof LyricsHooks.useLyrics>
+  offsetMs: number
   following: boolean
   onFollowingChange: (following: boolean) => void
 }) {
@@ -169,6 +173,7 @@ export function PlayerLyrics({
           track={track}
           lines={lyrics.lines}
           source={lyrics.source}
+          offsetMs={offsetMs}
           following={following}
           onFollowingChange={onFollowingChange}
         />

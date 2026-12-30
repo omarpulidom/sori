@@ -33,10 +33,13 @@ import {
   type ViewProps,
 } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { useMMKVNumber } from 'react-native-mmkv'
 import Animated, {
   Easing,
   Extrapolation,
+  FadeIn,
   interpolate,
+  ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -53,6 +56,7 @@ import {
   focusedCoverSize,
   useTrackArtwork,
 } from '@/components/Elements/Artwork/Artwork'
+import { MenuAction } from '@/components/Elements/OptionsMenu/OptionsMenu'
 import {
   type TrackDestination,
   TrackOptionsMenu,
@@ -66,10 +70,12 @@ import {
 import { GlossyStyles } from '@/components/glossyStyles'
 import { openPlayerCollection } from '@/lib/collectionNavigation'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
+import { storageMMKV } from '@/lib/mmkv/stores'
 import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
 import { useViewPreferences } from '@/store/viewPreferences'
+import { LyricsSyncPanel } from './LyricsSyncPanel'
 import { PlayerLyrics } from './PlayerLyrics'
 import { PlayerProgress } from './PlayerProgress'
 import { PlayerQueue } from './PlayerQueue'
@@ -77,6 +83,10 @@ import { PlayerQueue } from './PlayerQueue'
 const PlayerSheetContext = createContext<(() => void) | null>(null)
 const HANDLE_HEIGHT = 32
 const SHEET_CORNER_RADIUS = 28
+const LYRICS_HEADER_FADE_MS = 140
+const lyricsSyncFadeIn = FadeIn.duration(LYRICS_HEADER_FADE_MS)
+  .easing(Easing.out(Easing.quad))
+  .reduceMotion(ReduceMotion.System)
 // The two existing buttons each occupy 47 points inside the capsule's padding and border.
 const GROUP_BUTTON_WIDTH = 47
 const playerForeground = '#ffffff'
@@ -151,6 +161,7 @@ function PanelBackground(props: BottomSheetBackgroundProps) {
 }
 
 export function PlayerSheetProvider({ children }: { children: ReactNode }) {
+  const t = useTranslation()
   const sheet = useRef<BottomSheetModal>(null)
   const navigation = useNavigationContainerRef()
   const presented = useRef(false)
@@ -159,6 +170,68 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false)
   const [panel, setPanel] = useState<'queue' | 'lyrics' | null>(null)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
+  const [lyricsSync, setLyricsSync] = useState<{
+    trackId: string
+    playbackId: number
+  }>()
+  const activeLyricsSync = useRef<typeof lyricsSync>(undefined)
+  const [lyricsOffsetPreview, setLyricsOffsetPreview] = useState<number>()
+  const lyricsVisible = isOpen && panel === 'lyrics'
+  const lyricsTrack = usePlayerStore((state) =>
+    lyricsVisible ? state.queue[state.trackIndex] : undefined,
+  )
+  const lyricsPlaybackId = usePlayerStore((state) => (lyricsVisible ? state.playbackId : undefined))
+  const lyricsQuery = LyricsHooks.useLyrics(lyricsTrack)
+  const syncedTrackId = lyricsQuery.data?.kind === 'synced' ? lyricsTrack?.id : undefined
+  const [savedLyricsOffset, setSavedLyricsOffset] = useMMKVNumber(
+    `sori-lyrics-offset:${syncedTrackId ?? ''}`,
+    storageMMKV,
+  )
+  const lyricsSyncIsCurrent =
+    lyricsSync !== undefined &&
+    lyricsSync.playbackId === lyricsPlaybackId &&
+    lyricsSync.trackId === syncedTrackId
+  const lyricsOffset =
+    (lyricsSyncIsCurrent ? lyricsOffsetPreview : undefined) ?? savedLyricsOffset ?? 0
+  const closeLyricsSync = useCallback(() => {
+    activeLyricsSync.current = undefined
+    setLyricsSync(undefined)
+    setLyricsOffsetPreview(undefined)
+  }, [])
+  useEffect(() => {
+    if (lyricsSync && !lyricsSyncIsCurrent) closeLyricsSync()
+  }, [
+    lyricsSync,
+    lyricsSyncIsCurrent,
+    closeLyricsSync,
+  ])
+
+  function canAdjustLyrics() {
+    if (!lyricsSyncIsCurrent || activeLyricsSync.current !== lyricsSync) return false
+    const state = usePlayerStore.getState()
+    return (
+      state.playbackId === lyricsPlaybackId && state.queue[state.trackIndex]?.id === syncedTrackId
+    )
+  }
+
+  function openLyricsSync() {
+    if (!syncedTrackId || lyricsPlaybackId === undefined) return
+    const state = usePlayerStore.getState()
+    if (
+      state.playbackId !== lyricsPlaybackId ||
+      state.queue[state.trackIndex]?.id !== syncedTrackId
+    )
+      return
+    const session = {
+      trackId: syncedTrackId,
+      playbackId: lyricsPlaybackId,
+    }
+    activeLyricsSync.current = session
+    setLyricsOffsetPreview(undefined)
+    setLyricsSync(session)
+    setMenuTrack(undefined)
+  }
+
   const menuTiming = useMenuTiming(!!menuTrack)
   const insets = useSafeAreaInsets()
   const animatedPosition = useSharedValue(0)
@@ -195,11 +268,13 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
     setIsOpen(false)
     setPanel(null)
     setMenuTrack(undefined)
+    closeLyricsSync()
     const collection = pendingCollection.current
     pendingCollection.current = null
     if (collection) openPlayerCollection(navigation.getRootState(), collection)
   }, [
     navigation,
+    closeLyricsSync,
   ])
 
   const navigateToArtist = useCallback(
@@ -232,7 +307,8 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isOpen || menuTrack || Platform.OS !== 'android') return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (panel) setPanel(null)
+      if (lyricsSyncIsCurrent) closeLyricsSync()
+      else if (panel) setPanel(null)
       else sheet.current?.dismiss()
       return true
     })
@@ -241,6 +317,8 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
     isOpen,
     menuTrack,
     panel,
+    lyricsSyncIsCurrent,
+    closeLyricsSync,
   ])
 
   return (
@@ -287,8 +365,32 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
         <PlayerSheetContent
           onNavigate={navigateToArtist}
           panel={panel}
-          onToggleQueue={() => setPanel((current) => (current === 'queue' ? null : 'queue'))}
-          onToggleLyrics={() => setPanel((current) => (current === 'lyrics' ? null : 'lyrics'))}
+          lyricsQuery={lyricsQuery}
+          lyricsOffset={lyricsOffset}
+          lyricsSyncControl={
+            lyricsSyncIsCurrent ? (
+              <LyricsSyncPanel
+                offsetMs={lyricsOffset}
+                onPreview={(value) => {
+                  if (canAdjustLyrics()) setLyricsOffsetPreview(value)
+                }}
+                onCommit={(value) => {
+                  if (!canAdjustLyrics()) return
+                  setSavedLyricsOffset(value || undefined)
+                  setLyricsOffsetPreview(undefined)
+                }}
+                onDone={closeLyricsSync}
+              />
+            ) : undefined
+          }
+          onToggleQueue={() => {
+            closeLyricsSync()
+            setPanel((current) => (current === 'queue' ? null : 'queue'))
+          }}
+          onToggleLyrics={() => {
+            closeLyricsSync()
+            setPanel((current) => (current === 'lyrics' ? null : 'lyrics'))
+          }}
           onOpenMenu={(track) => {
             menuTiming.start()
             setMenuTrack(track)
@@ -301,6 +403,15 @@ export function PlayerSheetProvider({ children }: { children: ReactNode }) {
         showFavorite={false}
         onClose={() => setMenuTrack(undefined)}
         onNavigate={navigateToCollection}
+        additionalActions={
+          syncedTrackId && syncedTrackId === menuTrack?.id ? (
+            <MenuAction
+              icon='options-outline'
+              label={t('Sincronizar letra')}
+              onPress={openLyricsSync}
+            />
+          ) : undefined
+        }
       />
     </PlayerSheetContext.Provider>
   )
@@ -315,12 +426,18 @@ export function usePlayerSheet() {
 function PlayerSheetContent({
   onNavigate,
   panel,
+  lyricsQuery,
+  lyricsOffset,
+  lyricsSyncControl,
   onToggleQueue,
   onToggleLyrics,
   onOpenMenu,
 }: {
   onNavigate: (collection: TrackDestination) => void
   panel: 'queue' | 'lyrics' | null
+  lyricsQuery: ReturnType<typeof LyricsHooks.useLyrics>
+  lyricsOffset: number
+  lyricsSyncControl?: ReactElement
   onToggleQueue: () => void
   onToggleLyrics: () => void
   onOpenMenu: (track: PlayerTrack) => void
@@ -357,7 +474,18 @@ function PlayerSheetContent({
   const queueVisible = panel === 'queue'
   const lyricsVisible = panel === 'lyrics'
   const panelVisible = panel !== null
-  const lyricsQuery = LyricsHooks.useLyrics(lyricsVisible ? track : undefined)
+  const editingLyricsSync = lyricsSyncControl !== undefined
+  const lyricsSyncInactiveStyle = useAnimatedStyle(() => ({
+    opacity: editingLyricsSync
+      ? 0
+      : lyricsVisible
+        ? withTiming(1, {
+            duration: LYRICS_HEADER_FADE_MS,
+            easing: Easing.out(Easing.quad),
+            reduceMotion: ReduceMotion.System,
+          })
+        : 1,
+  }))
   const syncedLyricsVisible = lyricsVisible && lyricsQuery.data?.kind === 'synced'
   const followWidth = useDerivedValue(() =>
     withTiming(syncedLyricsVisible ? GROUP_BUTTON_WIDTH : 0, {
@@ -443,7 +571,7 @@ function PlayerSheetContent({
           accessibilityRole='image'
           accessibilityLabel={t(playbackIndicatorLabel(playback))}
         >
-          <PlaybackIndicator state={playback} contrast />
+          <PlaybackIndicator state={playback} contrast animate={!lyricsSyncControl} />
         </View>
       )}
     </View>
@@ -479,49 +607,73 @@ function PlayerSheetContent({
     >
       <Animated.View
         style={[
-          styles.followButtonSlot,
-          followButtonStyle,
+          styles.actionGroupControls,
+          lyricsSyncInactiveStyle,
         ]}
-        pointerEvents={syncedLyricsVisible ? 'auto' : 'none'}
-        accessibilityElementsHidden={!syncedLyricsVisible}
-        importantForAccessibility={syncedLyricsVisible ? 'auto' : 'no-hide-descendants'}
+        pointerEvents={editingLyricsSync ? 'none' : 'box-none'}
+        accessibilityElementsHidden={editingLyricsSync}
+        importantForAccessibility={editingLyricsSync ? 'no-hide-descendants' : 'auto'}
       >
+        <Animated.View
+          style={[
+            styles.followButtonSlot,
+            followButtonStyle,
+          ]}
+          pointerEvents={syncedLyricsVisible ? 'auto' : 'none'}
+          accessibilityElementsHidden={!syncedLyricsVisible}
+          importantForAccessibility={syncedLyricsVisible ? 'auto' : 'no-hide-descendants'}
+        >
+          <Pressable
+            style={styles.groupButton}
+            disabled={!syncedLyricsVisible}
+            accessibilityRole='switch'
+            accessibilityLabel={t('Seguir la letra automáticamente')}
+            accessibilityState={{
+              checked: followingLyrics,
+            }}
+            onPress={() => setFollowingLyrics(!followingLyrics)}
+          >
+            <Ionicons
+              name={followingLyrics ? 'locate' : 'locate-outline'}
+              size={22}
+              color={controlColor}
+            />
+          </Pressable>
+        </Animated.View>
         <Pressable
           style={styles.groupButton}
-          disabled={!syncedLyricsVisible}
-          accessibilityRole='switch'
-          accessibilityLabel={t('Seguir la letra automáticamente')}
+          accessibilityRole='button'
+          accessibilityLabel={favorite ? t('Quitar de favoritos') : t('Agregar a favoritos')}
           accessibilityState={{
-            checked: followingLyrics,
+            selected: favorite,
           }}
-          onPress={() => setFollowingLyrics(!followingLyrics)}
+          onPress={() => toggleFavorite(track.id, track.catalogItem)}
         >
-          <Ionicons
-            name={followingLyrics ? 'locate' : 'locate-outline'}
-            size={22}
-            color={controlColor}
-          />
+          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={25} color={controlColor} />
+        </Pressable>
+        <Pressable
+          style={styles.groupButton}
+          accessibilityRole='button'
+          accessibilityLabel={t('Opciones de la canción')}
+          onPress={() => onOpenMenu(track)}
+        >
+          <Ionicons name='ellipsis-horizontal' size={25} color={controlColor} />
         </Pressable>
       </Animated.View>
-      <Pressable
-        style={styles.groupButton}
-        accessibilityRole='button'
-        accessibilityLabel={favorite ? t('Quitar de favoritos') : t('Agregar a favoritos')}
-        accessibilityState={{
-          selected: favorite,
-        }}
-        onPress={() => toggleFavorite(track.id, track.catalogItem)}
-      >
-        <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={25} color={controlColor} />
-      </Pressable>
-      <Pressable
-        style={styles.groupButton}
-        accessibilityRole='button'
-        accessibilityLabel={t('Opciones de la canción')}
-        onPress={() => onOpenMenu(track)}
-      >
-        <Ionicons name='ellipsis-horizontal' size={25} color={controlColor} />
-      </Pressable>
+      {editingLyricsSync && (
+        <Animated.View
+          entering={lyricsSyncFadeIn}
+          className='absolute inset-0 items-center justify-center px-[8px]'
+          pointerEvents='none'
+        >
+          <Text
+            className='text-center font-inter-regular text-[16px] text-onPrimary'
+            numberOfLines={1}
+          >
+            {t('Desfase')}
+          </Text>
+        </Animated.View>
+      )}
     </View>
   )
   const queueAction = (
@@ -650,7 +802,25 @@ function PlayerSheetContent({
       )}
       {panelVisible ? (
         <View className='flex-1 min-h-0 self-stretch gap-[16px]' pointerEvents='box-none'>
-          {trackMetadata}
+          <View pointerEvents='box-none'>
+            <Animated.View
+              pointerEvents={editingLyricsSync ? 'none' : 'box-none'}
+              accessibilityElementsHidden={editingLyricsSync}
+              importantForAccessibility={editingLyricsSync ? 'no-hide-descendants' : 'auto'}
+              style={lyricsSyncInactiveStyle}
+            >
+              {trackMetadata}
+            </Animated.View>
+            {lyricsSyncControl && (
+              <Animated.View
+                entering={lyricsSyncFadeIn}
+                pointerEvents='box-none'
+                style={StyleSheet.absoluteFill}
+              >
+                {lyricsSyncControl}
+              </Animated.View>
+            )}
+          </View>
           {queueVisible ? (
             <PlayerQueue />
           ) : (
@@ -658,6 +828,7 @@ function PlayerSheetContent({
               key={playbackId}
               track={track}
               query={lyricsQuery}
+              offsetMs={lyricsOffset}
               following={followingLyrics}
               onFollowingChange={setFollowingLyrics}
             />
@@ -806,6 +977,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 6,
+    flexShrink: 1,
+  },
+  actionGroupControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
     flexShrink: 1,
   },
   followButtonSlot: {

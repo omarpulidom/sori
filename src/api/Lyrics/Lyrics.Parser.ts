@@ -20,13 +20,18 @@ export function parseLrc(lrc: string): TimedLyric[] {
   return lines.some((line) => line.text) ? lines.sort((a, b) => a.startMs - b.startMs) : []
 }
 
-export function activeLyricIndex(lines: readonly TimedLyric[], positionMs: number) {
+export function activeLyricIndex(lines: readonly TimedLyric[], positionMs: number, offsetMs = 0) {
+  const adjustedPosition = positionMs - offsetMs
   let low = 0
   let high = lines.length
   while (low < high) {
     const middle = Math.floor((low + high) / 2)
-    if (lines[middle].startMs <= positionMs) low = middle + 1
+    if (lines[middle].startMs <= adjustedPosition) low = middle + 1
     else high = middle
   }
   return low - 1
+}
+
+export function lyricSeekPosition(line: TimedLyric, offsetMs: number, durationMs: number) {
+  return Math.max(0, Math.min(durationMs, line.startMs + offsetMs))
 }
