@@ -58,6 +58,11 @@ import {
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
+import {
+  PlaybackIndicator,
+  playbackIndicatorLabel,
+  playbackIndicatorState,
+} from '@/components/Elements/PlaybackIndicator'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { openPlayerCollection } from '@/lib/collectionNavigation'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
@@ -75,14 +80,6 @@ const SHEET_CORNER_RADIUS = 28
 // The two existing buttons each occupy 47 points inside the capsule's padding and border.
 const GROUP_BUTTON_WIDTH = 47
 const playerForeground = '#ffffff'
-const waveformHeights = [
-  7,
-  15,
-  22,
-  11,
-  18,
-  8,
-]
 // MaskedView's declarations reference the removed React Native NativeMethods type.
 const ArtworkMask = MaskedView as unknown as ComponentType<
   ViewProps & {
@@ -345,6 +342,7 @@ function PlayerSheetContent({
   const trackArtwork = useTrackArtwork(track)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const playRequested = usePlayerStore((state) => state.playRequested)
+  const playback = playbackIndicatorState(isPlaying, playRequested)
   const playbackId = usePlayerStore((state) => state.playbackId)
   const isLoading = playRequested === true && !isPlaying
   const togglePlaying = usePlayerStore((state) => state.togglePlaying)
@@ -439,35 +437,13 @@ function PlayerSheetContent({
           onNavigate={onNavigate}
         />
       </View>
-      {queueVisible && (
+      {panelVisible && (
         <View
-          style={[
-            styles.waveform,
-            {
-              opacity: isPlaying ? 0.76 : 0.42,
-            },
-          ]}
           accessible
           accessibilityRole='image'
-          accessibilityLabel={
-            isPlaying
-              ? t('Sonando ahora')
-              : playRequested
-                ? t('Cargando audio')
-                : t('Reproducción en pausa')
-          }
+          accessibilityLabel={t(playbackIndicatorLabel(playback))}
         >
-          {waveformHeights.map((barHeight, index) => (
-            <View
-              key={index}
-              style={[
-                styles.waveformBar,
-                {
-                  height: barHeight,
-                },
-              ]}
-            />
-          ))}
+          <PlaybackIndicator state={playback} contrast />
         </View>
       )}
     </View>
@@ -811,19 +787,6 @@ const styles = StyleSheet.create({
   queueArtist: {
     fontSize: 13,
     color: 'rgba(255, 255, 255, 0.76)',
-  },
-  waveform: {
-    width: 30,
-    height: 30,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2.5,
-  },
-  waveformBar: {
-    width: 1.8,
-    borderRadius: 1,
-    backgroundColor: playerForeground,
   },
   actionRow: {
     flexDirection: 'row',

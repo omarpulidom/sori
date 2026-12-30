@@ -34,10 +34,17 @@ import {
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
+import {
+  PlaybackIndicator,
+  type PlaybackIndicatorState,
+  playbackIndicatorLabel,
+  playbackIndicatorState,
+} from '@/components/Elements/PlaybackIndicator'
 import { ScrollEdgeMask } from '@/components/Elements/ScrollEdgeMask'
 import { GlossyStyles } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
+import { usePlayerStore } from '@/store/player'
 import { CollectionSummary, type SummaryStatus } from './CollectionSummary'
 import { useWheelMotion } from './useWheelMotion'
 import {
@@ -91,6 +98,8 @@ type WheelRowProps = {
   position: SharedValue<number>
   artworkRef?: RefObject<ComponentRef<typeof View> | null>
   hideArtwork: boolean
+  playback?: PlaybackIndicatorState
+  animatePlayback: boolean
   onLayout?: () => void
 }
 
@@ -101,6 +110,8 @@ const WheelRow = memo(function WheelRow({
   position,
   artworkRef,
   hideArtwork,
+  playback,
+  animatePlayback,
   onLayout,
 }: WheelRowProps) {
   const t = useTranslation()
@@ -163,6 +174,18 @@ const WheelRow = memo(function WheelRow({
           resizeMode='cover'
           className='w-full h-full rounded-full'
         />
+        {playback && (
+          <View
+            pointerEvents='none'
+            className='absolute inset-0 rounded-full items-center justify-center'
+            style={{
+              backgroundImage:
+                'linear-gradient(160deg, rgba(24, 28, 39, 0.36) 0%, rgba(24, 28, 39, 0.78) 55%, rgba(24, 28, 39, 0.62) 100%)',
+            }}
+          >
+            <PlaybackIndicator state={playback} contrast animate={animatePlayback} />
+          </View>
+        )}
         <View
           pointerEvents='none'
           className='absolute inset-0 rounded-full'
@@ -201,6 +224,8 @@ const WheelRows = memo(function WheelRows({
   onInitialReady,
   prepared,
   focused,
+  currentTrackIndex,
+  playback,
 }: {
   tracks: PlayerTrack[]
   keys: string[]
@@ -213,6 +238,8 @@ const WheelRows = memo(function WheelRows({
   onInitialReady: () => void
   prepared: boolean
   focused: boolean
+  currentTrackIndex: number
+  playback: PlaybackIndicatorState
 }) {
   const count = tracks.length
   const [center, setCenter] = useState(preparationIndex)
@@ -233,6 +260,8 @@ const WheelRows = memo(function WheelRows({
       position={position}
       artworkRef={index === transitionIndex ? targetArtwork : undefined}
       hideArtwork={transitioning && index === transitionIndex}
+      playback={!transitioning && index === currentTrackIndex ? playback : undefined}
+      animatePlayback={focused && index === currentTrackIndex}
       onLayout={!prepared && index === preparationIndex ? onInitialReady : undefined}
     />
   ))
@@ -247,6 +276,7 @@ export function TrackWheel({
   leadingSpace,
   topOverlap = 0,
   focusRequest,
+  currentTrackIndex = -1,
   trackMenuSource,
   summaryStatus,
   onPlay,
@@ -261,7 +291,7 @@ export function TrackWheel({
   focusRequest?: {
     index: number
   }
-  playingTrackId?: string
+  currentTrackIndex?: number
   trackMenuSource?: TrackMenuSource
   summaryStatus?: SummaryStatus
   onPlay: (index: number) => void
@@ -270,6 +300,9 @@ export function TrackWheel({
 
   const isScreenFocused = useIsFocused()
   const isFocused = active && isScreenFocused
+  const playback = usePlayerStore((state) =>
+    playbackIndicatorState(state.isPlaying, state.playRequested),
+  )
   const hasBeenFocused = useRef(isFocused)
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const insets = useSafeAreaInsets()
@@ -615,6 +648,8 @@ export function TrackWheel({
                   onInitialReady={onInitialReady}
                   prepared={initialReady}
                   focused={isFocused}
+                  currentTrackIndex={currentTrackIndex}
+                  playback={playback}
                 />
               </ScrollEdgeMask>
               <View
@@ -650,7 +685,7 @@ export function TrackWheel({
             <View
               accessible
               accessibilityRole='adjustable'
-              accessibilityLabel={`${selectedTrack.title}, ${catalogCredit(t, selectedTrack)}`}
+              accessibilityLabel={`${selectedTrack.title}, ${catalogCredit(t, selectedTrack)}${focalIndex === currentTrackIndex ? `, ${t(playbackIndicatorLabel(playback))}` : ''}`}
               accessibilityValue={{
                 min: 1,
                 max: tracks.length,

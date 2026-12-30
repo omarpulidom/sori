@@ -772,10 +772,10 @@ function CollectionContent({
       artist,
     ],
   )
-  const initialIndex = Math.max(
-    0,
-    sameQueue ? trackIndex : tracks.findIndex((track) => track.id === currentTrack?.id),
-  )
+  const currentTrackRow = sameQueue
+    ? trackIndex
+    : tracks.findIndex((track) => track.id === currentTrack?.id)
+  const initialIndex = Math.max(0, currentTrackRow)
   const scrollPosition = useSharedValue(initialIndex)
   const leadingSpace = useSharedValue(-1)
   const headerHeight = useSharedValue(0)
@@ -1113,7 +1113,6 @@ function CollectionContent({
     backFromCollection()
   }
 
-  const playingTrackId = isPlaying && sameQueue ? tracks[trackIndex]?.id : undefined
   const metadata = (numberOfLines?: number) => (
     <>
       <Text
@@ -1625,7 +1624,6 @@ function CollectionContent({
               }
               collection={{
                 currentIndex: sameQueue ? trackIndex : undefined,
-                playingTrackId,
                 bottomPadding: dockHeight,
                 trackMenuSource,
                 onPlay: playTrack,
@@ -1690,7 +1688,7 @@ function CollectionContent({
               leadingSpace={leadingSpace}
               topOverlap={compactHeaderInset}
               focusRequest={focusRequest}
-              playingTrackId={playingTrackId}
+              currentTrackIndex={currentTrackRow}
               trackMenuSource={trackMenuSource}
               summaryStatus={summaryStatus}
               onPlay={playTrack}

@@ -30,6 +30,11 @@ import {
   TrackOptionsMenu,
 } from '@/components/Elements/OptionsMenu/TrackOptionsMenu'
 import { useMenuTiming } from '@/components/Elements/OptionsMenu/useMenuTiming'
+import {
+  type PlaybackIndicatorState,
+  playbackIndicatorLabel,
+  playbackIndicatorState,
+} from '@/components/Elements/PlaybackIndicator'
 import type { VinylAlbum } from '@/components/Elements/RecentVinyls/RecentVinyls'
 import {
   TRACK_ACTIONS_CLASS,
@@ -90,6 +95,8 @@ const MusicRow = memo(function MusicRow({
   height,
   loading,
   playing,
+  playback,
+  animatePlayback,
   onSelect,
   onOptions,
   artworkRef,
@@ -105,6 +112,8 @@ const MusicRow = memo(function MusicRow({
   height?: number
   loading: boolean
   playing: boolean
+  playback?: PlaybackIndicatorState
+  animatePlayback: boolean
   onSelect: (item: MusicItem, index: number) => void
   artworkRef: ReturnType<typeof useCollectionArtwork>['artworkRef']
   isArtworkHidden: ReturnType<typeof useCollectionArtwork>['isArtworkHidden']
@@ -115,9 +124,10 @@ const MusicRow = memo(function MusicRow({
   const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
   const linkArtists = !isAlbum && added === undefined && !!item.catalogItem?.artists?.length
+  const playbackLabel = playback ? `, ${t(playbackIndicatorLabel(playback))}` : ''
   const selection = {
     accessibilityRole: 'button' as const,
-    accessibilityLabel: `${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : loading ? t('Cargando audio') : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}`,
+    accessibilityLabel: `${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : loading ? t('Cargando audio') : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}${playbackLabel}`,
     onPress: () => onSelect(item, index),
   }
   const downloadedIds = useTrackDownloads((state) => state.trackIds)
@@ -145,7 +155,13 @@ const MusicRow = memo(function MusicRow({
       {linkArtists ? (
         <View className={TRACK_DETAILS_CLASS}>
           <Pressable {...selection} className='absolute inset-0' />
-          <TrackRowDetails track={item} trackNumber={trackNumber} linkArtists />
+          <TrackRowDetails
+            track={item}
+            trackNumber={trackNumber}
+            playback={playback}
+            animatePlayback={animatePlayback}
+            linkArtists
+          />
         </View>
       ) : (
         <Pressable
@@ -155,7 +171,12 @@ const MusicRow = memo(function MusicRow({
           }
         >
           {!isAlbum ? (
-            <TrackRowDetails track={item} trackNumber={trackNumber} />
+            <TrackRowDetails
+              track={item}
+              trackNumber={trackNumber}
+              playback={playback}
+              animatePlayback={animatePlayback}
+            />
           ) : (
             <>
               <Artwork
@@ -287,7 +308,6 @@ export function MusicList({
     scrollOffset?: SharedValue<number>
     bottomPadding?: number
     currentIndex?: number
-    playingTrackId?: string
     onPlay: (index: number) => void
     trackMenuSource?: TrackMenuSource
   }
@@ -367,18 +387,21 @@ export function MusicList({
     menuSelection,
     menuItem,
   ])
-  const currentTrack = usePlayerStore((state) => state.queue[state.trackIndex])
-  const loadingId = usePlayerStore((s) =>
-    s.playRequested && !s.isPlaying ? s.queue[s.trackIndex]?.id : undefined,
+  const currentTrackId = usePlayerStore((state) => state.queue[state.trackIndex]?.id)
+  const playbackState = usePlayerStore((state) =>
+    playbackIndicatorState(state.isPlaying, state.playRequested),
   )
-  const activeIndex = usePlayerStore((s) => s.trackIndex)
-  const isPlaying = usePlayerStore((state) => state.isPlaying)
+  const focused = useIsFocused()
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
-  const playingTrackId = collection
-    ? collection.playingTrackId
-    : isPlaying
-      ? currentTrack?.id
-      : undefined
+  const queueRowIndex = collection?.currentIndex
+  const currentRowIndex = useMemo(
+    () => queueRowIndex ?? items.findIndex((item) => isTrack(item) && item.id === currentTrackId),
+    [
+      queueRowIndex,
+      items,
+      currentTrackId,
+    ],
+  )
   const List = onChooseCatalogSong ? LegendList<MusicItem> : TabLegendList<MusicItem>
   const tracks = useMemo(
     () => items.filter(isTrack),
@@ -461,39 +484,41 @@ export function MusicList({
   )
 
   const renderItem = useCallback(
-    ({ item, index }: LegendListRenderItemProps<MusicItem>) => (
-      <MusicRow
-        item={item}
-        index={index}
-        trackNumber={albumTrackNumbers?.get(item.id)}
-        height={getFixedItemSize(item)}
-        added={
-          onChooseCatalogSong && item.catalogItem
-            ? (addedCatalogIds?.has(item.catalogItem.id) ?? false)
-            : undefined
-        }
-        loading={
-          !onChooseCatalogSong &&
-          loadingId === item.id &&
-          (!collectionRow || collection?.currentIndex === index)
-        }
-        playing={playingTrackId === item.id && (!collectionRow || activeIndex === index)}
-        onSelect={selectItem}
-        onOptions={openOptions}
-        artworkRef={artworkRef}
-        isArtworkHidden={isArtworkHidden}
-        searchReleases={searchReleases}
-      />
-    ),
+    ({ item, index }: LegendListRenderItemProps<MusicItem>) => {
+      const playback = !onChooseCatalogSong && index === currentRowIndex ? playbackState : undefined
+      const controlsCurrent = !collectionRow || queueRowIndex === index
+      return (
+        <MusicRow
+          item={item}
+          index={index}
+          trackNumber={albumTrackNumbers?.get(item.id)}
+          height={getFixedItemSize(item)}
+          added={
+            onChooseCatalogSong && item.catalogItem
+              ? (addedCatalogIds?.has(item.catalogItem.id) ?? false)
+              : undefined
+          }
+          loading={controlsCurrent && playback === 'loading'}
+          playing={controlsCurrent && playback === 'playing'}
+          playback={playback}
+          animatePlayback={focused && playback === 'playing'}
+          onSelect={selectItem}
+          onOptions={openOptions}
+          artworkRef={artworkRef}
+          isArtworkHidden={isArtworkHidden}
+          searchReleases={searchReleases}
+        />
+      )
+    },
     [
       openOptions,
       albumTrackNumbers,
       getFixedItemSize,
       collectionRow,
-      collection?.currentIndex,
-      activeIndex,
-      loadingId,
-      playingTrackId,
+      queueRowIndex,
+      currentRowIndex,
+      playbackState,
+      focused,
       selectItem,
       artworkRef,
       isArtworkHidden,
@@ -521,7 +546,6 @@ export function MusicList({
     },
     [],
   )
-  const focused = useIsFocused()
   useReleasePrefetch(!focused || onChooseCatalogSong || albumId ? undefined : visibleTracks)
   const listProps = {
     onViewableItemsChanged,

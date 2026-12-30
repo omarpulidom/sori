@@ -35,16 +35,13 @@ export function TabTrackWheel({
   const { compact } = useTabDock()
   const queue = usePlayerStore((state) => state.queue)
   const trackIndex = usePlayerStore((state) => state.trackIndex)
-  const isPlaying = usePlayerStore((state) => state.isPlaying)
   const shuffleOrder = usePlayerStore((state) => state.shuffleOrder)
   const toggleTrackRow = usePlayerStore((state) => state.toggleTrackRow)
   const playQueue = usePlayerStore((state) => state.playQueue)
   const playQueueTrack = usePlayerStore((state) => state.playQueueTrack)
   const currentTrack = queue[trackIndex]
-  const initialIndex = Math.max(
-    0,
-    tracks.findIndex((track) => track.id === currentTrack?.id),
-  )
+  const firstCurrentTrackIndex = tracks.findIndex((track) => track.id === currentTrack?.id)
+  const initialIndex = Math.max(0, firstCurrentTrackIndex)
   const sameQueue =
     tracks.length === queue.length && tracks.every((track, index) => track.id === queue[index].id)
   const shuffleActive = sameQueue && shuffleOrder !== null
@@ -126,7 +123,7 @@ export function TabTrackWheel({
           leadingSpace={leadingSpace}
           topOverlap={topOverlap}
           focusRequest={focusRequest}
-          playingTrackId={isPlaying ? currentTrack?.id : undefined}
+          currentTrackIndex={sameQueue ? trackIndex : firstCurrentTrackIndex}
           onPlay={playTrack}
         />
       ) : (

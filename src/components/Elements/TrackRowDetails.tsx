@@ -3,6 +3,10 @@ import { Pressable, Text, View } from 'react-native'
 import { Colors } from '@/components/colors'
 import { ArtistCredit } from '@/components/Elements/ArtistCredit'
 import { Artwork, useTrackArtwork } from '@/components/Elements/Artwork/Artwork'
+import {
+  PlaybackIndicator,
+  type PlaybackIndicatorState,
+} from '@/components/Elements/PlaybackIndicator'
 import { useAppAccent } from '@/components/glossyStyles'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
@@ -21,11 +25,15 @@ export function TrackRowDetails({
   dark = false,
   trackNumber,
   linkArtists = false,
+  playback,
+  animatePlayback,
 }: {
   track?: PlayerTrack
   dark?: boolean
   trackNumber?: number
   linkArtists?: boolean
+  playback?: PlaybackIndicatorState
+  animatePlayback?: boolean
 }) {
   const t = useTranslation()
 
@@ -40,7 +48,7 @@ export function TrackRowDetails({
   return (
     <>
       <View pointerEvents='none' accessibilityElementsHidden={linkArtists}>
-        {trackNumber !== undefined ? (
+        {playback || trackNumber !== undefined ? (
           <View
             className='items-center justify-center'
             style={{
@@ -48,14 +56,18 @@ export function TrackRowDetails({
               height: size,
             }}
           >
-            <Text
-              className='font-inter-regular text-[12px]'
-              style={{
-                color: secondary,
-              }}
-            >
-              {trackNumber}
-            </Text>
+            {playback ? (
+              <PlaybackIndicator state={playback} compact animate={animatePlayback} />
+            ) : (
+              <Text
+                className='font-inter-regular text-[12px]'
+                style={{
+                  color: secondary,
+                }}
+              >
+                {trackNumber}
+              </Text>
+            )}
           </View>
         ) : track ? (
           <Artwork
