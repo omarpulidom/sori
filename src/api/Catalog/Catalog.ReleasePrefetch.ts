@@ -50,25 +50,31 @@ export function useReleasePrefetch(
 ) {
   useEffect(() => {
     if (!tracks) return
-    const job: Job = {
-      tracks:
-        'id' in tracks
-          ? [
-              tracks,
-            ]
-          : tracks,
+    return scheduleReleasePrefetch(
+      'id' in tracks
+        ? [
+            tracks,
+          ]
+        : tracks,
       current,
-    }
-    const timer = setTimeout(() => {
-      jobs.add(job)
-      void pump().catch(() => {})
-    }, 400)
-    return () => {
-      clearTimeout(timer)
-      jobs.delete(job)
-    }
+    )
   }, [
     tracks,
     current,
   ])
+}
+
+export function scheduleReleasePrefetch(tracks: readonly PlayerTrack[], current = false) {
+  const job: Job = {
+    tracks,
+    current,
+  }
+  const timer = setTimeout(() => {
+    jobs.add(job)
+    void pump().catch(() => {})
+  }, 400)
+  return () => {
+    clearTimeout(timer)
+    jobs.delete(job)
+  }
 }

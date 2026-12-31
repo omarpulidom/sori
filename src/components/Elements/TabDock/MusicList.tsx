@@ -6,7 +6,7 @@ import {
 } from '@legendapp/list/react-native'
 import type { AnimatedLegendListProps } from '@legendapp/list/reanimated'
 import { useIsFocused } from 'expo-router'
-import { memo, type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Pressable,
   type ScrollView,
@@ -15,6 +15,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
+import { GestureDetector } from 'react-native-gesture-handler'
 import {
   type SharedValue,
   scrollTo,
@@ -22,7 +23,7 @@ import {
   useAnimatedRef,
   useSharedValue,
 } from 'react-native-reanimated'
-import { useReleasePrefetch } from '@/api/Catalog/Catalog.ReleasePrefetch'
+import { scheduleReleasePrefetch } from '@/api/Catalog/Catalog.ReleasePrefetch'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import { Colors } from '@/components/colors'
 import { Artwork } from '@/components/Elements/Artwork/Artwork'
@@ -54,11 +55,13 @@ import {
 } from '@/components/Elements/TrackRowDetails'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
 import type { PlayerTrack } from '@/lib/musicData'
+import { useVisibleStore } from '@/lib/useVisibleStore'
 import { usePlayerStore } from '@/store/player'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
+import { useTrackLibrary, useTrackLibraryStatusReader } from '@/store/trackLibrary'
 import { TabLegendList } from './DockContext'
 import { MusicItemMenu } from './MusicItemMenu'
+import { TrackQueueSwipe, useTrackQueueSwipe } from './TrackQueueSwipe'
 
 type MusicListCollection = VinylAlbum & {
   collectionKind: 'artist' | 'playlist'
@@ -110,10 +113,16 @@ const MusicRow = memo(function MusicRow({
   isArtworkHidden,
   added,
   searchReleases,
+  inLibrary,
+  favorite,
+  downloaded,
 }: {
   item: MusicItem
   added?: boolean
   searchReleases?: readonly CatalogItem[]
+  inLibrary?: boolean
+  favorite?: boolean
+  downloaded?: boolean
   index: number
   trackNumber?: number
   height?: number
@@ -128,22 +137,15 @@ const MusicRow = memo(function MusicRow({
 }) {
   const t = useTranslation()
 
-  const albumCollection = itemCollection(item)
   const isAlbum = !isTrack(item)
+  const albumCollection = isAlbum ? itemCollection(item) : undefined
   const linkArtists = !isAlbum && added === undefined && !!item.catalogItem?.artists?.length
   const playbackLabel = playback ? `, ${t(playbackIndicatorLabel(playback))}` : ''
   const selection = {
     accessibilityRole: 'button' as const,
-    accessibilityLabel: `${isAlbum ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : loading ? t('Cargando audio') : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}${playbackLabel}`,
+    accessibilityLabel: `${albumCollection ? (albumCollection.kind === 'artist' ? t('Ir al artista') : albumCollection.kind === 'playlist' ? t('Ir a la playlist') : t('Ir al álbum')) : added !== undefined ? (added ? t('Agregada a la playlist') : t('Agregar a playlist')) : loading ? t('Cargando audio') : playing ? t('Pausar') : t('Reproducir')} ${item.title}, ${catalogCredit(t, item)}${playbackLabel}`,
     onPress: () => onSelect(item, index),
   }
-  const downloadedIds = useTrackDownloads((state) => state.trackIds)
-  const { inLibrary, favorite, downloaded } = useTrackLibraryStatus(
-    !isAlbum ? item : undefined,
-    downloadedIds,
-  )
-  const setMembership = useTrackLibrary((state) => state.setMembership)
-  const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   return (
     <View
       className={
@@ -185,29 +187,31 @@ const MusicRow = memo(function MusicRow({
               animatePlayback={animatePlayback}
             />
           ) : (
-            <>
-              <Artwork
-                ref={artworkRef(albumCollection)}
-                source={item.artwork}
-                size={52}
-                className={
-                  albumCollection.kind === 'artist'
-                    ? 'w-[52px] h-[52px] rounded-full'
-                    : 'w-[52px] h-[52px] rounded-[5px]'
-                }
-                style={{
-                  opacity: isArtworkHidden(albumCollection) ? 0 : 1,
-                }}
-              />
-              <View className='flex-1 min-w-0 gap-[4px]'>
-                <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
-                  {item.title}
-                </Text>
-                <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
-                  {catalogCredit(t, item)}
-                </Text>
-              </View>
-            </>
+            albumCollection && (
+              <>
+                <Artwork
+                  ref={artworkRef(albumCollection)}
+                  source={item.artwork}
+                  size={52}
+                  className={
+                    albumCollection.kind === 'artist'
+                      ? 'w-[52px] h-[52px] rounded-full'
+                      : 'w-[52px] h-[52px] rounded-[5px]'
+                  }
+                  style={{
+                    opacity: isArtworkHidden(albumCollection) ? 0 : 1,
+                  }}
+                />
+                <View className='flex-1 min-w-0 gap-[4px]'>
+                  <Text className='font-inter-semibold text-[15px] text-primary' numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  <Text className='font-inter-regular text-[12px] text-muted' numberOfLines={1}>
+                    {catalogCredit(t, item)}
+                  </Text>
+                </View>
+              </>
+            )
           )}
         </Pressable>
       )}
@@ -239,15 +243,19 @@ const MusicRow = memo(function MusicRow({
                     accessibilityLabel={t('Agregar a biblioteca {title}', {
                       title: item.title,
                     })}
-                    onPress={() => setMembership(item.id, true, item.catalogItem, searchReleases)}
+                    onPress={() =>
+                      useTrackLibrary
+                        .getState()
+                        .setMembership(item.id, true, item.catalogItem, searchReleases)
+                    }
                   >
                     <Ionicons name='add' size={trackAddIconSize} color={Colors.trackAction} />
                   </Pressable>
                 ))}
               <TrackFavoriteButton
                 title={item.title}
-                favorite={favorite}
-                onPress={() => toggleFavorite(item.id, item.catalogItem)}
+                favorite={!!favorite}
+                onPress={() => useTrackLibrary.getState().toggleFavorite(item.id, item.catalogItem)}
               />
             </>
           )}
@@ -292,7 +300,7 @@ export function MusicList({
   keyboardDismissMode,
   searchReleases,
 }: {
-  listRef?: React.Ref<LegendListRef>
+  listRef?: React.RefObject<LegendListRef | null>
   initialScrollOffset?: number
   items: MusicItem[]
   header?: ReactElement
@@ -356,6 +364,36 @@ export function MusicList({
     item: MusicItem
     index: number
   } | null>(null)
+  const nativeList = useRef<LegendListRef>(null)
+  const setListRef = useCallback(
+    (list: LegendListRef | null) => {
+      nativeList.current = list
+      if (listRef) listRef.current = list
+    },
+    [
+      listRef,
+    ],
+  )
+  const focused = useIsFocused()
+  const downloadedIds = useVisibleStore(focused, useTrackDownloads, (state) => state.trackIds)
+  const trackLibraryStatus = useTrackLibraryStatusReader(downloadedIds, focused)
+  const trackAt = useCallback(
+    (index: number) => {
+      const row = items[index]
+      return row && isTrack(row) ? row : undefined
+    },
+    [
+      items,
+    ],
+  )
+  const {
+    gesture: swipeGesture,
+    selection: swipeSelection,
+    translation: swipeTranslation,
+    width: swipeWidth,
+    hasQueue,
+    close: closeActiveSwipe,
+  } = useTrackQueueSwipe(nativeList, trackAt, focused && !onChooseCatalogSong)
   const currentMenuItem = menuSelection ? items[menuSelection.index] : undefined
   const menuItem =
     menuSelection &&
@@ -367,10 +405,12 @@ export function MusicList({
   const menuTiming = useMenuTiming(!!(menuItem && isTrack(menuItem)))
   const openOptions = useCallback(
     (selection: { item: MusicItem; index: number }) => {
+      closeActiveSwipe()
       if (isTrack(selection.item)) menuTiming.start()
       setMenuSelection(selection)
     },
     [
+      closeActiveSwipe,
       menuTiming,
     ],
   )
@@ -400,7 +440,6 @@ export function MusicList({
   const playbackState = usePlayerStore((state) =>
     playbackIndicatorState(state.isPlaying, state.playRequested),
   )
-  const focused = useIsFocused()
   const { artworkRef, openCollection, isArtworkHidden } = useCollectionArtwork()
   const queueRowIndex = collection?.currentIndex
   const currentRowIndex = useMemo(
@@ -481,17 +520,18 @@ export function MusicList({
     ({ item, index }: LegendListRenderItemProps<MusicItem>) => {
       const playback = !onChooseCatalogSong && index === currentRowIndex ? playbackState : undefined
       const controlsCurrent = !collectionRow || queueRowIndex === index
-      return (
+      const added =
+        onChooseCatalogSong && item.catalogItem
+          ? (addedCatalogIds?.has(item.catalogItem.id) ?? false)
+          : undefined
+      const status = isTrack(item) && added === undefined ? trackLibraryStatus(item) : undefined
+      const row = (
         <MusicRow
           item={item}
           index={index}
           trackNumber={albumRows && isTrack(item) ? item.albumTrackNumber : undefined}
           height={getFixedItemSize(item)}
-          added={
-            onChooseCatalogSong && item.catalogItem
-              ? (addedCatalogIds?.has(item.catalogItem.id) ?? false)
-              : undefined
-          }
+          added={added}
           loading={controlsCurrent && playback === 'loading'}
           playing={controlsCurrent && playback === 'playing'}
           playback={playback}
@@ -501,7 +541,24 @@ export function MusicList({
           artworkRef={artworkRef}
           isArtworkHidden={isArtworkHidden}
           searchReleases={searchReleases}
+          inLibrary={status?.inLibrary}
+          favorite={status?.favorite}
+          downloaded={status?.downloaded}
         />
+      )
+
+      return swipeSelection?.index === index && swipeSelection.track === item ? (
+        <TrackQueueSwipe
+          selection={swipeSelection}
+          hasQueue={hasQueue}
+          width={swipeWidth}
+          translation={swipeTranslation}
+          close={closeActiveSwipe}
+        >
+          {row}
+        </TrackQueueSwipe>
+      ) : (
+        row
       )
     },
     [
@@ -519,10 +576,31 @@ export function MusicList({
       onChooseCatalogSong,
       addedCatalogIds,
       searchReleases,
+      swipeSelection,
+      swipeWidth,
+      swipeTranslation,
+      closeActiveSwipe,
+      hasQueue,
+      trackLibraryStatus,
     ],
   )
 
-  const [visibleTracks, setVisibleTracks] = useState<PlayerTrack[]>([])
+  const visibleTracks = useRef<PlayerTrack[]>([])
+  const cancelPrefetch = useRef<(() => void) | undefined>(undefined)
+  const prefetchVisible = focused && !onChooseCatalogSong && !albumRows
+  useEffect(() => {
+    if (!prefetchVisible) return
+    if (visibleTracks.current.length) {
+      cancelPrefetch.current?.()
+      cancelPrefetch.current = scheduleReleasePrefetch(visibleTracks.current)
+    }
+    return () => {
+      cancelPrefetch.current?.()
+      cancelPrefetch.current = undefined
+    }
+  }, [
+    prefetchVisible,
+  ])
   const onViewableItemsChanged = useCallback(
     ({
       viewableItems,
@@ -532,19 +610,25 @@ export function MusicList({
       }[]
     }) => {
       const visible = viewableItems.map((row) => row.item).filter(isTrack)
-      setVisibleTracks((old) =>
-        old.length === visible.length && old.every((item, i) => item === visible[i])
-          ? old
-          : visible,
+      if (
+        visibleTracks.current.length === visible.length &&
+        visibleTracks.current.every((item, index) => item === visible[index])
       )
+        return
+      visibleTracks.current = visible
+      cancelPrefetch.current?.()
+      cancelPrefetch.current =
+        prefetchVisible && visible.length ? scheduleReleasePrefetch(visible) : undefined
     },
-    [],
+    [
+      prefetchVisible,
+    ],
   )
-  useReleasePrefetch(!focused || onChooseCatalogSong || albumRows ? undefined : visibleTracks)
   const listProps = {
     onViewableItemsChanged,
     data: items,
     onEndReached,
+    onScrollBeginDrag: closeActiveSwipe,
     keyboardShouldPersistTaps: 'handled' as const,
     keyboardDismissMode,
     keyExtractor,
@@ -564,45 +648,54 @@ export function MusicList({
     maintainVisibleContentPosition: false,
   }
 
+  const list = collection ? (
+    <TabLegendList
+      {...listProps}
+      ref={setListRef}
+      topInset={topInset}
+      ListHeaderComponent={collection.header}
+      ListHeaderComponentStyle={
+        collection.fullWidthHeader
+          ? {
+              marginHorizontal: -COLLECTION_LIST_INSET,
+            }
+          : undefined
+      }
+      ListFooterComponent={collection.footer}
+      contentInsetAdjustmentBehavior={collection.fullWidthHeader || topInset ? 'never' : undefined}
+      refScrollView={trackScrollOffset ? nativeScrollRef : undefined}
+      scrollOffset={trackScrollOffset ? scrollOffset : undefined}
+      contentContainerStyle={{
+        paddingHorizontal: COLLECTION_LIST_INSET,
+        paddingBottom: 16 + (collection.bottomPadding ?? 0),
+      }}
+    />
+  ) : (
+    <List
+      ref={setListRef}
+      initialScrollOffset={initialScrollOffset}
+      {...listProps}
+      fadeEdges
+      topFadeHeight={topFadeHeight}
+      topInset={topInset}
+      ListHeaderComponent={header}
+      ListFooterComponent={footer}
+      contentContainerStyle={{
+        paddingHorizontal: 22,
+      }}
+    />
+  )
+
   return (
     <>
-      {collection ? (
-        <TabLegendList
-          {...listProps}
-          topInset={topInset}
-          ListHeaderComponent={collection.header}
-          ListHeaderComponentStyle={
-            collection.fullWidthHeader
-              ? {
-                  marginHorizontal: -COLLECTION_LIST_INSET,
-                }
-              : undefined
-          }
-          ListFooterComponent={collection.footer}
-          contentInsetAdjustmentBehavior={
-            collection.fullWidthHeader || topInset ? 'never' : undefined
-          }
-          refScrollView={trackScrollOffset ? nativeScrollRef : undefined}
-          scrollOffset={trackScrollOffset ? scrollOffset : undefined}
-          contentContainerStyle={{
-            paddingHorizontal: COLLECTION_LIST_INSET,
-            paddingBottom: 16 + (collection.bottomPadding ?? 0),
-          }}
-        />
+      {onChooseCatalogSong ? (
+        list
       ) : (
-        <List
-          ref={listRef}
-          initialScrollOffset={initialScrollOffset}
-          {...listProps}
-          fadeEdges
-          topFadeHeight={topFadeHeight}
-          topInset={topInset}
-          ListHeaderComponent={header}
-          ListFooterComponent={footer}
-          contentContainerStyle={{
-            paddingHorizontal: 22,
-          }}
-        />
+        <GestureDetector gesture={swipeGesture} touchAction='pan-y'>
+          <View className='flex-1' collapsable={false}>
+            {list}
+          </View>
+        </GestureDetector>
       )}
       <MusicItemMenu
         additionalActions={recentSearchAction}

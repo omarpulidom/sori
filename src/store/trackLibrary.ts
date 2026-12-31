@@ -238,6 +238,23 @@ export function useTrackLibraryStatus(
   return trackStatus(track, index, albums)
 }
 
+export function useTrackLibraryStatusReader(downloadedIds: ReadonlySet<string>, visible: boolean) {
+  const { index, albums } = useRecordingIndex(downloadedIds, visible)
+  return useMemo(() => {
+    const statuses = new WeakMap<PlayerTrack, ReturnType<typeof trackStatus>>()
+    return (track: PlayerTrack) => {
+      const cached = statuses.get(track)
+      if (cached) return cached
+      const status = trackStatus(track, index, albums)
+      statuses.set(track, status)
+      return status
+    }
+  }, [
+    index,
+    albums,
+  ])
+}
+
 export function useTracksOutsideLibrary(
   tracks: readonly PlayerTrack[],
   downloadedIds: ReadonlySet<string>,

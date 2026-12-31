@@ -363,6 +363,7 @@ export function TabLegendList<Item>({
   | 'recycleItems'
   | 'maintainVisibleContentPosition'
   | 'onEndReached'
+  | 'onScrollBeginDrag'
   | 'keyboardShouldPersistTaps'
   | 'keyboardDismissMode'
 > & {
