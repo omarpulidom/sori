@@ -98,13 +98,14 @@ sesión anónima puede generar otro ID.
 
 Sori inicia el envío al entrar en primer plano y registra los tiempos, las
 confirmaciones y los reintentos como eventos `diagnostics_sync`. Envía los
-incidentes con su ventana de contexto y actualiza un resumen por sesión. También
-sincroniza todos los eventos del diario en bloques gzip por sesión y secuencia.
+incidentes con referencias al diario y un extracto breve, y actualiza un resumen
+por sesión. El diario, los resúmenes y las incidencias se envían en gzip.
+Los eventos completos se guardan en bloques del diario por sesión y secuencia.
 Supabase devuelve la última secuencia confirmada y Sori conserva ese dato entre
 reinicios. Los eventos no confirmados se vuelven a intentar cuando abras la app
 con conexión. Cuando
-un comando queda bloqueado por una interrupción, adjunta también su inicio y la
-notificación de iOS disponibles en el diario, aunque sean anteriores a la ventana.
+un comando queda bloqueado por una interrupción, incluye referencias a su inicio
+y a la notificación de iOS disponibles, aunque sean anteriores a la ventana.
 El diario que respalda el reintento conserva
 hasta siete días o 12 MiB, lo que ocurra primero. El registro está siempre activo.
 Al abrir Sori con una nueva versión o compilación, se borran el diario local y las
@@ -114,10 +115,13 @@ recibidas en Supabase siguen el borrado diario de registros de más de 14 días,
 programado a las 04:25 UTC.
 
 El servidor acepta hasta 5 MiB por instalación por día UTC, sin tope compartido.
-Para el diario cuentan los bytes gzip de los bloques aceptados por primera vez.
-Los resúmenes e informes existentes se contabilizan por su tamaño JSON. El
-servidor limita por separado cada bloque gzip y su contenido descomprimido a
-192 KiB. Los límites se comparten entre el diario y el envío anterior.
+Para el diario cuentan los bytes gzip de los tramos nuevos aceptados. Para los
+resúmenes e incidencias comprimidos cuentan los bytes gzip de cada registro nuevo
+o revisado que se guarda. Los clientes anteriores siguen contabilizando sus
+reportes por tamaño JSON. Todos los formatos comparten el presupuesto diario.
+El servidor limita por separado cada bloque gzip y su contenido descomprimido a
+192 KiB. Aplicar la migración actualizada y desplegar `diagnostics-ingest` antes
+de distribuir el cliente que envía reportes comprimidos.
 El trabajo de limpieza emite una advertencia en los registros de Postgres si la tabla,
 el diario y sus índices suman 100 MB. Consulta el tamaño en
 `public.sori_diagnostics_storage` y el resultado de la tarea en **Integrations → Cron**.
@@ -171,7 +175,14 @@ order by occurred_at desc
 limit 50;
 ```
 
-Para recuperar todos los eventos de un incidente dividido, consulta las partes
+Para recuperar el contexto de una incidencia comprimida, usa los rangos
+inclusivos `[primeraSecuencia, últimaSecuencia]` de `payload->'contextRanges'`.
+Lee el diario de la misma instalación y sesión y selecciona los eventos cuyas
+secuencias estén dentro de esos rangos. El registro completo está en
+`encode(record_gzip, 'base64')`. Al descomprimirlo, `payload.keyEvents` contiene
+los eventos esenciales para consultar la incidencia si faltan bloques del diario.
+
+Para recuperar los eventos de un incidente antiguo dividido, consulta las partes
 con la misma instalación, sesión, `revision`,
 `payload->'incident'->>'firstSequence'` y `payload->>'contextId'` de la parte 0.
 Ordénalas por `(payload->>'part')::int`. La parte 0 se confirma al final.

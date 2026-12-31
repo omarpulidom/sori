@@ -1,3 +1,4 @@
+import { gzipSync, strToU8 } from 'fflate'
 import type { DiagnosticEvent } from './events'
 
 type Event = Omit<DiagnosticEvent, 'fields'> & {
@@ -44,8 +45,10 @@ type Receipt = {
 
 export type Receipts = Record<string, Receipt>
 
-const MAX_BATCH_CHARS = 80_000
-const MAX_CONTEXT_CHARS = 64_000
+export const DIAGNOSTIC_RECORDS_GZIP = 'application/x-sori-diagnostics+gzip'
+const MAX_BATCH_BYTES = 80_000
+const MAX_CONTEXT_RANGES = 128
+const MAX_KEY_EVENTS = 6
 export const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 
 export function receiptKey(record: UploadRecord) {
@@ -115,6 +118,91 @@ function compareEventTime(first: Event, second: Event) {
   return first.timestampMs - second.timestampMs || first.sequence - second.sequence
 }
 
+function contextRanges(events: readonly Event[]) {
+  const sequences = [
+    ...new Set(events.map((event) => event.sequence)),
+  ].sort((a, b) => a - b)
+  const ranges: [
+    number,
+    number,
+  ][] = []
+  for (const sequence of sequences) {
+    const last = ranges.at(-1)
+    // An unusually fragmented window degrades to a wider final range.
+    if (last && (sequence === last[1] + 1 || ranges.length === MAX_CONTEXT_RANGES))
+      last[1] = sequence
+    else
+      ranges.push([
+        sequence,
+        sequence,
+      ])
+  }
+  return ranges
+}
+
+function keyIncidentEvents(events: readonly Event[], incident: Incident) {
+  const first = events.find((event) => event.sequence === incident.firstSequence)
+  const last = events.find((event) => event.sequence === incident.lastSequence)
+  const origins = events.filter((event) => event.timestampMs < incident.windowStartMs)
+  return [
+    ...new Set([
+      first,
+      last,
+      ...origins.slice(-2),
+      ...events.slice(-2),
+    ]),
+  ]
+    .filter((event): event is Event => event !== undefined)
+    .slice(0, MAX_KEY_EVENTS)
+    .sort(compareEventTime)
+    .map(({ sequence, timestampMs, component, event, level, fields }) => ({
+      sequence,
+      timestampMs,
+      component,
+      event,
+      level,
+      fields: Object.fromEntries(
+        Object.entries(fields)
+          .filter(
+            ([name, value]) =>
+              [
+                'result',
+                'reason',
+                'state',
+                'positionMs',
+                'errorCode',
+                'status',
+                'intent',
+                'playing',
+                'type',
+              ].includes(name) &&
+              (typeof value === 'string' ||
+                typeof value === 'number' ||
+                typeof value === 'boolean'),
+          )
+          .map(([name, value]) => [
+            name,
+            typeof value === 'string' ? value.slice(0, 120) : value,
+          ]),
+      ),
+    }))
+}
+
+export function encodeDiagnosticRecords(records: readonly UploadRecord[]) {
+  return gzipSync(
+    strToU8(
+      JSON.stringify({
+        schemaVersion: 2,
+        records,
+      }),
+    ),
+    {
+      level: 6,
+      mtime: 0,
+    },
+  )
+}
+
 export function* pendingUploadBatches(
   report: JournalReport,
   receipts: Receipts,
@@ -147,17 +235,17 @@ export function* pendingUploadBatches(
     }
   >()
   let batch: UploadRecord[] = []
-  let chars = 0
+  let bytes = 0
   function* enqueue(record: UploadRecord) {
     if ((receipts[receiptKey(record)]?.revision ?? 0) >= record.revision) return
-    const size = JSON.stringify(record).length + 1
-    if (batch.length && (chars + size > MAX_BATCH_CHARS || batch.length >= 32)) {
+    const size = strToU8(JSON.stringify(record)).byteLength + 1
+    if (batch.length && (bytes + size > MAX_BATCH_BYTES || batch.length >= 32)) {
       yield batch
       batch = []
-      chars = 0
+      bytes = 0
     }
     batch.push(record)
-    chars += size
+    bytes += size
   }
 
   for (const [sessionId, events] of sessions) {
@@ -236,43 +324,22 @@ export function* pendingUploadBatches(
       continue
     }
 
-    const parts: Event[][] = [
-      [],
-    ]
-    let contextChars = 0
-    for (const event of incidentContext(events, incident)) {
-      const size = JSON.stringify(event).length + 1
-      if (contextChars + size > MAX_CONTEXT_CHARS && parts[parts.length - 1].length) {
-        parts.push([])
-        contextChars = 0
-      }
-      parts[parts.length - 1].push(event)
-      contextChars += size
-    }
-
-    const firstContext = parts[0][0]?.sequence ?? 0
-    const lastPart = parts[parts.length - 1]
-    const lastContext = lastPart[lastPart.length - 1]?.sequence ?? 0
-    const contextId = `${firstContext}-${lastContext}`
-
-    // Send part 0 last. Its receipt means every part of this incident was stored.
-    for (let part = parts.length - 1; part >= 0; part -= 1) {
-      yield* enqueue({
-        ...metadata,
-        session_id: incident.sessionId,
-        kind: 'incident',
-        record_id: part === 0 ? firstId : `${incident.firstSequence}-${part}-${contextId}`,
-        revision: incident.lastSequence,
-        occurred_at: new Date(incident.lastTimestampMs).toISOString(),
-        payload: {
-          incident,
-          part,
-          partCount: parts.length,
-          contextId,
-          events: parts[part],
-        },
-      })
-    }
+    const context = incidentContext(events, incident)
+    yield* enqueue({
+      ...metadata,
+      session_id: incident.sessionId,
+      kind: 'incident',
+      record_id: firstId,
+      revision: incident.lastSequence,
+      occurred_at: new Date(incident.lastTimestampMs).toISOString(),
+      payload: {
+        incident,
+        part: 0,
+        partCount: 1,
+        contextRanges: contextRanges(context),
+        keyEvents: keyIncidentEvents(context, incident),
+      },
+    })
   }
   if (batch.length) yield batch
 }

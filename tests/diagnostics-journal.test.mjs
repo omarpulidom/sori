@@ -167,3 +167,47 @@ test('gzip ingest verifies authorization, enforces both byte ceilings and return
   expect(limited.status).toBe(429)
   expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0)
 })
+
+test('a journal retry with a growing suffix only submits the unconfirmed events for storage', async () => {
+  const blocks = []
+  const handler = createDiagnosticsHandler(config, async (url, options) => {
+    if (url.endsWith('/user')) {
+      return Response.json({
+        id: 'verified-installation',
+        is_anonymous: true,
+      })
+    }
+    const { p_gzip } = JSON.parse(options.body)
+    const { events } = JSON.parse(strFromU8(gunzipSync(Buffer.from(p_gzip, 'base64'))))
+    blocks.push(events.map((event) => event.sequence))
+    return Response.json({
+      status: 'ok',
+      confirmedThrough: blocks.length === 1 ? 160 : 170,
+    })
+  })
+  const bytes = encodeJournalChunk({
+    sessionId: 'session-a',
+    events: [
+      event(100),
+      event(160),
+      event(161),
+      event(170),
+    ],
+  })
+  const response = await handler(request(bytes))
+  expect(await response.json()).toEqual({
+    confirmedThrough: 170,
+  })
+  expect(blocks).toEqual([
+    [
+      100,
+      160,
+      161,
+      170,
+    ],
+    [
+      161,
+      170,
+    ],
+  ])
+})

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 import { Buffer } from 'node:buffer'
-import { gunzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 
 const MAX_BYTES = 256 * 1024
 const MAX_RECORDS = 32
@@ -9,6 +9,9 @@ const RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const MAX_JOURNAL_GZIP_BYTES = 192 * 1024
 const MAX_JOURNAL_JSON_BYTES = 192 * 1024
 const MAX_JOURNAL_EVENTS = 256
+const RECORDS_GZIP = 'application/x-sori-diagnostics+gzip'
+const MAX_CONTEXT_RANGES = 128
+const MAX_KEY_EVENTS = 6
 
 type Config = {
   url: string
@@ -134,36 +137,80 @@ function journalMetadata(body: unknown, now: number) {
   }
 }
 
-async function readJournalChunk(request: Request, now: number) {
+async function readGzip(request: Request) {
   if (Number(request.headers.get('Content-Length')) > MAX_JOURNAL_GZIP_BYTES) throw new RangeError()
   const gzip = await readBytes(request.body, MAX_JOURNAL_GZIP_BYTES)
   const plain = gunzipSync(gzip, {
     maxOutputLength: MAX_JOURNAL_JSON_BYTES,
   })
   if (plain.byteLength > MAX_JOURNAL_JSON_BYTES) throw new RangeError()
-  const metadata = journalMetadata(
-    JSON.parse(
+  return {
+    body: JSON.parse(
       new TextDecoder('utf-8', {
         fatal: true,
       }).decode(plain),
-    ),
-    now,
-  )
-  return {
-    ...metadata,
-    p_gzip: Buffer.from(gzip.buffer, gzip.byteOffset, gzip.byteLength).toString('base64'),
-    p_raw_bytes: plain.byteLength,
+    ) as unknown,
+    gzip,
+    rawBytes: plain.byteLength,
   }
+}
+
+function journalParameters(body: unknown, gzip: Uint8Array, rawBytes: number, now: number) {
+  return {
+    ...journalMetadata(body, now),
+    p_gzip: Buffer.from(gzip.buffer, gzip.byteOffset, gzip.byteLength).toString('base64'),
+    p_raw_bytes: rawBytes,
+  }
+}
+
+function validCompactContext(payload: Record<string, unknown>) {
+  if (
+    payload.part !== 0 ||
+    payload.partCount !== 1 ||
+    !Array.isArray(payload.contextRanges) ||
+    payload.contextRanges.length > MAX_CONTEXT_RANGES ||
+    !Array.isArray(payload.keyEvents) ||
+    payload.keyEvents.length > MAX_KEY_EVENTS
+  )
+    return false
+  let previous = 0
+  for (const range of payload.contextRanges) {
+    if (!Array.isArray(range) || range.length !== 2) return false
+    const [first, last] = range
+    if (
+      typeof first !== 'number' ||
+      typeof last !== 'number' ||
+      !Number.isSafeInteger(first) ||
+      !Number.isSafeInteger(last) ||
+      first <= previous ||
+      last < first
+    )
+      return false
+    previous = last
+  }
+  return payload.keyEvents.every(
+    (event) =>
+      object(event) &&
+      Number.isSafeInteger(event.sequence) &&
+      Number(event.sequence) > 0 &&
+      typeof event.timestampMs === 'number' &&
+      Number.isFinite(event.timestampMs) &&
+      typeof event.component === 'string' &&
+      typeof event.event === 'string' &&
+      object(event.fields),
+  )
 }
 
 function validRecords(
   value: unknown,
   now: number,
+  compressed = false,
 ): value is {
   records: Record<string, unknown>[]
 } {
   if (
     !object(value) ||
+    (compressed && value.schemaVersion !== 2) ||
     !Array.isArray(value.records) ||
     !value.records.length ||
     value.records.length > MAX_RECORDS
@@ -213,7 +260,7 @@ function validRecords(
       if (
         !/^\d{1,16}-(?:0|[1-9]\d{0,5}-\d{1,16}-\d{1,16})$/.test(row.record_id) ||
         !object(row.payload.incident) ||
-        !Array.isArray(row.payload.events)
+        (compressed ? !validCompactContext(row.payload) : !Array.isArray(row.payload.events))
       )
         return false
     } else {
@@ -227,6 +274,60 @@ function validRecords(
   return true
 }
 
+function safeJson(value: unknown) {
+  return JSON.stringify(value, (_name, item: unknown) =>
+    typeof item === 'string' ? item.toWellFormed().replaceAll('\u0000', '\uFFFD') : item,
+  )
+}
+
+function compressedRecord(row: Record<string, unknown>) {
+  const {
+    session_id,
+    kind,
+    record_id,
+    revision,
+    occurred_at,
+    app_version,
+    build_version,
+    platform,
+  } = row
+  const payload = row.payload as Record<string, unknown>
+  const columns = {
+    session_id,
+    kind,
+    record_id,
+    revision,
+    occurred_at,
+    app_version,
+    build_version,
+    platform,
+  }
+  const indexPayload =
+    kind === 'session'
+      ? {
+          sessionStartedAtMs: payload.sessionStartedAtMs,
+          model: payload.model,
+          osVersion: payload.osVersion,
+        }
+      : {
+          incident: payload.incident,
+          part: 0,
+          partCount: 1,
+          contextRanges: payload.contextRanges,
+        }
+  return {
+    ...columns,
+    payload: indexPayload,
+    // Measure and store a standalone record so a mixed batch can discard duplicates atomically.
+    record_gzip: gzipSync(
+      safeJson({
+        ...columns,
+        payload,
+      }),
+    ).toString('base64'),
+  }
+}
+
 export function createDiagnosticsHandler(config: Config, requestFetch = fetch) {
   return async (request: Request) => {
     if (request.method !== 'POST')
@@ -237,11 +338,12 @@ export function createDiagnosticsHandler(config: Config, requestFetch = fetch) {
     if (!authorization?.startsWith('Bearer ') || authorization.length > 8192) {
       return json(401, 'invalid_session')
     }
-    const journal =
-      request.headers.get('Content-Type')?.split(';', 1)[0].trim() === 'application/gzip'
+    const contentType = request.headers.get('Content-Type')?.split(';', 1)[0].trim()
+    const journal = contentType === 'application/gzip'
+    const compressed = contentType === RECORDS_GZIP
     const now = Date.now()
     let records: Record<string, unknown>[] | undefined
-    if (!journal) {
+    if (!journal && !compressed) {
       let body: unknown
       try {
         body = await readPayload(request)
@@ -277,53 +379,81 @@ export function createDiagnosticsHandler(config: Config, requestFetch = fetch) {
       }
       if (!user.id || user.is_anonymous !== true) return json(403, 'anonymous_session_required')
 
-      let parameters: Record<string, unknown>
-      if (journal) {
-        try {
-          parameters = await readJournalChunk(request, now)
-        } catch (error) {
-          return error instanceof RangeError ? json(413, 'too_large') : json(400, 'invalid_journal')
-        }
-      } else {
-        parameters = {
-          p_records: records,
-        }
-      }
-      const rpc = journal ? 'sori_ingest_diagnostic_journal' : 'sori_ingest_diagnostics'
-      const result = await requestFetch(`${config.url}/rest/v1/rpc/${rpc}`, {
-        method: 'POST',
-        headers: {
-          apikey: config.serviceKey,
-          ...(config.serviceKey.startsWith('sb_secret_')
-            ? {}
-            : {
-                Authorization: `Bearer ${config.serviceKey}`,
-              }),
-          'Content-Type': 'application/json',
-        },
-        signal: AbortSignal.timeout(5000),
-        body: JSON.stringify(
-          {
+      async function ingest(rpc: string, parameters: Record<string, unknown>) {
+        const result = await requestFetch(`${config.url}/rest/v1/rpc/${rpc}`, {
+          method: 'POST',
+          headers: {
+            apikey: config.serviceKey,
+            ...(config.serviceKey.startsWith('sb_secret_')
+              ? {}
+              : {
+                  Authorization: `Bearer ${config.serviceKey}`,
+                }),
+            'Content-Type': 'application/json',
+          },
+          signal: AbortSignal.timeout(5000),
+          body: safeJson({
             p_installation: user.id,
             ...parameters,
-          },
-          (_name, value: unknown) =>
-            typeof value === 'string' ? value.toWellFormed().replaceAll('\u0000', '\uFFFD') : value,
-        ),
-      })
-      if (!result.ok) return json(503, 'storage_unavailable')
-      const outcome = await result.json()
-      if (
-        journal &&
-        object(outcome) &&
-        outcome.status === 'ok' &&
-        Number.isSafeInteger(outcome.confirmedThrough) &&
-        Number(outcome.confirmedThrough) > 0
-      ) {
-        return Response.json({
-          confirmedThrough: outcome.confirmedThrough,
+          }),
+        })
+        return result.ok ? ((await result.json()) as unknown) : undefined
+      }
+
+      let outcome: unknown
+      if (journal || compressed) {
+        let input: Awaited<ReturnType<typeof readGzip>>
+        try {
+          input = await readGzip(request)
+        } catch (error) {
+          return error instanceof RangeError
+            ? json(413, 'too_large')
+            : json(400, journal ? 'invalid_journal' : 'invalid_gzip')
+        }
+        if (journal) {
+          let parameters: ReturnType<typeof journalParameters>
+          try {
+            parameters = journalParameters(input.body, input.gzip, input.rawBytes, now)
+          } catch {
+            return json(400, 'invalid_journal')
+          }
+          const body = input.body as {
+            schemaVersion: number
+            sessionId: string
+            events: {
+              sequence: number
+            }[]
+          }
+          for (let attempt = 0; attempt < 3; attempt++) {
+            outcome = await ingest('sori_ingest_diagnostic_journal', parameters)
+            if (!object(outcome) || outcome.status !== 'ok') break
+            const cursor = Number(outcome.confirmedThrough)
+            if (!Number.isSafeInteger(cursor) || cursor < parameters.p_first_sequence) break
+            if (cursor >= parameters.p_last_sequence || attempt === 2)
+              return Response.json({
+                confirmedThrough: cursor,
+              })
+            // The database retained the original prefix. Recompress only the unconfirmed tail.
+            const suffix = {
+              ...body,
+              events: body.events.filter((event) => event.sequence > cursor),
+            }
+            const json = JSON.stringify(suffix)
+            parameters = journalParameters(suffix, gzipSync(json), Buffer.byteLength(json), now)
+          }
+        } else {
+          if (!validRecords(input.body, now, true)) return json(400, 'invalid_records')
+          outcome = await ingest('sori_ingest_diagnostics_batch', {
+            p_records: input.body.records.map(compressedRecord),
+            p_compressed: true,
+          })
+        }
+      } else {
+        outcome = await ingest('sori_ingest_diagnostics', {
+          p_records: records,
         })
       }
+
       if (!journal && outcome === 'ok')
         return new Response(null, {
           status: 204,

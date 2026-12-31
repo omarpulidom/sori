@@ -12,7 +12,14 @@ import {
 import { encodeJournalChunk, type JournalCursors, pendingJournalChunks } from './journalChunks'
 import { isSyncEvent, type JournalIndex, readJournalPages } from './journalPages'
 import { beginWork } from './performance'
-import { pendingUploadBatches, type Receipts, receiptKey, WEEK_MS } from './uploadRecords'
+import {
+  DIAGNOSTIC_RECORDS_GZIP,
+  encodeDiagnosticRecords,
+  pendingUploadBatches,
+  type Receipts,
+  receiptKey,
+  WEEK_MS,
+} from './uploadRecords'
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, '')
 const key = process.env.EXPO_PUBLIC_SUPABASE_KEY?.trim()
@@ -56,7 +63,13 @@ class UploadError extends Error {
   }
 }
 
-async function post(path: string, body: unknown, signal: AbortSignal, accessToken?: string) {
+async function post(
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+  accessToken?: string,
+  contentType?: string,
+) {
   const request = new AbortController()
   const abort = () => request.abort()
   signal.addEventListener('abort', abort, {
@@ -75,7 +88,7 @@ async function post(path: string, body: unknown, signal: AbortSignal, accessToke
       signal: request.signal,
       headers: {
         apikey: key ?? '',
-        'Content-Type': gzip ? 'application/gzip' : 'application/json',
+        'Content-Type': contentType ?? (gzip ? 'application/gzip' : 'application/json'),
         ...(accessToken
           ? {
               Authorization: `Bearer ${accessToken}`,
@@ -89,7 +102,7 @@ async function post(path: string, body: unknown, signal: AbortSignal, accessToke
       const retryAt = Number.isFinite(seconds) && seconds > 0 ? Date.now() + seconds * 1000 : 0
       throw new UploadError(response.status, retryAt)
     }
-    if (gzip || path.startsWith('/auth/')) return await response.json()
+    if (response.status !== 204 && (gzip || path.startsWith('/auth/'))) return await response.json()
   } catch (error) {
     if (timedOut && !signal.aborted) throw new Error('Tiempo de espera del envío de diagnósticos')
     throw error
@@ -242,25 +255,25 @@ async function upload(signal: AbortSignal, progress: SyncProgress) {
   const canSend = () =>
     !signal.aborted && diagnosticsCanUpload() && AppState.currentState === 'active'
 
-  async function send(body: unknown) {
+  async function send(body: Uint8Array, contentType?: string) {
     const start = performance.now()
     try {
-      return await sendWithRefresh(body)
+      return await sendWithRefresh(body, contentType)
     } finally {
       progress.timings.uploadMs += performance.now() - start
     }
   }
 
-  async function sendWithRefresh(body: unknown) {
+  async function sendWithRefresh(body: Uint8Array, contentType?: string) {
     const path = '/functions/v1/diagnostics-ingest'
     try {
-      return await post(path, body, signal, session.accessToken)
+      return await post(path, body, signal, session.accessToken, contentType)
     } catch (error) {
       if (!(error instanceof UploadError) || error.status !== 401) throw error
       const refreshed = await getSession(signal, true)
       if (refreshed.id !== session.id) throw new UploadError(401)
       session = refreshed
-      return await post(path, body, signal, session.accessToken)
+      return await post(path, body, signal, session.accessToken, contentType)
     }
   }
 
@@ -276,9 +289,12 @@ async function upload(signal: AbortSignal, progress: SyncProgress) {
       pages.summaries.values(),
     )) {
       if (!canSend()) return
-      await send({
-        records: batch,
-      })
+      const start = performance.now()
+      const compressed = encodeDiagnosticRecords(batch)
+      const elapsed = performance.now() - start
+      progress.timings.compressionMs += elapsed
+      progress.timings.maxCompressionMs = Math.max(progress.timings.maxCompressionMs, elapsed)
+      await send(compressed, DIAGNOSTIC_RECORDS_GZIP)
       if (kind === 'session') progress.summaries += batch.length
       else progress.incidents += batch.length
       for (const record of batch) {
@@ -291,8 +307,7 @@ async function upload(signal: AbortSignal, progress: SyncProgress) {
     }
   }
 
-  // Advertise the journal head so the server can show incomplete sessions. Prioritize the
-  // canonical journal over the incident excerpts, which may repeat the same events.
+  // Advertise the journal head, then publish events before sending references to them.
   if (progress.pending)
     diagnostic('diagnostics_sync', 'upload_started', {
       oldestPendingMs: progress.oldestPendingMs,

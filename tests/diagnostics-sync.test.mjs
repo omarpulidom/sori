@@ -100,11 +100,13 @@ test('foreground retry keeps the server cursor, resumes the tail and ignores syn
   }))
   const oldFetch = globalThis.fetch
   globalThis.fetch = async (_, options) => {
-    if (typeof options.body === 'string') {
-      reports.push(JSON.parse(options.body).records[0])
-      return new Response('{}')
-    }
     const body = JSON.parse(strFromU8(gunzipSync(new Uint8Array(options.body))))
+    if (options.headers['Content-Type'] === 'application/x-sori-diagnostics+gzip') {
+      reports.push(body.records[0])
+      return new Response(null, {
+        status: 204,
+      })
+    }
     sent.push(body.events.map((e) => e.sequence))
     if (fail && sent.length === 2) throw Error('network')
     return Response.json({

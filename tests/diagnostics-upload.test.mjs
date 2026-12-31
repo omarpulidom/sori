@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test'
-import { pendingUploadBatches, receiptKey } from '../src/lib/diagnostics/uploadRecords'
+import { gunzipSync, gzipSync } from 'node:zlib'
+import {
+  DIAGNOSTIC_RECORDS_GZIP,
+  encodeDiagnosticRecords,
+  pendingUploadBatches,
+  receiptKey,
+} from '../src/lib/diagnostics/uploadRecords'
 import { createDiagnosticsHandler } from '../supabase/functions/diagnostics-ingest/handler'
 
 const now = Date.now()
@@ -112,11 +118,17 @@ test('upload keeps original build, groups only the incident window and waits for
       '4',
     ],
   ])
-  expect(records[2].payload.events.map((entry) => entry.sequence)).toEqual([
+  expect(records[2].payload.keyEvents.map((entry) => entry.sequence)).toEqual([
     2,
     3,
   ])
-  expect(records[2].payload.events[1].fields.searchText).toBe('artista')
+  expect(records[2].payload.contextRanges).toEqual([
+    [
+      2,
+      3,
+    ],
+  ])
+  expect(records[2].payload).not.toHaveProperty('events')
   const receipts = Object.fromEntries(
     records.map((record) => [
       receiptKey(record),
@@ -191,7 +203,7 @@ test('interrupted play includes its start outside the incident window', () => {
     ]
       .flat()
       .find((record) => record.kind === 'incident')
-      .payload.events.map((entry) => entry.sequence)
+      .payload.keyEvents.map((entry) => entry.sequence)
 
   expect(
     uploadedSequences([
@@ -203,7 +215,6 @@ test('interrupted play includes its start outside the incident window', () => {
   ).toEqual([
     10,
     11,
-    2,
     13,
     3,
   ])
@@ -216,13 +227,12 @@ test('interrupted play includes its start outside the incident window', () => {
       ended,
     ]),
   ).toEqual([
-    2,
     13,
     3,
   ])
 })
 
-test('large windows survive chunking and the first part is only acknowledged after the rest', () => {
+test('overlapping incident windows each send a compact reference and keep independent receipts', () => {
   const context = Array.from(
     {
       length: 120,
@@ -233,35 +243,50 @@ test('large windows survive chunking and the first part is only acknowledged aft
       }),
   )
   const snapshot = report(context)
-  const batches = [
-    ...pendingUploadBatches(snapshot, {}, now),
-  ]
-  for (const records of batches) {
-    expect(
-      Buffer.byteLength(
-        JSON.stringify({
-          records,
-        }),
-      ),
-    ).toBeLessThan(256 * 1024)
+  snapshot.incidents.push({
+    ...snapshot.incidents[0],
+    firstSequence: 5,
+    lastSequence: 5,
+  })
+  const records = [
+    ...pendingUploadBatches(snapshot, {}, now, 'incident'),
+  ].flat()
+  expect(records).toHaveLength(2)
+  for (const record of records) {
+    expect(record.payload.contextRanges).toEqual([
+      [
+        2,
+        3,
+      ],
+      [
+        5,
+        124,
+      ],
+    ])
+    expect(record.payload.keyEvents.length).toBeLessThanOrEqual(6)
+    expect(record.payload).not.toHaveProperty('events')
+    expect(JSON.stringify(record)).not.toContain('漢字')
   }
-  const parts = batches.flat().filter((item) => item.kind === 'incident')
-  expect(parts.length).toBeGreaterThan(2)
-  expect(parts.at(-1).payload.part).toBe(0)
-  expect(parts.flatMap((part) => part.payload.events)).toHaveLength(122)
-
-  const first = parts[0]
+  const compressed = encodeDiagnosticRecords(records)
+  expect(compressed.byteLength).toBeLessThan(1000)
+  expect(JSON.parse(gunzipSync(compressed).toString())).toEqual({
+    schemaVersion: 2,
+    records,
+  })
+  const first = records[0]
   const receipts = {
     [receiptKey(first)]: {
       revision: first.revision,
       acknowledgedAt: now,
     },
   }
-  const retry = [
-    ...pendingUploadBatches(snapshot, receipts, now),
-  ].flat()
-  expect(retry.map(receiptKey)).not.toContain(receiptKey(first))
-  expect(retry.at(-1).payload.part).toBe(0)
+  expect(
+    [
+      ...pendingUploadBatches(snapshot, receipts, now, 'incident'),
+    ].flat(),
+  ).toEqual([
+    records[1],
+  ])
 })
 
 function request(body, authorization = 'Bearer anonymous-jwt') {
@@ -303,7 +328,19 @@ test('ingestion derives the installation from Auth, enforces limits and reports 
   )
   const records = [
     ...pendingUploadBatches(report(), {}, now),
-  ].flat()
+  ]
+    .flat()
+    .map((record) =>
+      record.kind === 'incident'
+        ? {
+            ...record,
+            payload: {
+              incident: record.payload.incident,
+              events: report().events,
+            },
+          }
+        : record,
+    )
   expect(
     (
       await handler(
@@ -360,4 +397,65 @@ test('ingestion derives the installation from Auth, enforces limits and reports 
   )
   expect(limited.status).toBe(429)
   expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0)
+})
+
+test('compressed reports keep full gzip bytes and a small searchable index', async () => {
+  const records = [
+    ...pendingUploadBatches(report(), {}, now),
+  ].flat()
+  const calls = []
+  const handler = createDiagnosticsHandler(
+    {
+      url: 'https://example.test',
+      publishableKey: 'sb_publishable_test',
+      serviceKey: 'sb_secret_test',
+    },
+    async (url, options) => {
+      if (url.endsWith('/user'))
+        return Response.json({
+          id: 'verified-installation',
+          is_anonymous: true,
+        })
+      calls.push({
+        url,
+        payload: JSON.parse(options.body),
+      })
+      return Response.json('ok')
+    },
+  )
+  const request = (body) =>
+    new Request('https://example.test/functions/v1/diagnostics-ingest', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer anonymous-jwt',
+        'Content-Type': DIAGNOSTIC_RECORDS_GZIP,
+      },
+      body,
+    })
+  expect((await handler(request(new Uint8Array(192 * 1024 + 1)))).status).toBe(413)
+  expect((await handler(request(gzipSync('x'.repeat(192 * 1024 + 1))))).status).toBe(413)
+  expect(
+    (
+      await handler(
+        request(
+          encodeDiagnosticRecords([
+            records[0],
+            records[0],
+          ]),
+        ),
+      )
+    ).status,
+  ).toBe(400)
+  expect(calls).toHaveLength(0)
+  expect((await handler(request(encodeDiagnosticRecords(records)))).status).toBe(204)
+  expect(calls[0].url).toEndWith('/rpc/sori_ingest_diagnostics_batch')
+  expect(calls[0].payload.p_installation).toBe('verified-installation')
+  expect(calls[0].payload.p_compressed).toBe(true)
+  const packed = calls[0].payload.p_records
+  expect(packed.find((row) => row.kind === 'incident').payload).not.toHaveProperty('keyEvents')
+  for (const [index, row] of packed.entries()) {
+    expect(JSON.parse(gunzipSync(Buffer.from(row.record_gzip, 'base64')).toString())).toEqual(
+      records[index],
+    )
+  }
 })
