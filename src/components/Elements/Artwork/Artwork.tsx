@@ -1,5 +1,12 @@
 import { Image as ExpoImage, type ImageProps } from 'expo-image'
-import { type ComponentProps, memo, useEffect, useState } from 'react'
+import {
+  type ComponentProps,
+  memo,
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   Image,
   type ImageSourcePropType,
@@ -14,6 +21,7 @@ import {
   getCachedArtwork,
   isRemoteArtwork,
   requestArtwork,
+  subscribeCachedArtwork,
 } from '@/lib/artworkCache'
 import { diagnostic } from '@/lib/diagnostics'
 import type { PlayerTrack } from '@/lib/musicData'
@@ -25,15 +33,30 @@ export function useTrackArtwork(track?: PlayerTrack): ImageSourcePropType {
     (state) => !!track && !!findDownload(state.readyRecords, track.id, track.catalogItem),
   )
   const override = useSongArtworkUri(track)
+  const artwork = track?.artwork ?? require('../../../assets/images/vinyl-record.png')
+  const uri =
+    downloaded && !override && typeof artwork !== 'number' && !Array.isArray(artwork)
+      ? (artwork as ImageURISource).uri
+      : undefined
+  const remote = isRemoteArtwork(uri) ? uri : undefined
+  const subscribe = useCallback(
+    (listener: () => void) => (remote ? subscribeCachedArtwork(remote, listener) : () => {}),
+    [
+      remote,
+    ],
+  )
+  const getSnapshot = useCallback(
+    () => (remote ? getCachedArtwork(remote) : undefined),
+    [
+      remote,
+    ],
+  )
+  const cached = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   if (override)
     return {
       uri: override,
     }
-  const artwork = track?.artwork ?? require('../../../assets/images/vinyl-record.png')
-  if (!downloaded || typeof artwork === 'number' || Array.isArray(artwork)) return artwork
-  const uri = (artwork as ImageURISource).uri
-  if (!isRemoteArtwork(uri) || !uri) return artwork
-  const cached = getCachedArtwork(uri)
+  if (!remote) return artwork
   return cached
     ? {
         uri: cached,
@@ -85,8 +108,10 @@ function useArtworkSource(source: ImageSourcePropType) {
   }>()
   const [missing, setMissing] = useState<string>()
   const cached = remote ? getCachedArtwork(remote) : undefined
+  const current = result?.remote === remote ? result : undefined
+  const needsRequest = !!remote && !cached && !current
   useEffect(() => {
-    if (!remote) return
+    if (!remote || !needsRequest) return
     setMissing(undefined)
     let mounted = true
     const { artworkAttemptId, result } = requestArtwork(remote)
@@ -103,13 +128,13 @@ function useArtworkSource(source: ImageSourcePropType) {
     }
   }, [
     remote,
+    needsRequest,
   ])
 
   if (!remote)
     return {
       display: nativeSource(source),
     }
-  const current = result?.remote === remote ? result : undefined
   const local = cached ?? current?.local
   if (local)
     return {

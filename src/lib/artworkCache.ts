@@ -16,6 +16,7 @@ const libraryIndex = createMMKV({
   id: 'sori-library-artwork',
 })
 const files = new SessionCache<File>(512, 45 * 60_000)
+const artworkListeners = new Map<string, Set<() => void>>()
 // The initial inventory may still be inspecting a previously indexed image.
 const openedDuringInventory = new Set<string>()
 const legacySources = new Map<
@@ -82,6 +83,22 @@ function cachedFile(key: string) {
 export function getCachedArtwork(uri: string) {
   const key = artworkKey(uri)
   return files.get(key)?.uri ?? cachedFile(key)?.uri
+}
+
+export function subscribeCachedArtwork(uri: string, listener: () => void) {
+  const key = artworkKey(uri)
+  const listeners = artworkListeners.get(key) ?? new Set<() => void>()
+  artworkListeners.set(key, listeners)
+  listeners.add(listener)
+  return () => {
+    if (listeners.delete(listener) && !listeners.size) artworkListeners.delete(key)
+  }
+}
+
+function notifyCachedArtwork(key: string) {
+  const listeners = artworkListeners.get(key)
+  if (!listeners) return
+  for (const listener of listeners) listener()
 }
 
 let activeOptimizations = 0
@@ -319,6 +336,7 @@ export function requestArtwork(uri: string) {
         outcome: local ? 'local_ready' : 'unavailable',
         elapsedMs: performance.now() - startedAt,
       })
+      if (local) notifyCachedArtwork(key)
       return local
     })
     .finally(() => pending.delete(key))
@@ -349,6 +367,7 @@ export function discardArtwork(uri: string, localUri: string) {
   libraryIndex.remove(key)
   removeUnindexed(cached)
   if (persistent?.uri !== cached.uri) removeUnindexed(persistent)
+  notifyCachedArtwork(key)
 }
 
 type Maintenance = {

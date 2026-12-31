@@ -165,6 +165,36 @@ beforeEach(() => {
 })
 afterEach(() => stop?.())
 
+test('a waiting cover sees local availability without starting a request', async () => {
+  const cache = await import('../src/lib/artworkCache.ts?watch')
+  const cover = uri(1)
+  const changes = []
+  const stopWatching = cache.subscribeCachedArtwork(cover, () => {
+    changes.push(cache.getCachedArtwork(cover))
+  })
+  expect(cache.getCachedArtwork(cover)).toBeUndefined()
+  expect(calls).toEqual([])
+
+  await cache.cacheArtwork(uri(2))
+  expect(changes).toEqual([])
+  const local = await cache.cacheArtwork(cover)
+  expect(changes).toEqual([
+    local,
+  ])
+
+  cache.discardArtwork(cover, local)
+  expect(changes).toEqual([
+    local,
+    undefined,
+  ])
+  stopWatching()
+  await cache.cacheArtwork(cover)
+  expect(changes).toEqual([
+    local,
+    undefined,
+  ])
+})
+
 test('P07 first frame skips inventory, bursts coalesce and referenced covers survive purge', async () => {
   const cache = await import('../src/lib/artworkCache.ts?first')
   for (let i = 0; i < 1000; i++) seed(cache, i)
