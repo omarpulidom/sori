@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
+import { useQueryClient } from '@tanstack/react-query'
 import { router, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router'
 import {
   type ComponentRef,
@@ -21,7 +22,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { CatalogHooks } from '@/api/Catalog/Catalog.Hooks'
+import { CatalogHooks, searchPagesKey } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogSearchKind } from '@/api/Catalog/Catalog.Schemas'
 import { appendSearchResults } from '@/api/Catalog/Catalog.VideoFallback'
 import { Colors } from '@/components/colors'
@@ -159,7 +160,7 @@ export default function SearchScreen() {
           term={term}
           debounced={debounced}
           kind={kind}
-          videoSearchEnabled={supportsVideoSearch && deferredVideoSearch}
+          videoSearchEnabled={videoToggleActive && deferredVideoSearch}
           header={<Animated.View style={spacerStyle} />}
         />
         <View
@@ -327,8 +328,11 @@ const SearchResults = memo(function SearchResults({
   const waiting = term !== debounced
   const focused = useIsFocused()
   const navigation = useNavigation()
-  // Keep the current pages observed while the tab is hidden, without fetching.
-  const searchTerm = waiting ? '' : debounced
+  const queryClient = useQueryClient()
+  // Show existing pages while the input settles, without starting fresh queries.
+  const cached =
+    waiting && !!term && queryClient.getQueryData(searchPagesKey(term, kind)) !== undefined
+  const searchTerm = !waiting || cached ? term : ''
   const {
     results,
     videoResults,
@@ -341,14 +345,15 @@ const SearchResults = memo(function SearchResults({
     fetchingMore,
     retrySearch,
     loadMore,
-  } = CatalogHooks.useSearchWithVideos(searchTerm, kind, videoSearchEnabled, focused)
+  } = CatalogHooks.useSearchWithVideos(searchTerm, kind, videoSearchEnabled, focused && !waiting)
   const recentItems = useMemo(
     () => catalogRecent.map(catalogMusicItem),
     [
       catalogRecent,
     ],
   )
-  const searchKey = term ? `results:${debounced}:${kind}` : 'recent'
+  const searchKey = term ? `results:${searchTerm || debounced}:${kind}` : 'recent'
+  const canShowResults = !waiting || !!results.data
   const [ordered, setOrdered] = useState(() => {
     const items = appendSearchResults([], incoming)
     return {
@@ -368,6 +373,7 @@ const SearchResults = memo(function SearchResults({
     !results.data
   if (
     focused &&
+    canShowResults &&
     !retaining &&
     (ordered.key !== searchKey ||
       ordered.incoming !== incoming ||
@@ -391,11 +397,13 @@ const SearchResults = memo(function SearchResults({
   }
   const items = useMemo(() => {
     if (!term) return recentItems
-    if (waiting) return []
+    if (!canShowResults || ordered.key !== searchKey) return []
     return ordered.rows
   }, [
     term,
-    waiting,
+    canShowResults,
+    ordered.key,
+    searchKey,
     ordered.rows,
     recentItems,
   ])
@@ -404,7 +412,7 @@ const SearchResults = memo(function SearchResults({
       Keyboard.dismiss()
       if (item.catalogItem) {
         diagnostic('search', 'result_selected', {
-          searchText: debounced,
+          searchText: term,
           kind,
           mediaTitle: item.catalogItem.title,
           providerId: item.catalogItem.id,
@@ -414,7 +422,7 @@ const SearchResults = memo(function SearchResults({
       }
     },
     [
-      debounced,
+      term,
       kind,
       rememberCatalog,
     ],

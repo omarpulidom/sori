@@ -62,6 +62,16 @@ export function mergeCatalogItems(items: readonly CatalogItem[]) {
   return Array.from(unique.values())
 }
 
+export function searchPagesKey(term: string, kind: CatalogSearchKind) {
+  return [
+    'catalog',
+    'youtube-music',
+    'search-pages-v4',
+    kind,
+    term.trim(),
+  ] as const
+}
+
 export class CatalogHooks {
   static KEYS = {
     search: (query: string, kind: CatalogKind) =>
@@ -87,13 +97,7 @@ export class CatalogHooks {
   static useSearchPages(query: string, kind: CatalogSearchKind, active = true) {
     const term = query.trim()
     return useInfiniteQuery({
-      queryKey: [
-        'catalog',
-        'youtube-music',
-        'search-pages-v4',
-        kind,
-        term,
-      ],
+      queryKey: searchPagesKey(term, kind),
       queryFn: ({ pageParam, signal }) => CatalogService.searchPage(term, kind, pageParam, signal),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: nextCursor,
