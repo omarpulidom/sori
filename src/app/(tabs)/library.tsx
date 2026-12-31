@@ -37,6 +37,7 @@ import { TabLegendList } from '@/components/Elements/TabDock/DockContext'
 import { LibraryEmptyState } from '@/components/Elements/TabDock/LibraryEmptyState'
 import { type MusicItem, MusicList } from '@/components/Elements/TabDock/MusicList'
 import { TabTrackWheel } from '@/components/Elements/TabDock/TabTrackWheel'
+import { CollectionSummary } from '@/components/Elements/TrackWheel/CollectionSummary'
 import { SongLayoutOptions } from '@/components/Elements/TrackWheel/SongLayoutOptions'
 import { FilterStyles, GlossyStyles, useAppAccent } from '@/components/glossyStyles'
 import { useTranslation } from '@/lib/i18n'
@@ -629,6 +630,13 @@ export default function LibraryScreen() {
                   downloadId='library'
                   onPlay={() => usePlayerStore.getState().playQueue(sortedSongs)}
                 />
+              }
+              footer={
+                sortedSongs.length ? (
+                  <View className='pt-[18px] pb-[8px]'>
+                    <CollectionSummary tracks={sortedSongs} />
+                  </View>
+                ) : undefined
               }
             />
           )
