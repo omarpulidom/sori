@@ -11,6 +11,7 @@ import {
   TRACK_ACTIONS_CLASS,
   TRACK_DETAILS_CLASS,
   TRACK_ROW_CLASS,
+  TRACK_ROW_HEIGHT,
   TrackFavoriteButton,
   TrackRowDetails,
 } from '@/components/Elements/TrackRowDetails'
@@ -394,6 +395,8 @@ export function DownloadList({
   topInset?: number
 }) {
   const t = useTranslation()
+  const { fontScale } = useWindowDimensions()
+  const readyRowHeight = fontScale <= 1 ? TRACK_ROW_HEIGHT : undefined
 
   const preparing = useTrackDownloads((s) => s.preparing.length > 0)
   const [menuTrack, setMenuTrack] = useState<PlayerTrack>()
@@ -411,7 +414,13 @@ export function DownloadList({
         ref={listRef}
         initialScrollOffset={initialScrollOffset}
         data={tracks}
-        keyExtractor={(entry) => entry.key}
+        // The row moves and changes height when a transfer becomes a playable track.
+        keyExtractor={(entry) =>
+          'record' in entry ? `transfer:${entry.key}` : `ready:${entry.key}`
+        }
+        getItemType={(entry) => ('record' in entry ? 'transfer' : 'ready')}
+        getFixedItemSize={(entry) => ('record' in entry ? undefined : readyRowHeight)}
+        experimental_hideItemsUntilMeasured={pending.length > 0 || readyRowHeight === undefined}
         estimatedItemSize={72}
         fadeEdges
         topInset={topInset}
@@ -443,7 +452,12 @@ export function DownloadList({
           'record' in item ? (
             <TransferRow row={item} />
           ) : (
-            <View className={TRACK_ROW_CLASS}>
+            <View
+              className={TRACK_ROW_CLASS}
+              style={{
+                height: readyRowHeight,
+              }}
+            >
               <Pressable
                 className={TRACK_DETAILS_CLASS}
                 accessibilityRole='button'
