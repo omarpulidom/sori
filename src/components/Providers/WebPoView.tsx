@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { AppState, type AppStateStatus, StyleSheet, View } from 'react-native'
 import WebView, { type WebViewMessageEvent } from 'react-native-webview'
 import z from 'zod'
 import type { WebPoJob } from '@/lib/audio/useWebPo'
@@ -9,6 +9,7 @@ import { startupMark, startupOnce } from '@/lib/diagnostics/startup'
 import { webTimingFields, webTimingScript } from '@/lib/diagnostics/webTiming'
 
 const origin = 'https://www.youtube.com'
+const foregroundProbeTimeoutMs = 1000
 const duration = z.number().min(0).max(180000).optional()
 const phaseSchema = z.object({
   bundleMs: duration,
@@ -42,7 +43,7 @@ export function WebPoView({
   onPageLoad,
 }: {
   job: WebPoJob | null
-  onContextLost?: () => void
+  onContextLost?: (preservePending?: boolean) => void
   onPageLoad?: (status: 'ready' | 'failed', loadMs?: number) => void
 }) {
   useEffect(() => startupOnce('web_mounted'), [])
@@ -57,6 +58,62 @@ export function WebPoView({
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const [generation, setGeneration] = useState(0)
+  const [checking, setChecking] = useState(false)
+  const returningFromBackground = useRef(AppState.currentState === 'background')
+  const reloadingContext = useRef(false)
+  const nextProbe = useRef(0)
+  const probe = useRef<
+    | {
+        id: number
+        timer: ReturnType<typeof setTimeout>
+      }
+    | undefined
+  >(undefined)
+
+  const finishProbe = useCallback(() => {
+    if (!probe.current) return
+    clearTimeout(probe.current.timer)
+    probe.current = undefined
+    setChecking(false)
+  }, [])
+
+  const onAppState = useEffectEvent((state: AppStateStatus) => {
+    if (state !== 'active') {
+      if (state === 'background') returningFromBackground.current = true
+      finishProbe()
+      return
+    }
+    if (!returningFromBackground.current) return
+    returningFromBackground.current = false
+    if (currentGeneration.current !== generation || loadStartedAt.current !== undefined) return
+    if (failed) {
+      handleContextLoss('foreground_invalid')
+      return
+    }
+    if (!loaded || !view.current) return
+    const id = ++nextProbe.current
+    const timer = setTimeout(() => {
+      if (probe.current?.id !== id || currentGeneration.current !== generation) return
+      handleContextLoss('foreground_unresponsive')
+    }, foregroundProbeTimeoutMs)
+    probe.current = {
+      id,
+      timer,
+    }
+    setChecking(true)
+    view.current.injectJavaScript(
+      `window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'soriForegroundReady', probeId: ${id} })); true;`,
+    )
+  })
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Effect Events read current state without resubscribing.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => onAppState(state))
+    return () => {
+      subscription.remove()
+      clearTimeout(probe.current?.timer)
+    }
+  }, [])
 
   useEffect(() => {
     if (currentGeneration.current !== generation) return
@@ -77,7 +134,7 @@ export function WebPoView({
       setGeneration(++currentGeneration.current)
       return
     }
-    if (!loaded || running.current !== null) return
+    if (!loaded || checking || probe.current || running.current !== null) return
     running.current = job.id
     const script = injected.current ? '' : browserBundle.script
     injected.current = true
@@ -99,6 +156,7 @@ export function WebPoView({
     loaded,
     failed,
     generation,
+    checking,
   ])
 
   function onMessage(event: WebViewMessageEvent) {
@@ -108,6 +166,20 @@ export function WebPoView({
     try {
       value = JSON.parse(event.nativeEvent.data)
     } catch {
+      return
+    }
+    if (
+      value &&
+      typeof value === 'object' &&
+      'type' in value &&
+      value.type === 'soriForegroundReady'
+    ) {
+      if ('probeId' in value && probe.current && value.probeId === probe.current.id) {
+        finishProbe()
+        diagnostic('webpo', 'webview_foreground_ready', {
+          generation,
+        })
+      }
       return
     }
     if (value && typeof value === 'object' && 'type' in value && value.type === 'soriDomReady') {
@@ -165,8 +237,21 @@ export function WebPoView({
     } else if (parsed.data.stage) job.onStage(parsed.data.stage)
   }
 
-  function handleContextLoss(reason: 'navigation_error' | 'content_terminated' | 'renderer_gone') {
+  function handleContextLoss(
+    reason:
+      | 'navigation_error'
+      | 'content_terminated'
+      | 'renderer_gone'
+      | 'foreground_invalid'
+      | 'foreground_unresponsive',
+  ) {
     if (currentGeneration.current !== generation) return
+    const replaceContext =
+      !reloadingContext.current &&
+      (reason.startsWith('foreground_') ||
+        reason === 'content_terminated' ||
+        reason === 'renderer_gone')
+    finishProbe()
     diagnostic(
       'webpo',
       'webview_context_lost',
@@ -185,9 +270,9 @@ export function WebPoView({
     injected.current = false
     loadStartedAt.current = undefined
     setLoaded(false)
-    const reloadImmediately = reason === 'content_terminated'
-    setFailed(!reloadImmediately)
-    if (reloadImmediately) {
+    reloadingContext.current = replaceContext
+    setFailed(!replaceContext)
+    if (replaceContext) {
       const nextGeneration = ++currentGeneration.current
       setGeneration(nextGeneration)
       diagnostic('webpo', 'webview_reloading', {
@@ -195,8 +280,8 @@ export function WebPoView({
         generation: nextGeneration,
       })
     } else onPageLoad?.('failed')
-    job?.onError(new Error('No se pudo cargar el contexto WebPO'))
-    onContextLost?.()
+    if (!replaceContext) job?.onError(new Error('No se pudo cargar el contexto WebPO'))
+    onContextLost?.(replaceContext)
   }
 
   return (
@@ -229,6 +314,7 @@ export function WebPoView({
         injectedJavaScriptForMainFrameOnly
         onLoadStart={() => {
           if (currentGeneration.current !== generation) return
+          finishProbe()
           loadStartedAt.current = performance.now()
           navigation.current++
           startupMark('web_js_start', {
@@ -256,6 +342,7 @@ export function WebPoView({
               elapsedMs,
             })
             loadStartedAt.current = undefined
+            reloadingContext.current = false
             setLoaded(true)
             onPageLoad?.('ready', elapsedMs)
           }

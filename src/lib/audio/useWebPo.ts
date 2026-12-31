@@ -198,9 +198,11 @@ export function useWebPo() {
     ],
   )
 
-  const contextLost = useCallback(() => {
+  const contextLost = useCallback((preservePending = false) => {
     advanceSourceContext()
-    credentials.current.invalidate()
+    // The replacement view can finish subscriptions waiting for their original job.
+    // New resolutions use the new generation and cannot reuse the old cache key.
+    if (!preservePending) credentials.current.invalidate()
   }, [])
 
   return {
