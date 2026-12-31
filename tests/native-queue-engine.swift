@@ -32,6 +32,10 @@ enum QueuePlaybackRegression {
     try file.write(from: silence)
     file.close()
 
+    for (command, wasPlaying) in [("play", false), ("seek", false), ("seek", true)] {
+      try checkFilePromotion(url: url, command: command, wasPlaying: wasPlaying)
+    }
+
     let playlist = AudioPlaylist()
     let queue = SoriQueueCoordinator(playlist: playlist)
     defer { queue.close() }
@@ -73,5 +77,51 @@ enum QueuePlaybackRegression {
     check(starts.compactMap { $0["occurrenceId"] as? String } == entries.map(\.id), "transitions")
     check(snapshot()["state"] as? String == "ended", "end")
     try "10 starts".write(to: dir.appendingPathComponent("result"), atomically: true, encoding: .utf8)
+  }
+
+  static func checkFilePromotion(url: URL, command: String, wasPlaying: Bool) throws {
+    let playlist = AudioPlaylist()
+    let queue = SoriQueueCoordinator(playlist: playlist)
+    defer { queue.close() }
+    let entry = SoriQueueEntry(id: "occurrence", trackId: "track", title: "Synthetic",
+      artist: "Test", albumTitle: "Album", artworkUrl: nil, durationMs: 1000)
+    func snapshot() -> [String: Any] {
+      try! JSONSerialization.jsonObject(with: Data(queue.snapshot().utf8)) as! [String: Any]
+    }
+    func waitFor(_ condition: () -> Bool, _ message: String) {
+      let deadline = Date().addingTimeInterval(3)
+      while !condition() && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+      }
+      precondition(condition(), "\(message) \(snapshot())")
+    }
+
+    precondition(queue.apply(SoriQueueConfiguration(revision: 1, entries: [entry], baseRevision: nil,
+      selected: entry.id, select: true, positionMs: 250, intent: wasPlaying, repeatMode: "off")))
+    // The local fixture stands in for a healthy HLS item with a seekable buffer.
+    let stream = SoriQueueSource(id: "hls", uri: url.absoluteString, providerId: entry.trackId,
+      durationMs: 1000, startMs: 0, bufferedUntilMs: 800, complete: false, kind: "hls",
+      sourceId: nil, manifestId: nil)
+    let file = SoriQueueSource(id: "file", uri: url.absoluteString, providerId: entry.trackId,
+      durationMs: 1000, startMs: 0, bufferedUntilMs: 1000, complete: true, kind: "file",
+      sourceId: nil, manifestId: nil)
+    let initial = snapshot()
+    let generation = initial["generation"] as! Int
+    precondition(queue.supply(stream, occurrence: entry.id, revision: 1, request: initial["request"] as! Int))
+    let readyState = wasPlaying ? "playing" : "paused"
+    waitFor({ snapshot()["state"] as? String == readyState }, "initial stream ready")
+    precondition(queue.offerPromotion(file, occurrence: entry.id, generation: generation))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    precondition(snapshot()["sourceId"] as? String == stream.id)
+
+    let seeks = command == "seek"
+    let destination = seeks ? 600 : 250.0
+    queue.command(command, position: seeks ? destination : nil)
+    let willPlay = !seeks || wasPlaying
+    waitFor({ snapshot()["sourceId"] as? String == file.id && !["loading", "buffering"].contains(snapshot()["state"] as? String ?? "") }, "preferred local file")
+    let result = snapshot()
+    precondition(result["occurrenceId"] as? String == entry.id && result["generation"] as? Int == generation)
+    precondition(result["intent"] as? Bool == willPlay && result["playing"] as? Bool == willPlay)
+    precondition(abs(queue.positionMs - destination) < 150, "unexpected position \(result)")
   }
 }
