@@ -3,10 +3,10 @@ import { AppState } from 'react-native'
 import { create } from 'zustand'
 
 export type ColoredAppIcon = 'Blue' | 'Lavender' | 'Pink'
-export type AlternateAppIcon = ColoredAppIcon | `${'Gray' | ColoredAppIcon}Variant`
+export type AlternateAppIcon = ColoredAppIcon | `${'Gray' | ColoredAppIcon}Variant` | 'GrayClassic'
 
 export function baseAppIconName(name: string | null) {
-  return name?.replace(/Variant$/, '') ?? ''
+  return name?.replace(/(?:Variant|Classic)$/, '') ?? ''
 }
 
 type AlternateAppIconsModule = {

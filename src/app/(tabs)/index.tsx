@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons'
-import { Image } from 'expo-image'
+import { Image, useImage } from 'expo-image'
 import { router, useIsFocused } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
@@ -64,6 +64,10 @@ function HomeContent() {
   const homeIcon = useAppIcon(
     ({ name }) => alternateHomeIcons.get(baseAppIconName(name)) ?? defaultHomeIcon,
   )
+  const decodedHomeIcon = useImage(homeIcon, {
+    maxWidth: 256,
+    maxHeight: 256,
+  })
 
   const { top } = useSafeAreaInsets()
   const [headerContentHeight, setHeaderContentHeight] = useState(88)
@@ -115,8 +119,9 @@ function HomeContent() {
             className='relative h-[44px] w-[44px]'
           >
             <Image
-              source={homeIcon}
+              source={decodedHomeIcon ?? homeIcon}
               accessible={false}
+              cachePolicy='memory'
               contentFit='contain'
               // The adaptive artwork has transparent margins for the system icon mask.
               style={{

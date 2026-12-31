@@ -13,31 +13,24 @@ import {
 } from '@/store/appIcon'
 import { PreferenceGroup, PreferenceHeading } from './PreferenceControls'
 
-export type AlternateIconOption = {
-  name: AlternateAppIcon
+export type AppIconOption = {
+  name: AlternateAppIcon | null
   label: string
   image: number
 }
 
-export function AppIconPreferences({ options }: { options: readonly AlternateIconOption[] }) {
+export function AppIconPreferences({ options }: { options: readonly AppIconOption[] }) {
   const t = useTranslation()
   const { width, fontScale } = useWindowDimensions()
   const tileWidth = width < 355 || fontScale > 1.25 ? '50%' : '25%'
-  const confirmed = useAppIcon((state) => state.name)
+  // Older iOS builds could select the new primary artwork as an alternate.
+  const confirmed = useAppIcon(({ name }) => (name === 'GrayVariant' ? null : name))
   const changing = useAppIcon((state) => state.changing)
   const [pending, setPending] = useState<AlternateAppIcon | null>()
   const [failed, setFailed] = useState(false)
   const selected = pending === undefined ? confirmed : pending
   const busy = changing || pending !== undefined
   const accent = appAccentForIcon(selected)
-  const icons = [
-    {
-      name: null,
-      label: t('Gris'),
-      image: require('../../../assets/appIcons/icon-gray.png'),
-    },
-    ...options,
-  ]
 
   useEffect(() => {
     if (pending === undefined) return
@@ -108,7 +101,7 @@ export function AppIconPreferences({ options }: { options: readonly AlternateIco
               </View>
             </View>
             <View accessibilityRole='radiogroup' className='flex-row flex-wrap gap-y-3'>
-              {icons.map(({ name, label, image }) => {
+              {options.map(({ name, label, image }) => {
                 const checked = selected === name
                 return (
                   <Pressable

@@ -1,7 +1,7 @@
 import { Platform, View } from 'react-native'
 import { useNativeGesture } from 'react-native-gesture-handler'
 import {
-  type AlternateIconOption,
+  type AppIconOption,
   AppIconPreferences,
 } from '@/components/Elements/Preferences/AppIconPreferences'
 import { HomeSectionOrderPreferences } from '@/components/Elements/Preferences/HomeSectionOrderPreferences'
@@ -20,7 +20,13 @@ const focusedPlayerPreview = require('../../assets/preferences/focused.webp')
 export default function AppearancePreferences() {
   const t = useTranslation()
   const scrollGesture = useNativeGesture({})
-  const alternateIcons: readonly AlternateIconOption[] = [
+  const isIOS = Platform.OS === 'ios'
+  const classicIcons: readonly AppIconOption[] = [
+    {
+      name: isIOS ? 'GrayClassic' : null,
+      label: t('Gris'),
+      image: require('../../assets/appIcons/icon-gray.png'),
+    },
     {
       name: 'Blue',
       label: t('Azul'),
@@ -37,27 +43,31 @@ export default function AppearancePreferences() {
       image: require('../../assets/appIcons/icon-pink.png'),
     },
   ]
-  const iosIcons: readonly AlternateIconOption[] = [
+  const iosIcons: readonly AppIconOption[] = [
     {
-      name: 'GrayVariant',
-      label: `${t('Gris')} 2`,
+      name: null,
+      label: t('Gris'),
       image: require('../../assets/appIcons/icon-gray-variant.png'),
     },
     {
       name: 'BlueVariant',
-      label: `${t('Azul')} 2`,
+      label: t('Azul'),
       image: require('../../assets/appIcons/icon-blue-variant.png'),
     },
     {
       name: 'LavenderVariant',
-      label: `${t('Lavanda')} 2`,
+      label: t('Lavanda'),
       image: require('../../assets/appIcons/icon-lavender-variant.png'),
     },
     {
       name: 'PinkVariant',
-      label: `${t('Rosa')} 2`,
+      label: t('Rosa'),
       image: require('../../assets/appIcons/icon-pink-variant.png'),
     },
+    ...classicIcons.map((icon) => ({
+      ...icon,
+      label: `${icon.label} 2`,
+    })),
   ]
   const layout = useViewPreferences((state) => state.playerLayout)
   const setLayout = useViewPreferences((state) => state.setPlayerLayout)
@@ -86,16 +96,7 @@ export default function AppearancePreferences() {
         />
       </View>
       <View className='border-t border-border pt-5'>
-        <AppIconPreferences
-          options={
-            Platform.OS === 'ios'
-              ? [
-                  ...alternateIcons,
-                  ...iosIcons,
-                ]
-              : alternateIcons
-          }
-        />
+        <AppIconPreferences options={isIOS ? iosIcons : classicIcons} />
       </View>
       <View className='border-t border-border pt-5'>
         <SongLayoutPreferences />
