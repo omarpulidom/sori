@@ -87,6 +87,8 @@ function TrackOptions({
   } = useTrackLibraryStatus(track, downloadedIds)
   const canAddToLibrary = showAddToLibrary && !inLibrary
   const canRemoveFromLibrary = inLibrary && !favorite && !inSavedPlaylist
+  const canDownload =
+    !downloaded && inLibrary && !preparing && (!transfer || transfer.status === 'failed')
   const toggleFavorite = useTrackLibrary((state) => state.toggleFavorite)
   const setMembership = useTrackLibrary((state) => state.setMembership)
   const playlistId = source?.kind === 'playlist' ? source.id : undefined
@@ -222,7 +224,7 @@ function TrackOptions({
           ))}
         </>
       )}
-      {(inSourcePlaylist || canRemoveFromLibrary) && <MenuDivider />}
+      {(inSourcePlaylist || canDownload || canRemoveFromLibrary) && <MenuDivider />}
       {playlistId && inSourcePlaylist && (
         <MenuAction
           destructive
@@ -231,7 +233,7 @@ function TrackOptions({
           onPress={removeCopy}
         />
       )}
-      {!downloaded && inLibrary && !preparing && (!transfer || transfer.status === 'failed') && (
+      {canDownload && (
         <MenuAction
           icon='arrow-down'
           label={transfer ? t('Reintentar') : t('Descargar')}
@@ -248,7 +250,7 @@ function TrackOptions({
       <RemoveDownloadAction
         kind='track'
         id={track.id}
-        dividerBefore={!inSourcePlaylist && !canRemoveFromLibrary}
+        dividerBefore={!inSourcePlaylist && !canDownload && !canRemoveFromLibrary}
         onClose={onClose}
       />
       {canRemoveFromLibrary && (
