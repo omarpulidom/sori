@@ -15,7 +15,6 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import { GestureDetector } from 'react-native-gesture-handler'
 import {
   type SharedValue,
   scrollTo,
@@ -69,7 +68,7 @@ type MusicListCollection = VinylAlbum & {
 
 export type MusicItem = VinylAlbum | PlayerTrack | MusicListCollection
 
-const COLLECTION_LIST_INSET = TRACK_ROW_INSET
+const MUSIC_LIST_INSET = TRACK_ROW_INSET
 const COLLECTION_ROW_HEIGHT = 73
 
 // The add glyph is narrower than the heart at the same font size.
@@ -393,7 +392,7 @@ export function MusicList({
     width: swipeWidth,
     hasQueue,
     close: closeActiveSwipe,
-  } = useTrackQueueSwipe(nativeList, trackAt, focused && !onChooseCatalogSong)
+  } = useTrackQueueSwipe(nativeList, trackAt, focused && !onChooseCatalogSong, scrollOffset)
   const currentMenuItem = menuSelection ? items[menuSelection.index] : undefined
   const menuItem =
     menuSelection &&
@@ -550,6 +549,7 @@ export function MusicList({
       return swipeSelection?.index === index && swipeSelection.track === item ? (
         <TrackQueueSwipe
           selection={swipeSelection}
+          horizontalInset={MUSIC_LIST_INSET}
           hasQueue={hasQueue}
           width={swipeWidth}
           translation={swipeTranslation}
@@ -628,7 +628,6 @@ export function MusicList({
     onViewableItemsChanged,
     data: items,
     onEndReached,
-    onScrollBeginDrag: closeActiveSwipe,
     keyboardShouldPersistTaps: 'handled' as const,
     keyboardDismissMode,
     keyExtractor,
@@ -648,54 +647,53 @@ export function MusicList({
     maintainVisibleContentPosition: false,
   }
 
-  const list = collection ? (
-    <TabLegendList
-      {...listProps}
-      ref={setListRef}
-      topInset={topInset}
-      ListHeaderComponent={collection.header}
-      ListHeaderComponentStyle={
-        collection.fullWidthHeader
-          ? {
-              marginHorizontal: -COLLECTION_LIST_INSET,
-            }
-          : undefined
-      }
-      ListFooterComponent={collection.footer}
-      contentInsetAdjustmentBehavior={collection.fullWidthHeader || topInset ? 'never' : undefined}
-      refScrollView={trackScrollOffset ? nativeScrollRef : undefined}
-      scrollOffset={trackScrollOffset ? scrollOffset : undefined}
-      contentContainerStyle={{
-        paddingHorizontal: COLLECTION_LIST_INSET,
-        paddingBottom: 16 + (collection.bottomPadding ?? 0),
-      }}
-    />
-  ) : (
-    <List
-      ref={setListRef}
-      initialScrollOffset={initialScrollOffset}
-      {...listProps}
-      fadeEdges
-      topFadeHeight={topFadeHeight}
-      topInset={topInset}
-      ListHeaderComponent={header}
-      ListFooterComponent={footer}
-      contentContainerStyle={{
-        paddingHorizontal: 22,
-      }}
-    />
-  )
-
   return (
     <>
-      {onChooseCatalogSong ? (
-        list
+      {collection ? (
+        <TabLegendList
+          {...listProps}
+          ref={setListRef}
+          topInset={topInset}
+          ListHeaderComponent={collection.header}
+          ListHeaderComponentStyle={
+            collection.fullWidthHeader
+              ? {
+                  marginHorizontal: -MUSIC_LIST_INSET,
+                }
+              : undefined
+          }
+          ListFooterComponent={collection.footer}
+          contentInsetAdjustmentBehavior={
+            collection.fullWidthHeader || topInset ? 'never' : undefined
+          }
+          refScrollView={trackScrollOffset ? nativeScrollRef : undefined}
+          scrollOffset={scrollOffset}
+          horizontalPan={swipeGesture}
+          contentContainerStyle={{
+            paddingHorizontal: MUSIC_LIST_INSET,
+            paddingBottom: 16 + (collection.bottomPadding ?? 0),
+          }}
+        />
       ) : (
-        <GestureDetector gesture={swipeGesture} touchAction='pan-y'>
-          <View className='flex-1' collapsable={false}>
-            {list}
-          </View>
-        </GestureDetector>
+        <List
+          ref={setListRef}
+          initialScrollOffset={initialScrollOffset}
+          {...listProps}
+          fadeEdges
+          topFadeHeight={topFadeHeight}
+          topInset={topInset}
+          ListHeaderComponent={header}
+          ListFooterComponent={footer}
+          {...(onChooseCatalogSong
+            ? {}
+            : {
+                scrollOffset,
+                horizontalPan: swipeGesture,
+              })}
+          contentContainerStyle={{
+            paddingHorizontal: MUSIC_LIST_INSET,
+          }}
+        />
       )}
       <MusicItemMenu
         additionalActions={recentSearchAction}

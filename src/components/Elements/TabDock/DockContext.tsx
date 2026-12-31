@@ -13,6 +13,7 @@ import {
 import { View } from 'react-native'
 import {
   GestureDetector,
+  type PanGesture,
   useNativeGesture,
   usePanGesture,
   useSimultaneousGestures,
@@ -100,7 +101,11 @@ type ScrollContext = {
   lastActivityAt?: number
 }
 
-function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void) {
+function useDockScrollBehavior(
+  fadeEdges: boolean,
+  onScrollActivity?: () => void,
+  horizontalPan?: PanGesture,
+) {
   const { compact } = useTabDock()
   const insets = useSafeAreaInsets()
   const navigation = useNavigation()
@@ -165,7 +170,15 @@ function useDockScrollBehavior(fadeEdges: boolean, onScrollActivity?: () => void
       panTracking.value = false
     },
   })
-  const scrollGestures = useSimultaneousGestures(nativeScroll, verticalPan)
+  const scrollGestures = useSimultaneousGestures(
+    nativeScroll,
+    verticalPan,
+    ...(horizontalPan
+      ? [
+          horizontalPan,
+        ]
+      : []),
+  )
 
   const scrollHandler = useAnimatedScrollHandler<ScrollContext>({
     onBeginDrag: (event, context) => {
@@ -341,6 +354,7 @@ export function TabLegendList<Item>({
   topFadeHeight = LIST_EDGE_BACKDROP_HEIGHT,
   topInset = 0,
   scrollOffset,
+  horizontalPan,
   ...props
 }: Pick<
   AnimatedLegendListProps<Item>,
@@ -363,7 +377,6 @@ export function TabLegendList<Item>({
   | 'recycleItems'
   | 'maintainVisibleContentPosition'
   | 'onEndReached'
-  | 'onScrollBeginDrag'
   | 'keyboardShouldPersistTaps'
   | 'keyboardDismissMode'
 > & {
@@ -371,11 +384,16 @@ export function TabLegendList<Item>({
   topFadeHeight?: number
   topInset?: number
   scrollOffset?: SharedValue<number>
+  horizontalPan?: PanGesture
   ref?: Ref<LegendListRef>
   data: readonly Item[]
   renderItem: NonNullable<AnimatedLegendListProps<Item>['renderItem']>
 }) {
-  const { compact, focused, scrollGestures, paddingBottom } = useDockScrollBehavior(fadeEdges)
+  const { compact, focused, scrollGestures, paddingBottom } = useDockScrollBehavior(
+    fadeEdges,
+    undefined,
+    horizontalPan,
+  )
   const internalOffset = useSharedValue(0)
   const offset = scrollOffset ?? internalOffset
   const sharedValues = useMemo(
@@ -428,7 +446,7 @@ export function TabLegendList<Item>({
   )
 
   const content = (
-    <GestureDetector gesture={scrollGestures}>
+    <GestureDetector gesture={scrollGestures} touchAction={horizontalPan ? 'pan-y' : undefined}>
       <AnimatedLegendList
         {...props}
         ListHeaderComponent={ListHeaderComponent}
