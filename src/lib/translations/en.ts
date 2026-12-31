@@ -142,6 +142,7 @@ export const english = {
   Cancelar: 'Cancel',
   'Escribe un nombre para la playlist.': 'Enter a name for the playlist.',
   'No se pudo guardar la playlist.': 'Could not save the playlist.',
+  'No se pudo guardar el álbum.': 'Could not save the album.',
   Canciones: 'Songs',
   Playlist: 'Playlist',
   'Ir al artista {artist}': 'Go to artist {artist}',

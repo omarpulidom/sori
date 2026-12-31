@@ -40,7 +40,7 @@ function nextCursor(
   return page.cursor && !cursors.includes(page.cursor) ? page.cursor : undefined
 }
 
-function detailOptions(item: CatalogItem | null, enabled = true, freshMs = Infinity) {
+export function detailOptions(item: CatalogItem | null, enabled = true, freshMs = Infinity) {
   return queryOptions({
     queryKey: catalogDetailKey(item),
     queryFn: ({ signal }) => {

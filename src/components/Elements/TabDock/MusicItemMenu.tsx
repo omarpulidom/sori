@@ -1,5 +1,8 @@
 import type { Ionicons } from '@expo/vector-icons'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ComponentProps, ReactNode } from 'react'
+import { Text } from 'react-native'
+import { detailOptions } from '@/api/Catalog/Catalog.Hooks'
 import type { CatalogItem } from '@/api/Catalog/Catalog.Schemas'
 import {
   MenuAction,
@@ -10,6 +13,37 @@ import {
 import { useTranslation } from '@/lib/i18n'
 import { useAlbumLibrary } from '@/store/albumLibrary'
 import { useArtistLibrary } from '@/store/artistLibrary'
+
+function AddAlbumToLibrary({ album }: { album: CatalogItem }) {
+  const t = useTranslation()
+  const queryClient = useQueryClient()
+  const saved = useAlbumLibrary((state) => state.addedAtById[album.id] !== undefined)
+  const save = useMutation({
+    mutationFn: async () => {
+      const detail = await queryClient.fetchQuery(detailOptions(album))
+      const tracks = detail.items.filter((item) => item.kind === 'song')
+      if (!tracks.length) throw new Error('No se pudo guardar el álbum.')
+      useAlbumLibrary.getState().addAlbum(album.id, detail.item, tracks)
+    },
+  })
+
+  if (saved) return null
+  return (
+    <>
+      <MenuAction
+        icon='add-circle-outline'
+        label={save.isPending ? t('Guardando…') : t('Agregar a biblioteca')}
+        disabled={save.isPending}
+        onPress={() => save.mutate()}
+      />
+      {save.isError && (
+        <Text accessibilityLiveRegion='polite' className='px-[12px] text-[13px] text-muted'>
+          {t('No se pudo guardar el álbum.')}
+        </Text>
+      )}
+    </>
+  )
+}
 
 function CollectionLibraryActions({
   item,
@@ -46,6 +80,9 @@ function CollectionLibraryActions({
           else toggleArtistFavorite(item.id, item.catalogItem)
         }}
       />
+      {kind === 'album' && item.catalogItem?.kind === 'album' && (
+        <AddAlbumToLibrary key={item.id} album={item.catalogItem} />
+      )}
       {kind === 'artist' && (
         <MenuAction
           icon={artistSaved ? 'trash-outline' : 'add-circle-outline'}
