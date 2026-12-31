@@ -17,7 +17,7 @@ export function AlbumOptions({
   tracks,
   showFavorite = true,
   showAddToLibrary = true,
-  libraryView = false,
+  inLibrary,
   onViewFullAlbum,
   onAddToLibrary,
   onChoosePlaylist,
@@ -29,7 +29,7 @@ export function AlbumOptions({
   tracks: PlayerTrack[]
   showFavorite?: boolean
   showAddToLibrary?: boolean
-  libraryView?: boolean
+  inLibrary: boolean
   onViewFullAlbum?: () => void
   onAddToLibrary: () => void
   onChoosePlaylist: () => void
@@ -38,7 +38,7 @@ export function AlbumOptions({
 }) {
   const t = useTranslation()
 
-  const inLibrary = useAlbumLibrary((state) => state.addedAtById[albumId] !== undefined)
+  const savedAlbum = useAlbumLibrary((state) => state.addedAtById[albumId] !== undefined)
   const canAddToLibrary = showAddToLibrary && !inLibrary
   const favorite = useAlbumLibrary((state) => state.favoriteIds.includes(albumId))
   const removeAlbum = useAlbumLibrary((state) => state.removeAlbum)
@@ -83,12 +83,12 @@ export function AlbumOptions({
       />
       <MenuDivider />
       <CollectionQueueActions tracks={tracks} onClose={onClose} />
-      {(inLibrary || libraryView) && (
+      {inLibrary && (
         <>
           <MenuDivider />
           <CollectionDownloadAction kind='album' id={albumId} tracks={tracks} onClose={onClose} />
           <RemoveDownloadAction kind='album' id={albumId} onClose={onClose} />
-          {inLibrary && (
+          {savedAlbum && (
             <MenuAction
               destructive
               icon='trash-outline'

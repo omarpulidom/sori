@@ -119,7 +119,7 @@ import { useArtistLibrary } from '@/store/artistLibrary'
 import { usePlayerStore } from '@/store/player'
 import { usePlaylistStore } from '@/store/playlists'
 import { useTrackDownloads } from '@/store/trackDownloads'
-import { useCatalogVersion, useLibraryAlbumTracks } from '@/store/trackLibrary'
+import { useCatalogVersion, useLibraryAlbumContents } from '@/store/trackLibrary'
 import { type CollectionLayout, useViewPreferences } from '@/store/viewPreferences'
 
 const ACTION_GAP = 12
@@ -550,12 +550,16 @@ function CollectionContent({
     (state) => state.trackIds,
   )
   const libraryAlbumView = !!album && view === 'library'
-  const libraryTracks = useLibraryAlbumTracks(
-    libraryAlbumView ? album.id : undefined,
+  const { tracks: libraryTracks, coversCatalog } = useLibraryAlbumContents(
+    album?.id,
     remoteTracks,
     downloadedIds,
+    libraryAlbumView,
     collectionFocused,
   )
+  const albumCatalogInLibrary = !!summaryComplete && coversCatalog
+  const canViewFullAlbum =
+    libraryAlbumView && summaryComplete && !!remoteTracks?.length && !coversCatalog
   const albumFavorite = useAlbumLibrary((state) => !!album && state.favoriteIds.includes(album.id))
   const toggleAlbumFavorite = useAlbumLibrary((state) => state.toggleFavorite)
   const artistFavorite = useArtistLibrary(
@@ -1202,7 +1206,9 @@ function CollectionContent({
     disabled: editBusy || (!!remoteItem && !localPlaylist && !remoteReady),
     onPress: addPlaylistMusic,
   }
-  const collectionInLibrary = album ? albumInLibrary || libraryAlbumView : playlistInLibrary
+  const collectionInLibrary = album
+    ? albumInLibrary || libraryAlbumView || albumCatalogInLibrary
+    : playlistInLibrary
   const downloadKind = album ? 'album' : 'playlist'
   const downloadId = album?.id ?? playlist?.id
   const downloadScope = downloadId ? `${downloadKind}:${downloadId}` : undefined
@@ -1820,10 +1826,10 @@ function CollectionContent({
                 catalogItem={album.catalogItem}
                 tracks={baseTracks}
                 showFavorite={!showListHero && !actionsVisible}
-                showAddToLibrary={!showListHero && !actionsVisible && !libraryAlbumView}
-                libraryView={libraryAlbumView}
+                showAddToLibrary={!showListHero && !actionsVisible}
+                inLibrary={collectionInLibrary}
                 onViewFullAlbum={
-                  libraryAlbumView && remoteItem
+                  canViewFullAlbum && remoteItem
                     ? () => {
                         setMenu(null)
                         router.push({

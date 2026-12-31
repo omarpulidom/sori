@@ -261,21 +261,39 @@ export function useLibraryAlbums(downloadedIds: ReadonlySet<string>, visible = t
   }
 }
 
-export function useLibraryAlbumTracks(
+export function isAlbumCatalogInLibrary(
+  catalogTracks: readonly PlayerTrack[] | undefined,
+  index: ReturnType<typeof getLibraryRecordingIndex>,
+  albums: Record<string, number>,
+) {
+  return (
+    !!catalogTracks?.length &&
+    catalogTracks.every((track) => trackStatus(track, index, albums).inLibrary)
+  )
+}
+
+export function useLibraryAlbumContents(
   albumId: string | undefined,
   catalogTracks: readonly PlayerTrack[] | undefined,
   downloadedIds: ReadonlySet<string>,
+  libraryView: boolean,
   visible = true,
 ) {
   const { index, albums } = useRecordingIndex(downloadedIds, visible)
   return useMemo(
-    () =>
-      albumId ? libraryAlbumTracksFromIndex(albumId, albums, index, catalogTracks) : undefined,
+    () => ({
+      tracks:
+        libraryView && albumId
+          ? libraryAlbumTracksFromIndex(albumId, albums, index, catalogTracks)
+          : undefined,
+      coversCatalog: !!albumId && isAlbumCatalogInLibrary(catalogTracks, index, albums),
+    }),
     [
       albumId,
       albums,
       index,
       catalogTracks,
+      libraryView,
     ],
   )
 }

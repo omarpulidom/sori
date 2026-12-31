@@ -2358,6 +2358,93 @@ test('saved songs contribute their albums without saving every song in those alb
   ).toBe(3000)
 })
 
+test('a playlist track covers a single without explicitly saving its album', async () => {
+  const { repository } = connect()
+  mock.module('../src/lib/musicDb/database', () => ({
+    getMusicRepository: () => repository,
+  }))
+  const { catalogAlbumTrack, getLibraryAlbums, getLibraryRecordingIndex } = await import(
+    '../src/lib/musicData'
+  )
+  const { isAlbumCatalogInLibrary } = await import('../src/store/trackLibrary')
+  const alternate = {
+    ...remoteTrack,
+    id: 'playlist-version',
+    equivalentSongIds: [
+      remoteTrack.id,
+    ],
+  }
+  repository.rememberAlbum(remoteAlbum, [
+    remoteTrack,
+  ])
+  repository.rememberCatalogItem(alternate)
+  const playlist = {
+    id: 'local:playlist:single',
+    title: 'Songs',
+    trackIds: [
+      'youtube-music:playlist-version',
+    ],
+    addedAt: 1000,
+    updatedAt: 1000,
+    lastPlayedAt: 0,
+  }
+  const library = {
+    membershipById: {},
+    addedAtById: {},
+    favoriteIds: [],
+  }
+  const dates = repository.readAlbumLibrary().addedAtById
+  const index = getLibraryRecordingIndex(dates, library, [
+    playlist,
+  ])
+  const singleTrack = catalogAlbumTrack(remoteTrack, remoteAlbum)
+  const missingTrack = catalogAlbumTrack(
+    {
+      ...remoteTrack,
+      id: 'bonus-track',
+      title: 'Bonus',
+    },
+    remoteAlbum,
+  )
+  expect(
+    getLibraryAlbums(dates, library, [
+      playlist,
+    ]).map(({ id }) => id),
+  ).toEqual([
+    remoteAlbum.id,
+  ])
+  expect(dates[remoteAlbum.id]).toBeUndefined()
+  expect(
+    isAlbumCatalogInLibrary(
+      [
+        singleTrack,
+      ],
+      index,
+      dates,
+    ),
+  ).toBe(true)
+  expect(
+    isAlbumCatalogInLibrary(
+      [
+        singleTrack,
+        missingTrack,
+      ],
+      index,
+      dates,
+    ),
+  ).toBe(false)
+  expect(isAlbumCatalogInLibrary([], index, dates)).toBe(false)
+  expect(
+    isAlbumCatalogInLibrary(
+      [
+        singleTrack,
+      ],
+      getLibraryRecordingIndex(dates, library),
+      dates,
+    ),
+  ).toBe(false)
+})
+
 test('library album editions share one recent cover and all saved recordings', async () => {
   const { repository } = connect()
   mock.module('../src/lib/musicDb/database', () => ({
