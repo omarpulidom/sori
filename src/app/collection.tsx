@@ -438,6 +438,7 @@ function CollectionContent({
             ? {
                 ...catalogAlbumTrack(track, remote.item),
                 albumRowKey: `album:${remote.item.id}:${index}`,
+                albumTrackNumber: index + 1,
               }
             : catalogTrack(track),
         ),

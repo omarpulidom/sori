@@ -53,7 +53,7 @@ import {
   TrackRowDetails,
 } from '@/components/Elements/TrackRowDetails'
 import { catalogCredit, useTranslation } from '@/lib/i18n'
-import { getAlbumTracks, type PlayerTrack } from '@/lib/musicData'
+import type { PlayerTrack } from '@/lib/musicData'
 import { usePlayerStore } from '@/store/player'
 import { useTrackDownloads } from '@/store/trackDownloads'
 import { useTrackLibrary, useTrackLibraryStatus } from '@/store/trackLibrary'
@@ -418,31 +418,16 @@ export function MusicList({
       items,
     ],
   )
-  const albumId =
-    collection?.trackMenuSource?.kind === 'album' ? collection.trackMenuSource.id : undefined
-  const albumTrackNumbers = useMemo(
-    () =>
-      albumId
-        ? new Map(
-            (items.some((item) => item.catalogItem) ? tracks : getAlbumTracks(albumId)).map(
-              (track, index) => [
-                track.id,
-                index + 1,
-              ],
-            ),
-          )
-        : undefined,
-    [
-      albumId,
-      items,
-      tracks,
-    ],
-  )
+  const albumRows = collection?.trackMenuSource?.kind === 'album'
   const getItemType = useCallback(
     (item: MusicItem) =>
-      !isTrack(item) ? 'collection' : albumTrackNumbers?.has(item.id) ? 'numbered-track' : 'track',
+      !isTrack(item)
+        ? 'collection'
+        : albumRows && item.albumTrackNumber !== undefined
+          ? 'numbered-track'
+          : 'track',
     [
-      albumTrackNumbers,
+      albumRows,
     ],
   )
   const getFixedItemSize = useCallback(
@@ -500,7 +485,7 @@ export function MusicList({
         <MusicRow
           item={item}
           index={index}
-          trackNumber={albumTrackNumbers?.get(item.id)}
+          trackNumber={albumRows && isTrack(item) ? item.albumTrackNumber : undefined}
           height={getFixedItemSize(item)}
           added={
             onChooseCatalogSong && item.catalogItem
@@ -521,7 +506,7 @@ export function MusicList({
     },
     [
       openOptions,
-      albumTrackNumbers,
+      albumRows,
       getFixedItemSize,
       collectionRow,
       queueRowIndex,
@@ -555,7 +540,7 @@ export function MusicList({
     },
     [],
   )
-  useReleasePrefetch(!focused || onChooseCatalogSong || albumId ? undefined : visibleTracks)
+  useReleasePrefetch(!focused || onChooseCatalogSong || albumRows ? undefined : visibleTracks)
   const listProps = {
     onViewableItemsChanged,
     data: items,

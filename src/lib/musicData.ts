@@ -18,6 +18,7 @@ import { recordingTitle, sameRecording } from '@/lib/recordingIdentity'
 
 export type PlayerTrack = VinylAlbum & {
   albumRowKey?: string
+  albumTrackNumber?: number
   playlistPosition?: number
   albumId: string
   albumTitle: string
@@ -119,9 +120,10 @@ export function readTrackItem(id: string) {
 export function getAlbumTracks(albumId: string): PlayerTrack[] {
   const repository = getMusicRepository()
   const album = readAlbumItem(albumId)
-  return repository
-    .readAlbumCatalogTracks(albumId)
-    .map((track) => catalogAlbumTrack(preferKnownAlbumAudio(track), album))
+  return repository.readAlbumCatalogTracks(albumId).map((track, index) => ({
+    ...catalogAlbumTrack(preferKnownAlbumAudio(track), album),
+    albumTrackNumber: index + 1,
+  }))
 }
 
 type RecordingEntry = {

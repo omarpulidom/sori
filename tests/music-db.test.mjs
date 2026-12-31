@@ -2269,6 +2269,7 @@ test('saved songs contribute their albums without saving every song in those alb
   }))
   const {
     catalogTrack,
+    getAlbumTracks,
     getLibraryAlbums,
     getLibraryRecordingIndex,
     libraryAlbumTracksFromIndex,
@@ -2332,6 +2333,33 @@ test('saved songs contribute their albums without saving every song in those alb
   ])
   expect(libraryAlbumTracksFromIndex(otherAlbum.id, {}, index).map((track) => track.id)).toEqual([
     otherId,
+  ])
+
+  const laterTrack = 'youtube-music:another'
+  const onlyLater = getLibraryRecordingIndex(
+    {},
+    {
+      membershipById: {
+        [laterTrack]: true,
+      },
+      addedAtById: {
+        [laterTrack]: 1000,
+      },
+      favoriteIds: [],
+    },
+  )
+  expect(
+    libraryAlbumTracksFromIndex(remoteAlbum.id, {}, onlyLater, getAlbumTracks(remoteAlbum.id)).map(
+      ({ id, albumTrackNumber }) => ({
+        id,
+        albumTrackNumber,
+      }),
+    ),
+  ).toEqual([
+    {
+      id: laterTrack,
+      albumTrackNumber: 2,
+    },
   ])
 
   const removed = {
