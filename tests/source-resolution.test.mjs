@@ -1,9 +1,12 @@
 import { expect, test } from 'bun:test'
 import {
   attestationExpiresAt,
+  isPrefetchRequest,
+  onSourcePriorityChanged,
   rememberAttestation,
   SourceResolution,
 } from '../src/lib/audio/sourceResolution'
+import { takeNextWebPoJob } from '../src/lib/audio/webPoQueue'
 
 test('source descriptor work is shared, cancellable independently, and expires', async () => {
   const coordinator = new SourceResolution()
@@ -65,6 +68,119 @@ test('last consumer or generation invalidation cancels pending source work', asy
   coordinator.invalidate()
   await expect(b).rejects.toThrow('cancelada')
   expect(jobSignal.aborted).toBe(true)
+})
+
+test('Play and Download pass queued prefetches and can take the active prefetch slot', () => {
+  const active = {
+    id: 'active prefetch',
+    isPrefetch: () => true,
+  }
+  const prefetch = {
+    id: 'queued prefetch',
+    isPrefetch: () => true,
+  }
+  const play = {
+    id: 'play',
+    isPrefetch: () => false,
+  }
+  const download = {
+    id: 'download',
+    isPrefetch: () => false,
+  }
+  const pending = [
+    prefetch,
+    download,
+    play,
+  ]
+  expect(takeNextWebPoJob(pending, active)).toBe(download)
+  expect(takeNextWebPoJob(pending, download)).toBeUndefined()
+  expect(takeNextWebPoJob(pending)).toBe(play)
+  expect(takeNextWebPoJob(pending, active)).toBeUndefined()
+  expect(takeNextWebPoJob(pending)).toBe(prefetch)
+})
+
+test('an explicit consumer raises shared prefetch priority through descriptor and WebPO work', async () => {
+  const descriptors = new SourceResolution()
+  const credentials = new SourceResolution()
+  const consumer = new AbortController()
+  const changes = []
+  let calls = 0
+  let credentialSignal
+  let complete
+  const resolveDescriptor = async (descriptorSignal) => {
+    const value = await credentials.get(
+      'provider',
+      descriptorSignal,
+      (signal) => {
+        calls++
+        credentialSignal = signal
+        onSourcePriorityChanged(signal, () => changes.push(isPrefetchRequest(signal)))
+        return new Promise((resolve) => {
+          complete = resolve
+        })
+      },
+      undefined,
+      'prefetch',
+    )
+    return {
+      value,
+      expiresAt: Date.now() + 1000,
+    }
+  }
+  const prefetch = descriptors.get(
+    'track',
+    new AbortController().signal,
+    resolveDescriptor,
+    undefined,
+    'prefetch',
+  )
+  await Promise.resolve()
+  await Promise.resolve()
+  const active = {
+    isPrefetch: () => isPrefetchRequest(credentialSignal),
+  }
+  const queued = {
+    isPrefetch: () => false,
+  }
+  const download = descriptors.get(
+    'track',
+    consumer.signal,
+    resolveDescriptor,
+    undefined,
+    'download',
+  )
+  expect(calls).toBe(1)
+  expect(changes).toEqual([
+    false,
+  ])
+  expect(
+    takeNextWebPoJob(
+      [
+        queued,
+      ],
+      active,
+    ),
+  ).toBeUndefined()
+  consumer.abort()
+  await expect(download).rejects.toThrow('cancelada')
+  expect(changes).toEqual([
+    false,
+    true,
+  ])
+  expect(
+    takeNextWebPoJob(
+      [
+        queued,
+      ],
+      active,
+    ),
+  ).toBe(queued)
+  expect(credentialSignal.aborted).toBe(false)
+  complete({
+    value: 7,
+    expiresAt: Date.now() + 1000,
+  })
+  expect(await prefetch).toBe(7)
 })
 
 test('attestation validity is bound to the issued token and renews conservatively', () => {

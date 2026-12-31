@@ -29,12 +29,13 @@ import {
   verifyProgressiveTransport,
 } from './progressiveSabr'
 import { initializePlaybackCache, resolveSabrAudio } from './sabrAudio'
+import type { SourcePurpose } from './sourceResolution'
 
 type MintToken = (
   trackId: string,
   signal: AbortSignal,
   onStage: (line: string) => void,
-  purpose?: 'playback' | 'prefetch',
+  purpose?: SourcePurpose,
 ) => Promise<Uint8Array>
 export type FileSource = Awaited<ReturnType<typeof resolveSabrAudio>>
 export type LocalSource = NonNullable<ReturnType<typeof acquireDownloadedAudio>>

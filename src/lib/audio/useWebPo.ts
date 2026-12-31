@@ -4,20 +4,27 @@ import { startupMark } from '@/lib/diagnostics/startup'
 import {
   advanceSourceContext,
   attestationExpiresAt,
+  isPrefetchRequest,
+  onSourcePriorityChanged,
   rememberAttestation,
+  type SourcePurpose,
   SourceResolution,
   sourceContextGeneration,
 } from './sourceResolution'
+import { takeNextWebPoJob } from './webPoQueue'
 
 export type WebPoJob = {
   id: number
   trackId: string
+  isCurrent: () => boolean
   onStage: (line: string) => void
   onToken: (token: Uint8Array, estimatedTtlSecs?: number) => void
   onError: (error: Error) => void
 }
 
 type PendingJob = WebPoJob & {
+  isPrefetch: () => boolean
+  yieldToForeground: () => void
   start: () => void
 }
 
@@ -30,11 +37,13 @@ export function useWebPo() {
   const active = useRef<PendingJob | undefined>(undefined)
 
   const pump = useCallback(() => {
-    if (active.current) return
-    const job = pending.current.shift()
+    const previous = active.current
+    const job = takeNextWebPoJob(pending.current, previous)
+    if (!job && previous) return
     active.current = job
     setWebPoJob(job ?? null)
     job?.start()
+    previous?.yieldToForeground()
   }, [])
 
   const resetWebPo = useCallback(() => {
@@ -55,7 +64,7 @@ export function useWebPo() {
       trackId: string,
       signal: AbortSignal,
       onStage: (line: string) => void,
-      purpose?: 'playback' | 'prefetch',
+      purpose?: SourcePurpose,
     ) => {
       return new Promise<Uint8Array>((resolve, reject) => {
         signal.throwIfAborted()
@@ -74,9 +83,11 @@ export function useWebPo() {
         })
         let settled = false
         let timer: ReturnType<typeof setTimeout> | undefined
+        const stopWatchingPriority = onSourcePriorityChanged(signal, pump)
         const finish = () => {
           if (settled) return false
           settled = true
+          stopWatchingPriority()
           clearTimeout(timer)
           signal.removeEventListener('abort', abort)
           pending.current = pending.current.filter((job) => job.id !== id)
@@ -86,11 +97,12 @@ export function useWebPo() {
           }
           return true
         }
-        const fail = (error: Error) => {
+        const fail = (error: Error, yielded = false) => {
           if (finish()) {
+            const cancelled = signal.aborted || yielded
             diagnosticFailure(
               'webpo',
-              signal.aborted ? 'job_cancelled' : 'job_failed',
+              yielded ? 'prefetch_yielded' : cancelled ? 'job_cancelled' : 'job_failed',
               error,
               {
                 jobId: id,
@@ -99,9 +111,9 @@ export function useWebPo() {
                 afterChallengeMs:
                   challengeStartedAt === undefined ? undefined : Date.now() - challengeStartedAt,
                 purpose: purpose ?? 'other',
-                cancelled: signal.aborted,
+                cancelled,
               },
-              signal.aborted ? 'info' : 'error',
+              cancelled ? 'info' : 'error',
             )
             reject(error)
           }
@@ -113,6 +125,10 @@ export function useWebPo() {
         pending.current.push({
           id,
           trackId,
+          isCurrent: () => active.current?.id === id && !settled,
+          isPrefetch: () => isPrefetchRequest(signal, purpose),
+          yieldToForeground: () =>
+            fail(new Error('Precarga cancelada por una solicitud directa'), true),
           onStage: (stage) => {
             // The browser emits fixed stage strings. Store a stage code only.
             if (stage === 'Solicitando acreditación WebPO') {
@@ -175,7 +191,7 @@ export function useWebPo() {
       trackId: string,
       signal: AbortSignal,
       onStage: (line: string) => void,
-      purpose?: 'playback' | 'prefetch',
+      purpose?: SourcePurpose,
     ) =>
       credentials.current.get(
         `${sourceContextGeneration()}:${trackId}`,
@@ -192,6 +208,7 @@ export function useWebPo() {
             providerId: trackId,
             pending,
           }),
+        purpose,
       ),
     [
       issueWebPo,

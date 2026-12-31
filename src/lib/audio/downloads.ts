@@ -21,6 +21,7 @@ import { startLibraryDownloads } from './libraryDownloads'
 import { configureNativeAudioRegistry, nativeAudioRegistry } from './nativeAudioRegistry'
 import { getActiveProgressiveAudio, getCachedPlaybackAudio } from './playback'
 import { resolveSabrAudio } from './sabrAudio'
+import type { SourcePurpose } from './sourceResolution'
 
 const batchKey = 'downloads.continued.ids.v1'
 
@@ -37,6 +38,7 @@ type MintToken = (
   id: string,
   signal: AbortSignal,
   onStage: (line: string) => void,
+  purpose?: SourcePurpose,
 ) => Promise<Uint8Array>
 
 async function verifyDuration(uri: string, expected: number, signal: AbortSignal) {
@@ -258,7 +260,7 @@ export function startDownloads(mintToken: MintToken) {
         owned = await resolveSabrAudio(
           item.id,
           signal,
-          (id, workSignal = signal) => mintToken(id, workSignal, () => undefined),
+          (id, workSignal = signal) => mintToken(id, workSignal, () => undefined, 'download'),
           item,
           (received, total) => {
             if (Date.now() - lastProgress < 200) return

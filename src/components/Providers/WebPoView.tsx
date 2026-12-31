@@ -119,13 +119,14 @@ export function WebPoView({
     if (currentGeneration.current !== generation) return
     if (running.current !== null && running.current !== job?.id) {
       // A canceled challenge must not interfere with a newer song.
+      finishProbe()
       running.current = null
       injected.current = false
       setLoaded(false)
-      view.current?.reload()
+      setGeneration(++currentGeneration.current)
       return
     }
-    if (!job) return
+    if (!job?.isCurrent()) return
     if (failed) {
       setFailed(false)
       setLoaded(false)
@@ -157,6 +158,7 @@ export function WebPoView({
     failed,
     generation,
     checking,
+    finishProbe,
   ])
 
   function onMessage(event: WebViewMessageEvent) {
@@ -205,7 +207,12 @@ export function WebPoView({
       return
     }
     const parsed = messageSchema.safeParse(value)
-    if (!parsed.success || !job || parsed.data.requestId !== job.id || running.current !== job.id)
+    if (
+      !parsed.success ||
+      !job?.isCurrent() ||
+      parsed.data.requestId !== job.id ||
+      running.current !== job.id
+    )
       return
     if (parsed.data.token || parsed.data.error) {
       const phases = phaseSchema.safeParse(parsed.data.timing)

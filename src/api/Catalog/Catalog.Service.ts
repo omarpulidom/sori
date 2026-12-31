@@ -2486,6 +2486,7 @@ export class CatalogService {
           generation,
           pending,
         }),
+      purpose,
     )
   }
 
